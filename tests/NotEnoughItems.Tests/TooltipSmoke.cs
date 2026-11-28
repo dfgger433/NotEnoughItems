@@ -125,6 +125,21 @@ internal static class TooltipSmoke
         finally { Locale.currentLang = prior; }
     }
 
+    internal static void ItemTagContent()
+    {
+        var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
+        var format = window.GetMethod("ItemTagLabel", NonPublic)!;
+        string? Label(CatalogItem? item) => (string?)format.Invoke(null, [item]);
+
+        var tagged = new CatalogItem("metal_plate", "Heavy Plate", tags: [" metal ", "tool", "METAL", " "]);
+        var liquid = new CatalogItem("water", "Water", kind: CatalogItemKind.Liquid, tags: ["injectable"]);
+        var untagged = new CatalogItem("pliers", "Pliers", qualities: [new CraftingQuality("grip", 2)]);
+        if (Label(tagged) != "metal · tool" || Label(liquid) != "injectable")
+            throw new InvalidOperationException("Labels must use the catalog's normalized tags in their original order, not display names.");
+        if (Label(untagged) != null || Label(null) != null)
+            throw new InvalidOperationException("Untagged or unresolved entries must not fall back to names, IDs, or crafting qualities.");
+    }
+
     internal static void ItemLabelSetting()
     {
         var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
@@ -135,11 +150,12 @@ internal static class TooltipSmoke
         try
         {
             var setting = Reload();
-            if (setting.Value) throw new InvalidOperationException("Item labels must remain optional by default.");
+            if (setting.Value || setting.Definition.Section != "NotEnoughItems" || setting.Definition.Key != "ShowItemLabels")
+                throw new InvalidOperationException("Property tags must be off by default and keep the existing config key.");
             setting.Value = true;
-            if (!Reload().Value) throw new InvalidOperationException("Showing item labels must survive reloading the config.");
+            if (!Reload().Value) throw new InvalidOperationException("Showing property tags must survive reloading the config.");
             setting.Value = false;
-            if (Reload().Value) throw new InvalidOperationException("Hiding item labels must survive reloading the config.");
+            if (Reload().Value) throw new InvalidOperationException("Hiding property tags must survive reloading the config.");
         }
         finally { File.Delete(path); }
     }

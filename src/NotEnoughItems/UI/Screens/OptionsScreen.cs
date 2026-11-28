@@ -75,7 +75,7 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Checkbox(row, L("options.display.history_strip"), _showHistory.Value))
             _showHistory.Value = !_showHistory.Value;
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.display.item_labels"), _showItemLabels.Value))
+        if (NeiSkin.Checkbox(row, L("options.display.property_tags"), _showItemLabels.Value))
             _showItemLabels.Value = !_showItemLabels.Value;
         row.y += 30;
         float scale = _plugin.Scale;

@@ -47,7 +47,7 @@ internal static class NeiSkin
         if (CanPaint(rect)) Fill(new Rect(rect.x + 1, rect.y + 1, 3, 3), Rgb(0xF5A64A));
     }
 
-    /// <summary>Draws an optional item name over the top of a slot without expanding its hit area.</summary>
+    /// <summary>Draws an optional property tag label at the top of a slot without expanding its hit area.</summary>
     internal static void SlotLabel(Rect rect, string text)
     {
         if (!CanPaint(rect) || rect.width <= 4f || rect.height <= 4f || string.IsNullOrWhiteSpace(text)) return;

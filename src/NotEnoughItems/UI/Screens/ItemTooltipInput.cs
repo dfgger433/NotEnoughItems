@@ -15,7 +15,7 @@ internal sealed partial class NeiWindow
         "Show item, liquid and entry IDs in NEI tooltips. Hold Shift and left-click an ID or mod name to copy it.");
 
     internal static ConfigEntry<bool> BindItemLabels(ConfigFile config) => config.Bind("NotEnoughItems", "ShowItemLabels", false,
-        "Show item names inside NEI item slots. Names are clipped to each slot.");
+        "Show item property tags inside NEI item slots. Labels are clipped to each slot.");
 
     private bool CanUseTooltip => !_layoutEditing && !_plugin.NativePointerActive;
     private bool CanCopyTooltip => TooltipCanInteract(SelectionShiftHeld, CanUseTooltip);

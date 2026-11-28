@@ -9,7 +9,7 @@ internal static class ItemLabelText
     private const string Ellipsis = "…";
 
     /// <summary>Returns the longest prefix that fits in the available width, adding an ellipsis when needed.</summary>
-    /// <param name="text">The item name to fit.</param>
+    /// <param name="text">The property tag label to fit.</param>
     /// <param name="availableWidth">The width available to the label.</param>
     /// <param name="measure">A function that returns the rendered width of a candidate string.</param>
     /// <returns>The original text, a truncated text with an ellipsis, or an empty string when no glyph fits.</returns>

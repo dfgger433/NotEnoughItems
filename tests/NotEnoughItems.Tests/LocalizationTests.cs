@@ -11,6 +11,10 @@ internal static class LocalizationTests
         var chinese = ReadPack("zh_cn");
         Check(english.Count > 0 && english.Keys.ToHashSet().SetEquals(chinese.Keys), "Shipped language keys must match.");
         var catalog = NeiText.Load(AppContext.BaseDirectory);
+        const string propertyTags = "options.display.property_tags";
+        Check(catalog.Resolve(propertyTags, chinese: false) == "Show property tags in slots" &&
+            catalog.Resolve(propertyTags, chinese: true) == "在格子内显示属性标签",
+            "The display option must identify the property tags in both shipped languages.");
         foreach (var (key, text) in english)
         {
             var en = CompositeFormat.Parse(text);
