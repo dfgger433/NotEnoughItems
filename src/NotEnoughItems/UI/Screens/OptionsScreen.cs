@@ -75,9 +75,6 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Checkbox(row, L("options.display.history_strip"), _showHistory.Value))
             _showHistory.Value = !_showHistory.Value;
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.display.property_tags"), _showItemLabels.Value))
-            _showItemLabels.Value = !_showItemLabels.Value;
-        row.y += 30;
         float scale = _plugin.Scale;
         if (NeiSkin.IconButton(new Rect(row.x, row.y, 26, row.height), "remove", L("options.display.smaller_sidebar"), scale > .7f))
             _plugin.Scale = Mathf.Round((scale - .05f) * 100f) / 100f;
@@ -94,7 +91,7 @@ internal sealed partial class NeiWindow
     private static Rect LanguageRow(Rect panel)
     {
         var row = FirstOptionsRow(panel);
-        row.y += 6 * 30; // Five toggles and the scale control precede the language selector.
+        row.y += 5 * 30; // Four toggles and the scale control precede the language selector.
         return row;
     }
 
@@ -182,6 +179,9 @@ internal sealed partial class NeiWindow
         row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.items.show_item_id"), _showTooltipId.Value))
             _showTooltipId.Value = !_showTooltipId.Value;
+        row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.items.show_property_tags"), _showTooltipTags.Value))
+            _showTooltipTags.Value = !_showTooltipTags.Value;
         row.y += 32;
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));

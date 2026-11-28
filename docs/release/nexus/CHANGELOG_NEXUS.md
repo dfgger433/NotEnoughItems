@@ -1,8 +1,66 @@
 # Not Enough Items (NEI) — Nexus Mods 更新记录 / Changelog
 
-在 Nexus Mods 的 **Files** 页面上传新版本或在 **Changelog** 选项卡发布更新时，可直接复制此处的说明。
+这是供维护的中英文 Markdown 源文档。Nexus Mods 的 Changelog 字段不解析 BBCode，也不应带 Markdown 的 `>` 引用前缀；填写时请打开[纯文本版更新记录](<CHANGELOG_NEXUS_PLAIN.txt>)，只复制对应版本的变更正文，每条一行，不要复制版本标题、语言标题、`-`、`[*]`、`>` 或其他格式标记。已确认支持 BBCode 的其他编辑器仍可使用 [BBCode 版更新记录](<CHANGELOG_NEXUS_BBCODE.txt>)。
 
 ---
+
+## 0.2.5
+
+### English
+- **Options layout:** Moved the property-tag display toggle to the Items tab, directly after the item ID toggle; it now controls item tooltip tags, while the existing config key and default remain unchanged.
+
+### 中文
+- **设置页布局：** 将属性标签显示开关移到「物品」页，紧跟物品 ID 开关；现在控制物品悬浮框中的标签，现有配置键和默认值保持不变。
+
+## 0.2.4
+
+### English
+- **Catalog sorting:** Restored the previous order: vanilla entries first, then groups sorted by mod display name in natural order (`A2` before `A10`). Entries within each mod keep their registration order, and searches filter without reordering.
+
+### 中文
+- **目录排序：** 恢复原排序：原版内容在前，其余按模组显示名称自然排序（如 `A2` 在 `A10` 前）。同一模组的条目连续显示，组内保留登记顺序；搜索只筛选，不重排。
+
+## 0.2.3
+
+### English
+- **Catalog sorting:** The catalog follows NEI's default order: vanilla first, then mod ID and item ID, with load order breaking ties. Solids and liquids use the same rules, and searching does not reorder results.
+- **Fixed — Property tags:** When enabled, searchable property tags now wrap inside NEI item tooltips instead of covering item slots. Untagged items have no extra row. The option remains off by default and keeps your saved preference.
+
+### 中文
+- **目录排序：** 采用原版 NEI 的默认顺序：原版内容优先，再按模组 ID 和物品 ID 排列；两者相同时保留加载顺序。固体和液体使用同一规则，搜索只筛选，不重排。
+- **修复：属性标签。** 开启后，可搜索的属性标签在 NEI 物品悬浮框内换行显示，不再覆盖物品格。没有属性标签的物品不会多出空行；开关仍默认关闭，并保留原有设置。
+
+## 0.2.2
+
+### English
+- **Property tags:** The Display option now shows searchable property tags instead of item names in NEI slots. Untagged entries have no label. The option is still off by default, and labels stay clipped to their slots without changing hit targets or hover tooltips.
+
+### 中文
+- **属性标签：** 「显示」页的格子标签开关改为显示可搜索的物品属性标签，不再显示物品名称；无标签的条目不显示文字。开关仍默认关闭，文字仍限制在格子内，不改变点击范围和悬停提示。
+
+## 0.2.1
+
+### English
+- **Item labels:** Added an option to show item names inside NEI slots. Labels are clipped and truncated to each slot without expanding hit targets or changing hover tooltips and clicks.
+
+### 中文
+- **物品标签：** 新增在 NEI 格子内显示物品名称的开关；标签会限制在格子内并自动截断，不扩大命中区域，也不改变悬停提示与点击行为。
+
+## 0.2.0
+
+### English
+- **Together multiplayer:** The host can use `neiadmin add/remove PLAYER` in the local console to grant or revoke NEI item spawning for a player's current connection, without granting Together admin rights. The server validates NEI catalog, bookmark and chain-shortage requests and only gives game resource items to the requester. Single-player spawning is unchanged and does not register this command.
+
+### 中文
+- **Together 联机：** 房主可在本机控制台用 `neiadmin add/remove 玩家` 授予或撤销当前连接的 NEI 刷取权限，不授予 Together 管理员权限。目录、书签和合成链缺料通过独立请求由服务器验证，只向请求者发放游戏资源物品。单机刷取不变，也不注册此指令。
+
+## 0.1.38
+
+### English
+- **Release documentation:** Added bilingual Nexus changelog sources and a plain-text version for the Nexus Changelog field; release packaging validates that it contains only two unformatted lines. The Markdown and BBCode files remain for maintenance or editors that support those formats. No in-game behavior changed.
+
+### 中文
+- **发布文档：** 新增中英双语 Nexus 更新记录源文件和供 Nexus Changelog 字段使用的纯文本版本；发布打包会校验该文件仅含两行无格式文本。Markdown 与 BBCode 文件继续用于维护或支持对应格式的编辑器。本次不改变游戏内行为。
 
 ## 0.1.37
 
@@ -10,16 +68,16 @@
 - **Debug tab:** Moved “Retry catalog refresh” directly below the heading, followed by “Allow spawning missing chain materials” and “Fill two pages of method tabs.”
 
 ### 中文
-- **调试页：** 将「重试刷新目录」移到标题正下方，之后依次是「允许刷取合成链缺失原料」和「填充两页制作方式」开关。
+- **调试页：** 将「重试刷新目录」按钮移到标题正下方；「允许刷取合成链缺失原料」开关放在该按钮与「填充两页制作方式」之间。
 
 ## 0.1.36
 
 ### English
-- **Chain shortage spawning:** The Debug opt-in (off by default) and bill button are back. The opt-in also gates `Ctrl+Shift+M`. Single-player converts missing liquid mL into full temporary bottles with the usual five-minute in-game lifetime. Bottles and solids share the 64-object cap. Together still uses the server's `give` permission for solids and rejects a batch with any liquid shortage before giving anything.
+- **Chain shortage spawning:** The Debug opt-in (off by default) and bill button are back. The opt-in also gates `Ctrl+Shift+M`. Single-player converts missing liquid mL into full vanilla temporary bottles with the usual five-minute in-game lifetime. Bottles and solids share the 64-object cap. Together still uses the server's `give` permission for solids and rejects a batch with any liquid shortage before giving anything.
 - **Release packaging:** Uncommitted changes can no longer be packaged under the version in Git `HEAD`. Both changelogs must have release notes, including English and Chinese Nexus entries. Contributors must bump the version and add notes with each batch of changes.
 
 ### 中文
-- **合成链缺料刷取：** 恢复默认关闭的调试开关及账单按钮，并用同一个开关控制 `Ctrl+Shift+M`。单机按缺口 mL 刷取满临时瓶，沿用 5 分钟游戏时间寿命；瓶和固体共用 64 件上限。Together 的纯固体批次仍使用服务端 `give` 权限，含液体缺口时整批拒绝。
+- **合成链缺料刷取：** 恢复默认关闭的调试开关及账单按钮，并用同一个开关控制 `Ctrl+Shift+M`。单机按缺口 mL 刷取装满的原版临时瓶，沿用 5 分钟游戏时间寿命；瓶和固体共用 64 件上限。Together 的纯固体批次仍使用服务端 `give` 权限，含液体缺口时不发放任何物品。
 - **发布打包：** 有未提交改动时，不再允许使用 Git `HEAD` 的原版本号打包。两份更新记录都必须有条目，Nexus 须包含中英文。每批改动都要同时升版和补日志。
 
 ## 0.1.35
@@ -35,15 +93,19 @@
 ## 0.1.34
 
 ### English
-- **Catalog ordering:** The item catalog now lists vanilla items first, then each mod's items as one continuous block sorted by the mod's display name. Names ignore case and surrounding spaces, and consecutive digits are compared numerically (so `A2` comes before `A10`). Items keep their registration order within a mod, and searching only filters results without reordering them.
-- **Debug material spawning (opt-in):** A new "Allow spawning missing chain materials" developer option, off by default, adds a "Spawn missing materials" button to bookmark chain bills in Cheat mode. It re-checks carried and nearby stock and gives only the concrete solid shortages without crafting; liquid requirements, unresolved ingredient choices, and unsupported damaged-only requirements reject the whole batch. Multiplayer uses the server's `give` permission and the existing per-command limit.
-- **Packaging:** `scripts/Release.ps1` builds, runs the regression tests, and produces a versioned install ZIP with a `.zip.sha256` checksum file. Asset folder casing is unified so the packaged texture paths no longer rely on Windows being case-insensitive.
+- **Added — Catalog ordering:** The item catalog lists vanilla items first, then groups each mod's items together by the mod's display name. Sorting ignores case and whitespace and compares digit runs numerically (`A2` before `A10`). Items keep their registration order within each mod, and searching filters without reordering.
+- **Added — Release packaging:** `scripts/Release.ps1` builds, runs regression tests, and produces a versioned install ZIP with a `.zip.sha256` checksum file. `scripts/Build.ps1` uses the same packaging steps and prints the SHA-256 checksum.
+- **Added — Chain shortage shortcut:** In Cheat mode, hover over an enabled green chain bracket or open that group's dependency tree and press `Ctrl+Shift+M`. NEI rechecks carried and nearby stock and spawns only the specific missing items without crafting. At this version, liquid shortages, unresolved ingredients, or damage or property requirements the spawned items cannot satisfy reject the whole batch. Multiplayer uses the server's `give` permission, batch limit, and resource-item validation.
+- **Fixed — Reusable tools:** Crafting chains no longer treat the quality requirement of a reusable tool as an item count. One qualifying tool covers all matching tool slots and batches and appears only once in the tool list. A qualifying tool in inventory or bookmarks removes the shortage; otherwise, only one is listed as missing.
+- **Fixed — Asset paths:** Asset folders and code references now use lowercase `assets/notenoughitems/…` paths, so packaged textures no longer rely on Windows being case-insensitive.
 - **Installation:** Extract the ZIP’s single `NotEnoughItems` folder into `BepInEx/plugins/`. If you have customized translations, back them up before replacing files; the install script preserves existing language files.
 
 ### 中文
-- **目录排序：** 物品目录先显示原版物品，再按模组显示名称把各模组的物品排成连续区块。名称忽略大小写和首尾空白，连续数字按数值比较（如 `A2` 在 `A10` 前）。模组内保持注册顺序，搜索只筛选结果，不改变顺序。
-- **调试刷取（默认关闭）：** 「开发调试」页新增可保存的「允许刷取合成链缺失原料」选项。开启后，作弊模式的书签合成链账单会显示「刷取缺失原料」按钮，重新核对随身和附近库存，只发放缺少的具体实物，不执行制作；液体需求、尚未选定的原料和无法满足的损坏要求会整批拒绝。联机沿用服务器的 `give` 权限和单批上限。
-- **打包：** `scripts/Release.ps1` 会构建、运行回归测试并生成带版本号的安装 ZIP 与 `.zip.sha256` 校验文件；资源目录大小写已统一，包内贴图路径不再依赖 Windows 的大小写不敏感行为。
+- **新增：目录排序。** NEI 物品目录先显示原版物品，再按模组显示名称连续排列各模组的物品。名称忽略大小写和空白，连续数字片段按数值比较（如 `A2` 在 `A10` 前）；模组内保持注册顺序，搜索只筛选，不重排。
+- **新增：一键发布。** `scripts/Release.ps1` 在构建和回归测试通过后生成带版本号的安装 ZIP，并附上 `.zip.sha256` 校验文件；`scripts/Build.ps1` 以同样的方式打包并打印 SHA-256 校验值。
+- **新增：合成链缺料快捷刷取。** 作弊模式下，把鼠标移到已启用的绿色合成链括号（或打开该组依赖树）按 `Ctrl+Shift+M`，按当前随身与附近库存重新配平，只发放缺少的具体实物，不执行制作。本版本遇到液体缺口、尚未选定物品的原料需求，或刷取后无法满足的损坏或性质要求时会拒绝整批。联机沿用服务器的 `give` 权限、单批上限和资源物品校验。
+- **修复：不消耗工具的计数。** 合成链不再把不消耗工具的品质要求当作件数。同一工具可满足配方中的所有同类工具格和所有制作批数，工具栏只显示一件；随身或书签中有一件合格工具时，缺料清单不再列出该工具，否则缺口也只按一件计算。
+- **修复：资源路径。** 资源目录与代码引用统一使用小写的 `assets/notenoughitems/…`，安装包内的贴图路径不再依赖 Windows 的大小写不敏感行为。
 - **安装：** 将 ZIP 中唯一的 `NotEnoughItems` 文件夹解压至 `BepInEx/plugins/`。手动覆盖前请备份自定义翻译；安装脚本会保留已有语言文件。
 
 ## 0.1.33

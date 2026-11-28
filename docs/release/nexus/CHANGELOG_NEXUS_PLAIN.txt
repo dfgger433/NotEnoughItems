@@ -1,2 +1,2 @@
-Release documentation: Added bilingual Nexus changelog sources and a plain-text version for the Nexus Changelog field; the Markdown and BBCode files remain for maintenance or editors that support those formats. No in-game behavior changed.
-发布文档：新增中英双语 Nexus 更新记录源文件和供 Nexus Changelog 字段使用的纯文本版本；Markdown 与 BBCode 文件继续用于维护或支持对应格式的编辑器。本次不改变游戏内行为。
+Options layout: Moved the property-tag display toggle to the Items tab, directly after the item ID toggle; it now controls item tooltip tags, while the existing config key and default remain unchanged.
+设置页布局：将属性标签显示开关移到「物品」页，紧跟物品 ID 开关；现在控制物品悬浮框中的标签，现有配置键和默认值保持不变。
