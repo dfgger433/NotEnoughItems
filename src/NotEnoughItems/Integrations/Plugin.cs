@@ -35,6 +35,8 @@ public sealed class Plugin : BaseUnityPlugin
     private ConfigEntry<bool> _enabled = null!;
     private ConfigEntry<bool> _allowCheats = null!;
     private ConfigEntry<bool> _debugSpawnMissingMaterials = null!;
+    private ConfigEntry<bool> _debugCatalogSortSelector = null!;
+    private ConfigEntry<int> _catalogSortOrder = null!;
     private ConfigEntry<SpawnMode> _spawnMode = null!;
     private ConfigEntry<float> _scale = null!;
     private ConfigEntry<KeyCode> _toggle = null!;
@@ -147,6 +149,32 @@ public sealed class Plugin : BaseUnityPlugin
         get => _debugSpawnMissingMaterials.Value;
         set => _debugSpawnMissingMaterials.Value = value;
     }
+    internal bool DebugCatalogSortSelector
+    {
+        get => _debugCatalogSortSelector.Value;
+        set
+        {
+            if (_debugCatalogSortSelector.Value == value) return;
+            _debugCatalogSortSelector.Value = value;
+            _window?.CatalogSortChanged();
+        }
+    }
+    internal CatalogSortMode CatalogSortOrder
+    {
+        get => _catalogSortOrder.Value == (int)CatalogSortMode.SourceId
+            ? CatalogSortMode.SourceId : CatalogSortMode.ModDisplayName;
+        set
+        {
+            int valueToSave = value == CatalogSortMode.SourceId
+                ? (int)CatalogSortMode.SourceId : (int)CatalogSortMode.ModDisplayName;
+            if (_catalogSortOrder.Value == valueToSave) return;
+            _catalogSortOrder.Value = valueToSave;
+            _window?.CatalogSortChanged();
+        }
+    }
+    internal CatalogSortMode ActiveCatalogSortOrder => ResolveCatalogSortOrder(DebugCatalogSortSelector, CatalogSortOrder);
+    internal static CatalogSortMode ResolveCatalogSortOrder(bool selectorEnabled, CatalogSortMode selected) =>
+        selectorEnabled ? selected : CatalogSortMode.ModDisplayName;
     internal SpawnMode ItemSpawnMode
     {
         get => _spawnMode.Value == SpawnMode.SpawnToPlayer ? SpawnMode.SpawnToPlayer : SpawnMode.Nei;
@@ -193,12 +221,23 @@ public sealed class Plugin : BaseUnityPlugin
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,
         "Enable the bookmark-chain missing-material button and shortcut. Still requires Cheat mode and authorized permissions.");
 
+    internal static ConfigEntry<bool> BindDebugCatalogSortSelector(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "DebugCatalogSortSelector", false,
+        "Show the catalog sort selector in NEI Debug settings.");
+
+    internal static ConfigEntry<int> BindCatalogSortOrder(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "CatalogSortOrder", (int)CatalogSortMode.ModDisplayName,
+        new ConfigDescription("Catalog sort mode used only when the debug selector is enabled.",
+            new AcceptableValueRange<int>(0, 1)));
+
     private void Awake()
     {
         NeiText.Initialize(System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location), Logger.LogWarning);
         _enabled = Config.Bind("NotEnoughItems", "Enabled", true, "Show NEI beside inventory and the optional Inventory Terminal. Also changed by Game Settings and the toggle key.");
         _allowCheats = Config.Bind("NotEnoughItems", "AllowLocalCheats", false, "Opt in to cheats in single-player. Multiplayer mode uses the server's Together permissions instead.");
         _debugSpawnMissingMaterials = BindDebugSpawnMissingMaterials(Config);
+        _debugCatalogSortSelector = BindDebugCatalogSortSelector(Config);
+        _catalogSortOrder = BindCatalogSortOrder(Config);
         _spawnMode = BindSpawnMode(Config);
         _scale = Config.Bind("NotEnoughItems", "Scale", 1f, new ConfigDescription("Sidebar scale multiplier.", new AcceptableValueRange<float>(0.7f, 1.4f)));
         _toggle = Config.Bind("NotEnoughItems", "Toggle", KeyCode.O, "Show or hide the NEI overlay on the open surface.");

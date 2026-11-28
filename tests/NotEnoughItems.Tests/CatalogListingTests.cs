@@ -98,6 +98,35 @@ internal static class CatalogListingTests
         }
     }
 
+    internal static void SourceIdOrder()
+    {
+        CatalogItem[] items =
+        [
+            new("z-last", source: "z.mod"),
+            new("native-z", source: "native"),
+            new("z-last", source: "a.mod"),
+            new("a-first", source: "a.mod"),
+            new("liquid", kind: CatalogItemKind.Liquid, source: "a.mod"),
+            new("native-a"),
+            new("b-mod", source: "B.mod"),
+            new("tie-first", source: "tie.mod"),
+            new("tie-second", source: "TIE.MOD")
+        ];
+        var sorted = CatalogListing.Sort(items, _ => "Ignored display name", CatalogSortMode.SourceId);
+        string[] expected =
+        [
+            "item:native-a", "item:native-z", "item:a-first", "liquid:liquid", "item:z-last",
+            "item:b-mod", "item:tie-first", "item:tie-second", "item:z-last"
+        ];
+        if (!sorted.Select(item => item.BrowseId).SequenceEqual(expected))
+            throw new InvalidOperationException($"Unexpected source-ID order: {string.Join(", ", sorted.Select(item => item.BrowseId))}");
+
+        var filtered = CatalogListing.Filter(sorted, "-a-first", null);
+        if (filtered.Any(item => item.Id == "a-first") ||
+            !filtered.Select(item => item.BrowseId).SequenceEqual(expected.Where(id => id != "item:a-first")))
+            throw new InvalidOperationException("Filtering must preserve source-ID order.");
+    }
+
     internal static void BrowseSnapshot()
     {
         const string source = "test.provider-order";

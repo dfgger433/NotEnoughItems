@@ -1,2 +1,2 @@
-Options layout: Moved the property-tag display toggle to the Items tab, directly after the item ID toggle; it now controls item tooltip tags, while the existing config key and default remain unchanged.
-设置页布局：将属性标签显示开关移到「物品」页，紧跟物品 ID 开关；现在控制物品悬浮框中的标签，现有配置键和默认值保持不变。
+Debug catalog sorting: Added an off-by-default option in Debug settings that reveals a selector for grouped mod display-name order or vanilla-first source/item ID order. The saved choice applies only while enabled; searches preserve the selected order.
+调试目录排序：新增默认关闭的选项，启用后可在按模组显示名称分组和原版优先的来源 ID／物品 ID 顺序间切换。仅开关启用时才应用所选顺序；搜索只筛选、不重排。
