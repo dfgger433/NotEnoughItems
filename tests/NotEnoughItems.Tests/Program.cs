@@ -110,7 +110,6 @@ static int RunTests()
         ("native inventory bounds are screen-anchored and scale with the canvas", NativeInventoryAnchor),
         ("catalog search preserves sorted order and keeps all matching types", CatalogListingTests.Run),
         ("catalog keeps vanilla first and groups mods by natural display-name order", CatalogListingTests.SourceOrder),
-        ("catalog source-ID sorting stays stable and searches do not reorder", CatalogListingTests.SourceIdOrder),
         ("the browse snapshot keeps provider registration order after updates", CatalogListingTests.BrowseSnapshot),
         ("catalog tooltip previews start dry without using a live item", TooltipSmoke.DryPreview),
         ("the built assembly contains all namespaced fallback GUI textures", EmbeddedGuiTextures),
@@ -131,7 +130,6 @@ static int RunTests()
         ("multi-digit quantities parse, clamp and survive config reload", CatalogQuantityTests.Run),
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
         ("missing-material spawning is opt-in and the setting persists", MissingSpawnOptIn),
-        ("catalog sort selector is opt-in and selected sort stays inactive while disabled", CatalogSortOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
         ("temporary bottles hold only the selected liquid at native capacity", FullTemporaryBottle),
         ("bookmark chain reports raw requirements and reuses byproducts across targets", BookmarkChainBalances),
@@ -933,39 +931,6 @@ static void MissingSpawnOptIn()
         Check(entry.Value, "Reload preserves the opt-in.");
         entry.Value = false;
         Check(!Reload().Value, "Reload preserves the opt-out.");
-    }
-    finally { File.Delete(path); }
-}
-
-static void CatalogSortOptIn()
-{
-    string path = Path.Combine(AppContext.BaseDirectory, $"nei-catalog-sort-{Guid.NewGuid():N}.cfg");
-    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
-    var plugin = typeof(Catalog).Assembly.GetType("NotEnoughItems.Plugin", throwOnError: true)!;
-    var bindDebug = plugin.GetMethod("BindDebugCatalogSortSelector", flags)!;
-    var bindSort = plugin.GetMethod("BindCatalogSortOrder", flags)!;
-    BepInEx.Configuration.ConfigEntry<bool> DebugEntry() => (BepInEx.Configuration.ConfigEntry<bool>)bindDebug.Invoke(null,
-        [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
-    BepInEx.Configuration.ConfigEntryBase SortEntry() => (BepInEx.Configuration.ConfigEntryBase)bindSort.Invoke(null,
-        [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
-
-    try
-    {
-        var debug = DebugEntry();
-        var selected = SortEntry();
-        Check(debug.Definition.Key == "DebugCatalogSortSelector" && !debug.Value,
-            "The selector remains hidden by default.");
-        Check(selected.Definition.Key == "CatalogSortOrder" && selected.BoxedValue.Equals(0),
-            "New installations keep display-name sorting as their saved selection.");
-        selected.BoxedValue = 1;
-        Check(SortEntry().BoxedValue.Equals(1), "The selected sort persists across config reloads.");
-
-        var mode = plugin.Assembly.GetType("NotEnoughItems.CatalogSortMode", throwOnError: true)!;
-        var sourceId = Enum.Parse(mode, "SourceId");
-        var resolve = plugin.GetMethod("ResolveCatalogSortOrder", flags)!;
-        object Active(bool enabled) => resolve.Invoke(null, [enabled, sourceId])!;
-        Check(Active(false).ToString() == "ModDisplayName" && Active(true).ToString() == "SourceId",
-            "Saved alternate sorting stays inactive until the debug opt-in is enabled.");
     }
     finally { File.Delete(path); }
 }

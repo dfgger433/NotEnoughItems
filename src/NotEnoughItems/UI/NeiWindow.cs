@@ -64,7 +64,6 @@ internal sealed partial class NeiWindow
     private bool _layoutEditing;
     private IReadOnlyList<CatalogItem>? _browseSnapshot;
     private CatalogItem[] _sortedBrowseItems = Array.Empty<CatalogItem>();
-    private CatalogSortMode _sortedBrowseMode;
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
     private string? _lastError;
@@ -302,17 +301,13 @@ internal sealed partial class NeiWindow
         }
     }
 
-    internal void CatalogSortChanged() => _catalogFilterDirty = true;
-
     private void ApplyFilter()
     {
         var snapshot = _catalog.BrowseItems;
-        var sortMode = _plugin.ActiveCatalogSortOrder;
-        if (!ReferenceEquals(snapshot, _browseSnapshot) || sortMode != _sortedBrowseMode)
+        if (!ReferenceEquals(snapshot, _browseSnapshot))
         {
-            _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName, sortMode);
+            _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName);
             _browseSnapshot = snapshot;
-            _sortedBrowseMode = sortMode;
         }
         _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
         _catalogFilterDirty = false;

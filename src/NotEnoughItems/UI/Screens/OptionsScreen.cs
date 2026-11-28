@@ -239,18 +239,6 @@ internal sealed partial class NeiWindow
             _recipeTargets.Clear();
         }
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.debug.catalog_sort_selector"), _plugin.DebugCatalogSortSelector))
-            _plugin.DebugCatalogSortSelector = !_plugin.DebugCatalogSortSelector;
-        row.y += 30;
-        if (_plugin.DebugCatalogSortSelector)
-        {
-            float gap = 4f, width = (row.width - gap) / 2f;
-            DrawSortChoice(new Rect(row.x, row.y, width, 26), CatalogSortMode.ModDisplayName,
-                L("options.debug.catalog_sort_mod_name"));
-            DrawSortChoice(new Rect(row.x + width + gap, row.y, width, 26), CatalogSortMode.SourceId,
-                L("options.debug.catalog_sort_source_id"));
-            row.y += 30;
-        }
         string hint = L("options.debug.preview_methods_help");
         row.height = NeiSkin.OptionsNoteHeight(hint, row.width);
         NeiSkin.OptionsNote(row, hint);
@@ -269,12 +257,6 @@ internal sealed partial class NeiWindow
         }
         row.height = NeiSkin.OptionsNoteHeight(detail, row.width);
         NeiSkin.OptionsNote(row, detail);
-
-        void DrawSortChoice(Rect rect, CatalogSortMode mode, string label)
-        {
-            if (NeiSkin.Tab(rect, label, _plugin.CatalogSortOrder == mode) && _plugin.CatalogSortOrder != mode)
-                _plugin.CatalogSortOrder = mode;
-        }
     }
 
     private void DrawKeyOptions(Rect row)

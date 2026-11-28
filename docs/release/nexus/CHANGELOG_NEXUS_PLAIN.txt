@@ -1,2 +1,2 @@
-Debug catalog sorting: Added an off-by-default option in Debug settings that reveals a selector for grouped mod display-name order or vanilla-first source/item ID order. The saved choice applies only while enabled; searches preserve the selected order.
-调试目录排序：新增默认关闭的选项，启用后可在按模组显示名称分组和原版优先的来源 ID／物品 ID 顺序间切换。仅开关启用时才应用所选顺序；搜索只筛选、不重排。
+Catalog sorting: Removed the debug sort selector and its settings. Vanilla entries come first, followed by mods in natural display-name order. Entries within each mod keep their registration order, and searches filter without reordering.
+目录排序：移除「调试」页的物品目录排序选择器及其设置。原版物品在前，其余按模组显示名称自然排序，同一模组内保留登记顺序；搜索只筛选，不重排。
