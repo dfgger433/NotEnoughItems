@@ -8,14 +8,15 @@ internal sealed partial class NeiWindow
     private (NativeTooltip.Content Content, Vector2 Anchor, Rect Source, Rect Box, Rect IdRow, Rect ModRow)? _drawnItemTip;
     private (Rect IdRow, string? Id, Rect ModRow, string? Mod)? _supportedCopyId;
     private bool _tooltipCopyPressed;
-    private bool _lastTooltipIdVisibility;
+    private (bool Id, bool Tags) _lastTooltipVisibility;
     private (Vector2 Pointer, Rect Source, NativeTooltip.Content Content, Rect? ParentPopup)? _queuedItemTip;
 
     internal static ConfigEntry<bool> BindTooltipId(ConfigFile config) => config.Bind("NotEnoughItems", "ShowTooltipId", true,
         "Show item, liquid and entry IDs in NEI tooltips. Hold Shift and left-click an ID or mod name to copy it.");
 
-    internal static ConfigEntry<bool> BindItemLabels(ConfigFile config) => config.Bind("NotEnoughItems", "ShowItemLabels", false,
-        "Show item property tags inside NEI item slots. Labels are clipped to each slot.");
+    // Keep the old key so existing opt-in choices carry over to the tooltip.
+    internal static ConfigEntry<bool> BindTooltipTags(ConfigFile config) => config.Bind("NotEnoughItems", "ShowItemLabels", false,
+        "Show item property tags in NEI item tooltips.");
 
     private bool CanUseTooltip => !_layoutEditing && !_plugin.NativePointerActive;
     private bool CanCopyTooltip => TooltipCanInteract(SelectionShiftHeld, CanUseTooltip);
@@ -41,9 +42,10 @@ internal sealed partial class NeiWindow
             return;
         }
         bool interactive = CanCopyTooltip;
-        if (_lastTooltipIdVisibility != _showTooltipId.Value)
+        var visibility = (_showTooltipId.Value, _showTooltipTags.Value);
+        if (_lastTooltipVisibility != visibility)
         {
-            _lastTooltipIdVisibility = _showTooltipId.Value;
+            _lastTooltipVisibility = visibility;
             _drawnItemTip = null;
         }
         Vector2 pointer = e.mousePosition;

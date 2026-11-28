@@ -253,7 +253,6 @@
   "options.display.history_strip": "History strip",
   "options.display.inventory_catalog": "Inventory catalog",
   "options.display.larger_sidebar": "Larger sidebar",
-  "options.display.property_tags": "Show property tags in slots",
   "options.display.sidebar_scale": "Sidebar scale: {0:P0}",
   "options.display.smaller_sidebar": "Smaller sidebar",
   "options.display.terminal_catalog": "Terminal catalog",
@@ -263,6 +262,7 @@
   "options.items.mode": "Mode: {0}",
   "options.items.quantity_note": "In Cheat mode, left click gives the quantity set next to search; right click gives one.",
   "options.items.show_item_id": "Show item ID",
+  "options.items.show_property_tags": "Show tags in item tooltips",
   "options.items.single_player_cheats": "Single-player cheats",
   "options.items.spawn_mode": "Spawn mode",
   "options.items.spawn_nei": "NEI (default)",
@@ -343,5 +343,6 @@
   "tooltip.expand_hint": "Hold Ctrl for more details",
   "tooltip.id.entry": "Entry ID: {0}",
   "tooltip.id.fluid": "Fluid ID: {0}",
-  "tooltip.id.item": "Item ID: {0}"
+  "tooltip.id.item": "Item ID: {0}",
+  "tooltip.property_tags": "Property tags: {0}"
 }

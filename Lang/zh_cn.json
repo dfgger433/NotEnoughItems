@@ -253,7 +253,6 @@
   "options.display.history_strip": "浏览记录",
   "options.display.inventory_catalog": "背包右侧目录",
   "options.display.larger_sidebar": "放大侧栏",
-  "options.display.property_tags": "在格子内显示属性标签",
   "options.display.sidebar_scale": "侧栏缩放：{0:P0}",
   "options.display.smaller_sidebar": "缩小侧栏",
   "options.display.terminal_catalog": "终端右侧目录",
@@ -263,6 +262,7 @@
   "options.items.mode": "模式：{0}",
   "options.items.quantity_note": "作弊模式下，左键按搜索框旁的数量刷取，右键刷取 1 件。",
   "options.items.show_item_id": "是否显示物品 ID",
+  "options.items.show_property_tags": "在物品悬浮框中显示标签",
   "options.items.single_player_cheats": "单机作弊",
   "options.items.spawn_mode": "刷取模式",
   "options.items.spawn_nei": "NEI（默认）",
@@ -343,5 +343,6 @@
   "tooltip.expand_hint": "按 Ctrl 展开信息",
   "tooltip.id.entry": "条目 ID：{0}",
   "tooltip.id.fluid": "流体 ID：{0}",
-  "tooltip.id.item": "物品 ID：{0}"
+  "tooltip.id.item": "物品 ID：{0}",
+  "tooltip.property_tags": "属性标签：{0}"
 }

@@ -9,11 +9,12 @@ namespace NotEnoughItems;
 /// <summary>Builds NEI item hover content and bounds stock tooltip suppression to NEI.</summary>
 internal static class NativeTooltip
 {
-    internal readonly struct Content(string name, string description, string? note, string? id, string? idText, string? modText)
+    internal readonly struct Content(string name, string description, string? note, string? tagText, string? id, string? idText, string? modText)
     {
         internal string Name { get; } = name;
         internal string Description { get; } = description;
         internal string? Note { get; } = note;
+        internal string? TagText { get; } = tagText;
         internal string? Id { get; } = id;
         internal string? IdText { get; } = idText;
         internal string? ModText { get; } = modText;
@@ -21,7 +22,7 @@ internal static class NativeTooltip
 
     /// <summary>Reads native tooltip content; NEI annotations and provenance stay separate from its markup.</summary>
     internal static Content ForItem(string title, CatalogItem? entry, string? details,
-        bool expanded = false, bool chinese = false, float? liquidVolume = null, bool showId = true)
+        bool expanded = false, bool chinese = false, float? liquidVolume = null, bool showId = true, bool showTags = false)
     {
         string name = title;
         string description = entry?.Description ?? string.Empty;
@@ -44,10 +45,12 @@ internal static class NativeTooltip
         if (PlainGameText(name).Length == 0) name = entry?.Id ?? title;
         string? note = string.IsNullOrWhiteSpace(details) || string.Equals(details.Trim(), PlainGameText(description), StringComparison.Ordinal)
             ? null : details;
+        string? tagText = showTags && entry?.Tags is { Count: > 0 } tags
+            ? NeiText.Get("tooltip.property_tags", chinese, string.Join(" · ", tags)) : null;
         string? id = showId ? entry?.Id : null;
         string? idText = id == null ? null : IdLabel(entry!, chinese, id);
         string? modText = entry == null ? null : SourceName(entry.Source);
-        return new Content(name, description.Trim(), note, id, idText, modText);
+        return new Content(name, description.Trim(), note, tagText, id, idText, modText);
     }
 
     private static (string Name, string Description)? ReadItem(CatalogItem entry, bool expanded, bool chinese)

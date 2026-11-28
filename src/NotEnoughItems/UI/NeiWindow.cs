@@ -15,7 +15,7 @@ internal sealed partial class NeiWindow
     private readonly Plugin _plugin;
     private readonly Catalog _catalog = Catalog.Shared;
     private readonly ConfigEntry<string> _saved;
-    private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showItemLabels;
+    private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipTags;
     private readonly ConfigEntry<bool> _showGrid;
     private readonly ConfigEntry<bool> _showInventoryGrid;
     private readonly BookmarkBook _book = new();
@@ -77,7 +77,7 @@ internal sealed partial class NeiWindow
         _saved = config.Bind("Bookmarks", "Entries", string.Empty, "Bookmarked item ids and their page names. Managed by NEI.");
         _showHistory = config.Bind("NotEnoughItems", "HistoryStrip", true, "Show recently inspected items in the catalog.");
         _showTooltipId = BindTooltipId(config);
-        _showItemLabels = BindItemLabels(config);
+        _showTooltipTags = BindTooltipTags(config);
         _showGrid = config.Bind("NotEnoughItems", "ItemList", true, "Show the right-hand item catalog beside the Inventory Terminal.");
         _showInventoryGrid = config.Bind("NotEnoughItems", "ItemListInInventory", true, "Show the right-hand item catalog beside the native radial inventory.");
         _spawnAmount = Plugin.BindSpawnAmount(config);

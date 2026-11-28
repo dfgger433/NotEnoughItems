@@ -87,7 +87,7 @@ internal static class TooltipSmoke
         (string? Name, string? Description, string? Note, string? Id, string? IdText, string? ModText) Read(CatalogItem item, string? note = null,
             bool expanded = false, bool chinese = false, float? volume = null, bool showId = true)
         {
-            var result = forItem.Invoke(null, [item.DisplayName, item, note, expanded, chinese, volume, showId])!;
+            var result = forItem.Invoke(null, [item.DisplayName, item, note, expanded, chinese, volume, showId, false])!;
             string? Get(string name) => (string?)result.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(result);
             return (Get("Name"), Get("Description"), Get("Note"), Get("Id"), Get("IdText"), Get("ModText"));
         }
@@ -127,23 +127,32 @@ internal static class TooltipSmoke
 
     internal static void ItemTagContent()
     {
-        var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
-        var format = window.GetMethod("ItemTagLabel", NonPublic)!;
-        string? Label(CatalogItem? item) => (string?)format.Invoke(null, [item]);
+        var native = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NativeTooltip", true)!;
+        var forItem = native.GetMethod("ForItem", NonPublic)!;
+        const string description = "<color=green>A heavy plate.";
+        object Read(CatalogItem? item, bool showTags = true, bool chinese = false, bool showId = true) =>
+            forItem.Invoke(null, [item?.DisplayName ?? "Unknown", item, null, false, chinese, null, showId, showTags])!;
+        static string? Get(object tip, string name) =>
+            (string?)tip.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tip);
 
-        var tagged = new CatalogItem("metal_plate", "Heavy Plate", tags: [" metal ", "tool", "METAL", " "]);
+        string longTag = "long_" + new string('x', 85);
+        var tagged = new CatalogItem("metal_plate", "Heavy Plate", description, tags: [" metal ", "tool", "METAL", " ", longTag, "<b>literal</b>"]);
         var liquid = new CatalogItem("water", "Water", kind: CatalogItemKind.Liquid, tags: ["injectable"]);
         var untagged = new CatalogItem("pliers", "Pliers", qualities: [new CraftingQuality("grip", 2)]);
-        if (Label(tagged) != "metal · tool" || Label(liquid) != "injectable")
-            throw new InvalidOperationException("Labels must use the catalog's normalized tags in their original order, not display names.");
-        if (Label(untagged) != null || Label(null) != null)
-            throw new InvalidOperationException("Untagged or unresolved entries must not fall back to names, IDs, or crafting qualities.");
+        var enabled = Read(tagged, showId: false);
+        if (Get(enabled, "TagText") != $"Property tags: metal · tool · {longTag} · <b>literal</b>" ||
+            Get(Read(liquid, chinese: true), "TagText") != "属性标签：injectable")
+            throw new InvalidOperationException("Tooltip tags must retain the complete searchable tag data, in order, independently of ID visibility.");
+        if (Get(enabled, "Description") != description || Get(enabled, "Id") != null || Get(enabled, "ModText") != "Casualties: Unknown")
+            throw new InvalidOperationException("Tags must stay separate from native text, the optional ID and the mod name.");
+        if (Get(Read(tagged, showTags: false), "TagText") != null || Get(Read(untagged), "TagText") != null || Get(Read(null), "TagText") != null)
+            throw new InvalidOperationException("Disabled, untagged or unresolved tooltips must not include a tag row.");
     }
 
-    internal static void ItemLabelSetting()
+    internal static void TooltipTagSetting()
     {
         var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
-        var bind = window.GetMethod("BindItemLabels", NonPublic)!;
+        var bind = window.GetMethod("BindTooltipTags", NonPublic)!;
         string path = Path.Combine(AppContext.BaseDirectory, $"nei-item-labels-{Guid.NewGuid():N}.cfg");
         BepInEx.Configuration.ConfigEntry<bool> Reload() => (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null,
             [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;

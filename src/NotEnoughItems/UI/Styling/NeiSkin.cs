@@ -47,57 +47,6 @@ internal static class NeiSkin
         if (CanPaint(rect)) Fill(new Rect(rect.x + 1, rect.y + 1, 3, 3), Rgb(0xF5A64A));
     }
 
-    /// <summary>Draws an optional property tag label at the top of a slot without expanding its hit area.</summary>
-    internal static void SlotLabel(Rect rect, string text)
-    {
-        if (!CanPaint(rect) || rect.width <= 4f || rect.height <= 4f || string.IsNullOrWhiteSpace(text)) return;
-
-        var styles = Styles;
-        const int largestFontSize = 9, smallestFontSize = 5;
-        const float horizontalInset = 2f, verticalInset = 1f;
-        float availableWidth = Mathf.Max(1f, rect.width - 2f * horizontalInset);
-        float availableHeight = Mathf.Min(11f, Mathf.Max(1f, rect.height * .42f));
-        GUIStyle? ink = null;
-        GUIStyle? shadow = null;
-        string fitted = string.Empty;
-        Vector2 measured = default;
-        for (int fontSize = largestFontSize; fontSize >= smallestFontSize; fontSize--)
-        {
-            var candidate = styles.Label(TextAnchor.MiddleCenter, false, fontSize);
-            string value = ItemLabelText.Truncate(text, availableWidth, Measure);
-            if (value.Length == 0) continue;
-            styles.LabelContent.text = value;
-            Vector2 size = candidate.CalcSize(styles.LabelContent);
-            if (size.y > availableHeight) continue;
-            ink = candidate;
-            shadow = styles.LabelShadow(TextAnchor.MiddleCenter, fontSize);
-            fitted = value;
-            measured = size;
-            break;
-
-            float Measure(string value)
-            {
-                styles.LabelContent.text = value;
-                return candidate.CalcSize(styles.LabelContent).x;
-            }
-        }
-
-        if (ink == null || shadow == null || fitted.Length == 0) return;
-        float width = Mathf.Min(rect.width - 2f, Mathf.Max(1f, measured.x + 2f));
-        float height = Mathf.Min(availableHeight, Mathf.Max(1f, measured.y + 1f));
-        var labelRect = new Rect(rect.width * .5f - width * .5f, verticalInset, width, height);
-        // Grouping makes the slot itself the final clip boundary, including the one-pixel shadow.
-        GUI.BeginGroup(rect);
-        try
-        {
-            Fill(labelRect, new Color(0f, 0f, 0f, .62f));
-            styles.LabelContent.text = fitted;
-            Paint(shadow, Offset(labelRect), styles.LabelContent);
-            Paint(ink, labelRect, styles.LabelContent);
-        }
-        finally { GUI.EndGroup(); }
-    }
-
     internal static void SlotAmount(Rect rect, SlotQuantity amount)
     {
         if (!CanPaint(rect) || rect.width <= 2f || rect.height <= 2f) return;
@@ -772,21 +721,23 @@ internal static class NeiSkin
         GUIContent detail = styles.TooltipDetailContent;
         detail.text = subtitle ?? string.Empty;
         bool hasDetail = detail.text.Length > 0;
-        string? idText = item?.IdText, modText = item?.ModText;
         var titleStyle = titleShadow == null ? styles.TooltipTitle : styles.ItemTitle;
         var detailStyle = bodyShadow == null ? styles.TooltipDetail : styles.ItemDetail;
 
         float wanted = titleStyle.CalcSize(title).x;
         if (hasDetail) wanted = Mathf.Max(wanted, detailStyle.CalcSize(detail).x);
-        wanted = Mathf.Max(wanted, Mathf.Max(FooterWidth(idText), FooterWidth(modText)));
+        wanted = Mathf.Max(Mathf.Max(wanted, FooterWidth(item?.TagText)),
+            Mathf.Max(FooterWidth(item?.IdText), FooterWidth(item?.ModText)));
 
         float width = Mathf.Min(Mathf.Clamp(Mathf.Ceil(wanted) + 2 * pad, 58f, 380f), viewport.width);
         float textWidth = width - 2 * pad;
         float titleHeight = Mathf.Ceil(titleStyle.CalcHeight(title, textWidth));
         float detailHeight = hasDetail ? gap + Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
-        var (idHeight, modHeight) = ItemFooterHeights(item, textWidth);
-        float footerHeight = idHeight + modHeight;
+        var (idHeight, modHeight, tagHeight) = ItemFooterHeights(item, textWidth);
         const float footerGap = 6f;
+        // Tags wrap, but a long list must not take the space needed by the title and copy rows.
+        tagHeight = Mathf.Min(tagHeight, Mathf.Max(0f, viewport.height - 2 * pad - footerGap - titleHeight - idHeight - modHeight));
+        float footerHeight = idHeight + modHeight + tagHeight;
         float footerSpace = footerHeight > 0f ? footerHeight + footerGap : 0f;
         var box = TooltipPlacement.AtPointer(mousePosition, new Vector2(width, titleHeight + detailHeight + 2 * pad + footerSpace), viewport);
         TooltipBox(box);
@@ -816,7 +767,7 @@ internal static class NeiSkin
         }
         var footer = new Rect(box.x + pad, Mathf.Max(titleY, box.yMax - pad - footerHeight),
             textWidth, Mathf.Min(footerHeight, box.height - 2 * pad));
-        var (idRow, modRow) = DrawItemFooter(footer, item, idHeight, copyIdEnabled, copyModEnabled);
+        var (idRow, modRow) = DrawItemFooter(footer, item, idHeight, tagHeight, copyIdEnabled, copyModEnabled);
         return (box, idRow, modRow);
 
         float FooterWidth(string? value)
@@ -827,8 +778,8 @@ internal static class NeiSkin
         }
     }
 
-    internal static (float Id, float Mod) ItemFooterHeights(NativeTooltip.Content? item, float width) =>
-        (LineHeight(item?.IdText, width), LineHeight(item?.ModText, width));
+    internal static (float Id, float Mod, float Tags) ItemFooterHeights(NativeTooltip.Content? item, float width) =>
+        (LineHeight(item?.IdText, width), LineHeight(item?.ModText, width), LineHeight(item?.TagText, width));
 
     private static float LineHeight(string? text, float width)
     {
@@ -838,11 +789,13 @@ internal static class NeiSkin
         return Mathf.Ceil(styles.TooltipFooter.CalcHeight(styles.TooltipFooterContent, Mathf.Max(1f, width)));
     }
 
-    internal static (Rect Id, Rect Mod) DrawItemFooter(Rect rect, NativeTooltip.Content? item, float idHeight,
+    internal static (Rect Id, Rect Mod) DrawItemFooter(Rect rect, NativeTooltip.Content? item, float idHeight, float tagHeight,
         bool copyIdEnabled, bool copyModEnabled)
     {
-        var idRow = new Rect(rect.x, rect.y, rect.width, Mathf.Min(idHeight, rect.height));
+        var tags = new Rect(rect.x, rect.y, rect.width, Mathf.Min(tagHeight, rect.height));
+        var idRow = new Rect(rect.x, tags.yMax, rect.width, Mathf.Min(idHeight, rect.height - tags.height));
         var modRow = Rect.MinMaxRect(rect.x, idRow.yMax, rect.xMax, rect.yMax);
+        DrawLine(tags, item?.TagText, copy: false, mod: false);
         DrawLine(idRow, item?.IdText, copyIdEnabled, mod: false);
         DrawLine(modRow, item?.ModText, copyModEnabled, mod: true);
         return (item?.IdText != null && idRow.width > 0 && idRow.height > 0 ? idRow : default,
