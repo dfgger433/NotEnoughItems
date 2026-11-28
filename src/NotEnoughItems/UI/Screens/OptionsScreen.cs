@@ -75,6 +75,9 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Checkbox(row, L("options.display.history_strip"), _showHistory.Value))
             _showHistory.Value = !_showHistory.Value;
         row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.display.item_labels"), _showItemLabels.Value))
+            _showItemLabels.Value = !_showItemLabels.Value;
+        row.y += 30;
         float scale = _plugin.Scale;
         if (NeiSkin.IconButton(new Rect(row.x, row.y, 26, row.height), "remove", L("options.display.smaller_sidebar"), scale > .7f))
             _plugin.Scale = Mathf.Round((scale - .05f) * 100f) / 100f;
@@ -91,7 +94,7 @@ internal sealed partial class NeiWindow
     private static Rect LanguageRow(Rect panel)
     {
         var row = FirstOptionsRow(panel);
-        row.y += 5 * 30; // Four toggles and the scale control precede the language selector.
+        row.y += 6 * 30; // Five toggles and the scale control precede the language selector.
         return row;
     }
 

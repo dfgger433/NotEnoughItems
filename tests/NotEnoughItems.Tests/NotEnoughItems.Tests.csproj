@@ -22,7 +22,7 @@
     <Compile Include="RecipeListLayoutTests.cs;HistoryCatalogTests.cs;$(NeiSourceDir)UI/Layout/RecipeListLayout.cs;$(NeiSourceDir)UI/Screens/RecipeGridLayout.cs;$(NeiSourceDir)UI/Screens/RecipePageLayout.cs;$(NeiSourceDir)Input/TooltipPlacement.cs" />
     <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs" />
     <Compile Include="ButtonVisualTests.cs;$(NeiSourceDir)UI/Styling/ButtonVisual.cs;$(NeiSourceDir)UI/Styling/ButtonSlicePixels.cs" />
-    <Compile Include="LocalizationTests.cs;$(NeiSourceDir)Localization/NeiText.cs" />
+    <Compile Include="LocalizationTests.cs;ItemLabelTextTests.cs;$(NeiSourceDir)Localization/NeiText.cs;$(NeiSourceDir)Input/ItemLabelText.cs" />
     <Content Include="../../Lang/en_us.json;../../Lang/zh_cn.json" Link="Lang/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../Lang/en_us.json" LogicalName="Lang/en_us.json" />
     <Reference Include="Newtonsoft.Json" HintPath="$(ManagedDir)/Newtonsoft.Json.dll" />

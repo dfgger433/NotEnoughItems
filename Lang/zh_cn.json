@@ -251,6 +251,7 @@
   "options.debug.title": "开发调试",
   "options.display.bookmarks": "书签栏",
   "options.display.history_strip": "浏览记录",
+  "options.display.item_labels": "在格子内显示物品标签",
   "options.display.inventory_catalog": "背包右侧目录",
   "options.display.larger_sidebar": "放大侧栏",
   "options.display.sidebar_scale": "侧栏缩放：{0:P0}",

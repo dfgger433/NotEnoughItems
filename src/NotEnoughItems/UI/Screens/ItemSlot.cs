@@ -38,6 +38,8 @@ internal sealed partial class NeiWindow
         if (hover || bookmarked || expanded) NeiSkin.Slot(rect, hover, bookmarked || expanded);
         DrawItemSprite(new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8), result?.BrowseId ?? id,
             item, iconOnly ? null : title, requirementIngredient, overrideIcon, result?.IsLiquid == true);
+        if (_showItemLabels.Value && !iconOnly)
+            NeiSkin.SlotLabel(rect, title);
         if (!iconOnly && !string.IsNullOrEmpty(corner)) NeiSkin.Label(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!);
         if (!iconOnly && requirement >= 0)
             NeiSkin.Label(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), expanded ? "−" : "+", TextAnchor.MiddleRight);

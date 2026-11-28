@@ -47,6 +47,57 @@ internal static class NeiSkin
         if (CanPaint(rect)) Fill(new Rect(rect.x + 1, rect.y + 1, 3, 3), Rgb(0xF5A64A));
     }
 
+    /// <summary>Draws an optional item name over the top of a slot without expanding its hit area.</summary>
+    internal static void SlotLabel(Rect rect, string text)
+    {
+        if (!CanPaint(rect) || rect.width <= 4f || rect.height <= 4f || string.IsNullOrWhiteSpace(text)) return;
+
+        var styles = Styles;
+        const int largestFontSize = 9, smallestFontSize = 5;
+        const float horizontalInset = 2f, verticalInset = 1f;
+        float availableWidth = Mathf.Max(1f, rect.width - 2f * horizontalInset);
+        float availableHeight = Mathf.Min(11f, Mathf.Max(1f, rect.height * .42f));
+        GUIStyle? ink = null;
+        GUIStyle? shadow = null;
+        string fitted = string.Empty;
+        Vector2 measured = default;
+        for (int fontSize = largestFontSize; fontSize >= smallestFontSize; fontSize--)
+        {
+            var candidate = styles.Label(TextAnchor.MiddleCenter, false, fontSize);
+            string value = ItemLabelText.Truncate(text, availableWidth, Measure);
+            if (value.Length == 0) continue;
+            styles.LabelContent.text = value;
+            Vector2 size = candidate.CalcSize(styles.LabelContent);
+            if (size.y > availableHeight) continue;
+            ink = candidate;
+            shadow = styles.LabelShadow(TextAnchor.MiddleCenter, fontSize);
+            fitted = value;
+            measured = size;
+            break;
+
+            float Measure(string value)
+            {
+                styles.LabelContent.text = value;
+                return candidate.CalcSize(styles.LabelContent).x;
+            }
+        }
+
+        if (ink == null || shadow == null || fitted.Length == 0) return;
+        float width = Mathf.Min(rect.width - 2f, Mathf.Max(1f, measured.x + 2f));
+        float height = Mathf.Min(availableHeight, Mathf.Max(1f, measured.y + 1f));
+        var labelRect = new Rect(rect.width * .5f - width * .5f, verticalInset, width, height);
+        // Grouping makes the slot itself the final clip boundary, including the one-pixel shadow.
+        GUI.BeginGroup(rect);
+        try
+        {
+            Fill(labelRect, new Color(0f, 0f, 0f, .62f));
+            styles.LabelContent.text = fitted;
+            Paint(shadow, Offset(labelRect), styles.LabelContent);
+            Paint(ink, labelRect, styles.LabelContent);
+        }
+        finally { GUI.EndGroup(); }
+    }
+
     internal static void SlotAmount(Rect rect, SlotQuantity amount)
     {
         if (!CanPaint(rect) || rect.width <= 2f || rect.height <= 2f) return;

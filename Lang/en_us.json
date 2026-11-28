@@ -251,6 +251,7 @@
   "options.debug.title": "Developer diagnostics",
   "options.display.bookmarks": "Bookmarks",
   "options.display.history_strip": "History strip",
+  "options.display.item_labels": "Show item labels in slots",
   "options.display.inventory_catalog": "Inventory catalog",
   "options.display.larger_sidebar": "Larger sidebar",
   "options.display.sidebar_scale": "Sidebar scale: {0:P0}",

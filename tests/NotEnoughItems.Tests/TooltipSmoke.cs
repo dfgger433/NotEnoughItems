@@ -125,6 +125,25 @@ internal static class TooltipSmoke
         finally { Locale.currentLang = prior; }
     }
 
+    internal static void ItemLabelSetting()
+    {
+        var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
+        var bind = window.GetMethod("BindItemLabels", NonPublic)!;
+        string path = Path.Combine(AppContext.BaseDirectory, $"nei-item-labels-{Guid.NewGuid():N}.cfg");
+        BepInEx.Configuration.ConfigEntry<bool> Reload() => (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null,
+            [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
+        try
+        {
+            var setting = Reload();
+            if (setting.Value) throw new InvalidOperationException("Item labels must remain optional by default.");
+            setting.Value = true;
+            if (!Reload().Value) throw new InvalidOperationException("Showing item labels must survive reloading the config.");
+            setting.Value = false;
+            if (Reload().Value) throw new InvalidOperationException("Hiding item labels must survive reloading the config.");
+        }
+        finally { File.Delete(path); }
+    }
+
     internal static void IdSettingAndInput()
     {
         var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
