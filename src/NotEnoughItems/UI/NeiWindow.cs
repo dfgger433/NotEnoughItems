@@ -62,6 +62,8 @@ internal sealed partial class NeiWindow
     private Vector2 _layoutPreviewOffset, _leftOffset, _rightOffset;
     private int _layoutPreviewWidth;
     private bool _layoutEditing;
+    private IReadOnlyList<CatalogItem>? _browseSnapshot;
+    private CatalogItem[] _sortedBrowseItems = Array.Empty<CatalogItem>();
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
     private string? _lastError;
@@ -301,7 +303,13 @@ internal sealed partial class NeiWindow
 
     private void ApplyFilter()
     {
-        _filtered = CatalogListing.Filter(_catalog.BrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
+        var snapshot = _catalog.BrowseItems;
+        if (!ReferenceEquals(snapshot, _browseSnapshot))
+        {
+            _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName);
+            _browseSnapshot = snapshot;
+        }
+        _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
         _catalogFilterDirty = false;
     }
 

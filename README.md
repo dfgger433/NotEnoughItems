@@ -73,7 +73,7 @@ pwsh -File ./scripts/Release.ps1
 
 ## 使用
 
-物品目录沿用 [GTNH NEI 的默认排序链](https://github.com/GTNewHorizons/NotEnoughItems/blob/8e1541eab1935a2a261afcabaeb822089a94d86b/src/main/java/codechicken/nei/ItemSorter.java#L84-L120)：先显示原版内容，再按模组 ID 和游戏的字符串物品 ID 排列；相同 ID 的固体和液体按加载顺序打破平局，而不是分区显示。排序不使用模组显示名称、译名或搜索词。
+物品目录先显示原版内容，再按模组显示名称的自然顺序排列（忽略大小写和空白，`A2` 在 `A10` 之前；无显示名称时用模组 ID）。同一模组的条目连续显示，组内保留原有登记顺序，不按物品 ID 重排。搜索只筛选，不改变匹配条目的相对顺序。
 
 | 操作 | 默认交互 |
 |---|---|
