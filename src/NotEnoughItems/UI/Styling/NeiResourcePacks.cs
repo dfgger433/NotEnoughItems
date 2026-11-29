@@ -38,35 +38,8 @@ internal static class NeiResourcePacks
         }
 
         string? defaultDirectory = null;
-        if (packsPath != null && Directory.Exists(packsPath))
-        {
-            try
-            {
-                foreach (string directory in Directory.EnumerateDirectories(packsPath))
-                {
-                    if (!string.Equals(Path.GetFileName(directory), "default", StringComparison.Ordinal))
-                        continue;
-                    defaultDirectory = GetAbsolutePath(directory, warn);
-                    break;
-                }
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                warn?.Invoke($"Could not scan NEI resource packs in '{packsPath}': {error.Message}");
-            }
-        }
-
-        IReadOnlyDictionary<string, string> defaultNames = BuiltInNames();
-        if (defaultDirectory != null)
-        {
-            var manifest = ReadManifest(defaultDirectory, warn, required: false);
-            if (manifest != null)
-                defaultNames = manifest.Names;
-        }
-
-        var defaultPack = new Pack("default", defaultDirectory, false, defaultNames);
-        var packs = new List<Pack> { defaultPack };
-        var byId = new Dictionary<string, Pack>(StringComparer.Ordinal) { [defaultPack.Id] = defaultPack };
+        var packs = new List<Pack>();
+        var byId = new Dictionary<string, Pack>(StringComparer.Ordinal);
 
         if (packsPath != null && Directory.Exists(packsPath))
         {
@@ -75,22 +48,23 @@ internal static class NeiResourcePacks
                 foreach (string directory in Directory.EnumerateDirectories(packsPath))
                 {
                     string id = Path.GetFileName(directory);
-                    if (string.Equals(id, "default", StringComparison.Ordinal))
+                    if (id == "default")
+                    {
+                        // Compare the enumerated name rather than probing a path on Windows.
+                        defaultDirectory = directory;
                         continue;
+                    }
                     if (!IsValidPackId(id))
                     {
                         warn?.Invoke($"Skipping NEI resource pack '{directory}': directory name is not a valid pack ID.");
                         continue;
                     }
 
-                    string? absoluteDirectory = GetAbsolutePath(directory, warn);
-                    if (absoluteDirectory == null)
-                        continue;
-                    var manifest = ReadManifest(absoluteDirectory, warn, required: id != "active");
+                    var manifest = ReadManifest(directory, warn, required: id != "active");
                     if (manifest == null)
                         continue;
 
-                    var pack = new Pack(id, absoluteDirectory, manifest.Dark, manifest.Names);
+                    var pack = new Pack(id, directory, manifest.Dark, manifest.Names);
                     packs.Add(pack);
                     byId.Add(id, pack);
                 }
@@ -101,7 +75,11 @@ internal static class NeiResourcePacks
             }
         }
 
-        packs.Sort(1, packs.Count - 1, Comparer<Pack>.Create((left, right) => StringComparer.Ordinal.Compare(left.Id, right.Id)));
+        var defaultNames = defaultDirectory == null ? null : ReadManifest(defaultDirectory, warn, required: false)?.Names;
+        var defaultPack = new Pack("default", defaultDirectory, false, defaultNames ?? BuiltInNames());
+        packs.Sort((left, right) => StringComparer.Ordinal.Compare(left.Id, right.Id));
+        packs.Insert(0, defaultPack);
+        byId.Add(defaultPack.Id, defaultPack);
         return new Catalog(defaultPack, packs.AsReadOnly(), byId);
     }
 
@@ -426,19 +404,6 @@ internal static class NeiResourcePacks
 
         resourcePath = path;
         return true;
-    }
-
-    private static string? GetAbsolutePath(string path, Action<string>? warn)
-    {
-        try
-        {
-            return Path.GetFullPath(path);
-        }
-        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            warn?.Invoke($"Ignoring NEI resource pack directory '{path}': {error.Message}");
-            return null;
-        }
     }
 
     private static bool IsValidPackId(string id)
