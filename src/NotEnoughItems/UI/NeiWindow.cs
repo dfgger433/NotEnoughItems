@@ -175,7 +175,7 @@ internal sealed partial class NeiWindow
         StopLayoutEditing();
         _focusSearch = null;
         _pendingBinding = null;
-        CloseLanguageMenu();
+        CloseOptionMenus();
         _bookmarkDrag = null;
         ResetRecipeResults();
         ClearBookmarkHits();
@@ -468,7 +468,7 @@ internal sealed partial class NeiWindow
         _method = null;
         ResetRecipeResults();
         _options = false;
-        CloseLanguageMenu();
+        CloseOptionMenus();
         _pendingBinding = null;
         _open = true;
         _searchFocused = false;
@@ -493,7 +493,7 @@ internal sealed partial class NeiWindow
         ClearItemTooltipInput();
         ClearSupportedItemsTip();
         ClearChainTip();
-        if (_options) { _options = false; CloseLanguageMenu(); _pendingBinding = null; _skipFocusFrame = true; return; }
+        if (_options) { _options = false; CloseOptionMenus(); _pendingBinding = null; _skipFocusFrame = true; return; }
         if (_treeOpen) { _treeOpen = _returnToTree = false; _skipFocusFrame = true; return; }
         if (_returnToTree && _open && _back.Count == 0 && _expandedRequirement < 0)
         { _open = _returnToTree = false; _treeOpen = true; _skipFocusFrame = true; return; }
@@ -550,7 +550,7 @@ internal sealed partial class NeiWindow
             HandleLayoutInput(e);
             if (layoutPointer && e.type is (EventType.MouseDown or EventType.MouseUp or EventType.ScrollWheel)) e.Use();
             HandleItemTooltipInput(e);
-            DismissLanguageMenuOnOutsideClick(e);
+            DismissOptionMenusOnOutsideClick(e);
             HandleSupportedItemsInput(e);
             HandleChainTipInput(e);
             bool modalAtStart = ModalOpen;

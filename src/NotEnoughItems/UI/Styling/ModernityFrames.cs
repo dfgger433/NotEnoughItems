@@ -68,9 +68,9 @@ internal static class ModernityFrames
         "dropdown_open_disabled" => DropDown(112, 32, 18),
         "dropdown_closed_hover" => DropDown(0, 64, 19),
         "dropdown_open_hover" => DropDown(112, 64, 19),
-        "dropdown_option" => DropDown(0, 128, 19),
-        "dropdown_option_disabled" => DropDown(0, 160, 17),
-        "dropdown_option_hover" => DropDown(0, 192, 18),
+        "dropdown_option" => DropDown(0, 128, 20),
+        "dropdown_option_disabled" => DropDown(0, 160, 18),
+        "dropdown_option_hover" => DropDown(0, 192, 19),
         "square_checkbox_off" => SquareCheckbox(29, 1),
         "square_checkbox_off_hover" => SquareCheckbox(43, 1),
         "square_checkbox_on" => SquareCheckbox(29, 15),
@@ -101,10 +101,9 @@ internal static class ModernityFrames
 
     internal const int DropDownArrowRight = 21, DropDownArrowTop = 6, DropDownArrowBottom = 11;
 
-    // Option rows omit the trigger's top outline. Their bottom highlight begins
-    // one row sooner, and the thickness of the shadow below it varies by state.
+    // Option rows keep the trigger's full border but omit its right-hand arrow band.
     internal static (int Left, int Right, int Top, int Bottom) DropDownBorders(bool arrow, int height) =>
-        (2, arrow ? DropDownArrowRight : 2, arrow ? 2 : 1, height - (arrow ? 15 : 14));
+        (2, arrow ? DropDownArrowRight : 2, 2, height - 15);
 
     // Shorter faces sink without moving the hit target. A selected option keeps its highlight at rest.
     internal static (string Suffix, int Offset) DropDownState(ButtonVisual visual, bool selected = false) =>
