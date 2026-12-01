@@ -174,6 +174,19 @@ internal static class NeiLayout
 
     internal static Rect OptionsContentBounds(Rect bounds, float zoom) => new(bounds.position, bounds.size / zoom);
 
+    // Dropdown lists open below their trigger unless that would leave the settings
+    // panel or cover the next control (normally the dropdown directly beneath it).
+    // In that case they open upward, so two adjacent dropdowns never hide each other.
+    internal static Rect DropDownList(Rect trigger, int count, Rect panel, Rect? avoid = null)
+    {
+        float height = Mathf.Max(0, count) * trigger.height;
+        var below = new Rect(trigger.x, trigger.yMax, trigger.width, height);
+        bool blocked = avoid is { } next && below.Overlaps(next);
+        if (!blocked && below.yMax <= panel.yMax) return below;
+        var above = new Rect(trigger.x, trigger.yMin - height, trigger.width, height);
+        return above.yMin >= panel.yMin ? above : below;
+    }
+
     internal static (Rect Nei, Rect ToPlayer) SpawnModeChoices(Rect row)
     {
         const float gap = 8f;
