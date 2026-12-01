@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -157,34 +158,119 @@ internal static class NeiLayout
     }
 
     internal const float OptionsZoom = 1.2f;
+    internal const int DropDownMaxVisibleOptions = 4;
     private const float OptionsMinWidth = 245f, OptionsMinHeight = 420f;
+    internal const float OptionsRowHeight = 26f, OptionsRowPitch = 30f, OptionsRowGap = OptionsRowPitch - OptionsRowHeight;
+    private const float OptionsDoneBottomOffset = 35f;
 
-    internal static (Rect Bounds, float Zoom) OptionsBetween(Rect host, Rect left, Rect right, float width, float height)
+    internal static (Rect Bounds, float Zoom) OptionsBetween(Rect host, Rect left, Rect right, float width, float height,
+        float extraContentHeight = 0f)
     {
         const float margin = 8f, gap = 5f;
         float start = Mathf.Max(margin, left.xMax + gap), end = Mathf.Min(width - margin, right.xMin - gap);
         float availableWidth = end - start, availableHeight = height - 2f * margin;
-        // Fit the larger controls, including the expanded language list, without covering either sidebar.
+        // Keep zoom stable when a dropdown expands; only extend the panel downward if needed.
         float zoom = Mathf.Min(OptionsZoom, Mathf.Min(availableWidth / OptionsMinWidth, availableHeight / OptionsMinHeight));
         if (zoom <= 0) return (default, 1f);
-        float w = Mathf.Min(availableWidth, 560f * zoom), h = Mathf.Min(availableHeight, 530f * zoom);
+        float w = Mathf.Min(availableWidth, 560f * zoom);
+        float baseHeight = Mathf.Min(availableHeight, 530f * zoom);
+        float baseTop = (height - baseHeight) * .5f;
+        float h = Mathf.Min(availableHeight, baseHeight + Mathf.Max(0f, extraContentHeight) * zoom);
         float x = Mathf.Clamp(host.center.x - w * .5f, start, end - w);
-        return (new Rect(x, (height - h) * .5f, w, h), zoom);
+        float y = Mathf.Max(margin, Mathf.Min(baseTop, height - margin - h));
+        return (new Rect(x, y, w, h), zoom);
     }
 
     internal static Rect OptionsContentBounds(Rect bounds, float zoom) => new(bounds.position, bounds.size / zoom);
 
-    // Dropdown lists open below their trigger unless that would leave the settings
-    // panel or cover the next control (normally the dropdown directly beneath it).
-    // In that case they open upward, so two adjacent dropdowns never hide each other.
-    internal static Rect DropDownList(Rect trigger, int count, Rect panel, Rect? avoid = null)
+    internal enum OptionsDropdown { None, TexturePack, Language }
+
+    internal static Rect FirstOptionsRow(Rect panel) =>
+        new(panel.x + 12f, panel.y + 62f, panel.width - 24f, OptionsRowHeight);
+
+    internal static int VisibleDropDownRows(int optionCount, int maxVisible = DropDownMaxVisibleOptions) =>
+        Mathf.Clamp(optionCount, 0, Mathf.Max(0, maxVisible));
+
+    internal static int ClampDropDownScroll(int scroll, int optionCount, int visibleRows) =>
+        Mathf.Clamp(scroll, 0, Mathf.Max(0, optionCount - Mathf.Max(0, visibleRows)));
+
+    // Dropdown lists always open downward directly below their trigger. When the expanded
+    // list would overlap a following control, push the following controls down to clear it.
+    internal static Rect DropDownList(Rect trigger, int visibleRows) =>
+        new(trigger.x, trigger.yMax, trigger.width, Mathf.Max(0, visibleRows) * trigger.height);
+
+    internal static float DropDownPushOffset(Rect list, float nextControlTop, float gap = OptionsRowGap) =>
+        list.height <= 0f || list.yMax + gap <= nextControlTop ? 0f : list.yMax + gap - nextControlTop;
+
+    internal static Rect PushDownIfOverlapped(Rect control, float obstacleBottom, float gap = OptionsRowGap)
     {
-        float height = Mathf.Max(0, count) * trigger.height;
-        var below = new Rect(trigger.x, trigger.yMax, trigger.width, height);
-        bool blocked = avoid is { } next && below.Overlaps(next);
-        if (!blocked && below.yMax <= panel.yMax) return below;
-        var above = new Rect(trigger.x, trigger.yMin - height, trigger.width, height);
-        return above.yMin >= panel.yMin ? above : below;
+        float minTop = obstacleBottom + gap;
+        if (minTop > control.y) control.y = minTop;
+        return control;
+    }
+
+    internal static void PushDownControls(Rect list, Span<Rect> controls, float gap = OptionsRowGap)
+    {
+        if (list.height <= 0f) return;
+        float obstacleBottom = list.yMax;
+        for (int i = 0; i < controls.Length; i++)
+        {
+            controls[i] = PushDownIfOverlapped(controls[i], obstacleBottom, gap);
+            obstacleBottom = Mathf.Max(obstacleBottom, controls[i].yMax);
+        }
+    }
+
+    internal readonly struct DisplayDropdownLayout
+    {
+        internal readonly Rect Panel, FirstRow, TexturePack, Language, Done, List;
+        internal readonly int VisibleRows;
+        internal readonly float ExtraContentHeight;
+
+        internal DisplayDropdownLayout(Rect basePanel, OptionsDropdown expandedDropdown, int optionCount,
+            int maxVisible = DropDownMaxVisibleOptions, float maxContentHeight = float.PositiveInfinity)
+        {
+            FirstRow = FirstOptionsRow(basePanel);
+            var baseTexturePack = new Rect(FirstRow.x, FirstRow.y + 5f * OptionsRowPitch, FirstRow.width, FirstRow.height);
+            var baseLanguage = new Rect(FirstRow.x, FirstRow.y + 6f * OptionsRowPitch, FirstRow.width, FirstRow.height);
+            var baseDone = new Rect(FirstRow.x, basePanel.yMax - OptionsDoneBottomOffset, FirstRow.width, OptionsRowHeight);
+
+            if (!float.IsInfinity(maxContentHeight))
+            {
+                const float fixedChromeHeight = 62f + 6f * OptionsRowPitch + OptionsRowHeight + OptionsRowGap + OptionsDoneBottomOffset;
+                int capacity = Mathf.FloorToInt(Mathf.Max(0f, maxContentHeight - fixedChromeHeight) / OptionsRowHeight);
+                maxVisible = Mathf.Min(maxVisible, capacity);
+            }
+
+            VisibleRows = expandedDropdown != OptionsDropdown.None ? VisibleDropDownRows(optionCount, maxVisible) : 0;
+            TexturePack = baseTexturePack;
+            if (expandedDropdown == OptionsDropdown.TexturePack && VisibleRows > 0)
+            {
+                List = DropDownList(TexturePack, VisibleRows);
+                Span<Rect> below = stackalloc Rect[] { baseLanguage, baseDone };
+                PushDownControls(List, below);
+                Language = below[0];
+                ExtraContentHeight = below[1].y - baseDone.y;
+            }
+            else if (expandedDropdown == OptionsDropdown.Language && VisibleRows > 0)
+            {
+                Language = baseLanguage;
+                List = DropDownList(Language, VisibleRows);
+                Span<Rect> below = stackalloc Rect[] { baseDone };
+                PushDownControls(List, below);
+                ExtraContentHeight = below[0].y - baseDone.y;
+            }
+            else
+            {
+                Language = baseLanguage;
+                List = default;
+                ExtraContentHeight = 0f;
+            }
+
+            if (!float.IsInfinity(maxContentHeight))
+                ExtraContentHeight = Mathf.Min(ExtraContentHeight, Mathf.Max(0f, maxContentHeight - basePanel.height));
+            Panel = new Rect(basePanel.x, basePanel.y, basePanel.width, basePanel.height + ExtraContentHeight);
+            Done = new Rect(FirstRow.x, Panel.yMax - OptionsDoneBottomOffset, FirstRow.width, OptionsRowHeight);
+        }
     }
 
     internal static (Rect Nei, Rect ToPlayer) SpawnModeChoices(Rect row)

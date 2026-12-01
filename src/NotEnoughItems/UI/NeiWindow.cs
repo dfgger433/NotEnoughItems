@@ -54,7 +54,7 @@ internal sealed partial class NeiWindow
     private Rect _itemTipSource;
     private float _statusUntil;
     private RecipePanelLayout _recipePanel;
-    private Rect ActiveInspectorBounds => _options ? _optionsBounds : !_treeOpen && _open ? _recipePanel.Bounds : _inspector;
+    private Rect ActiveInspectorBounds => _options ? CurrentOptionsBounds : !_treeOpen && _open ? _recipePanel.Bounds : _inspector;
     private Rect RecipeNavigationBounds => _open && !_options && !_treeOpen && !_layoutEditing && !_plugin.IsCrafting
         ? _recipePanel.NavigationBounds : default;
     private int _expandedRequirement = -1;
@@ -205,7 +205,7 @@ internal sealed partial class NeiWindow
             _leftTools.Hit(pointer, !HideBookmarksForDrag);
     }
     internal bool OptionsHit(Vector2 pointer) => _options && !_plugin.IsCrafting &&
-        _optionsBounds.Contains(pointer / Mathf.Max(.01f, _scale));
+        CurrentOptionsBounds.Contains(pointer / Mathf.Max(.01f, _scale));
 
     internal bool CandidatePopupHit(Vector2 pointer)
     {
@@ -549,6 +549,8 @@ internal sealed partial class NeiWindow
                 LayoutEditHit(e.mousePosition) && !LayoutEditDone.Contains(e.mousePosition));
             HandleLayoutInput(e);
             if (layoutPointer && e.type is (EventType.MouseDown or EventType.MouseUp or EventType.ScrollWheel)) e.Use();
+            bool wasMouseUp = e.type == EventType.MouseUp;
+            var optionMenuBeforeDraw = _openOptionMenu;
             HandleItemTooltipInput(e);
             DismissOptionMenusOnOutsideClick(e);
             HandleSupportedItemsInput(e);
@@ -566,10 +568,11 @@ internal sealed partial class NeiWindow
             if (!_plugin.IsCrafting) DrawLeftTools(_leftTools);
             if (modalAtStart && ModalOpen && !_plugin.IsCrafting && !_layoutEditing)
             {
-                if (_options) DrawOptions(_optionsBounds);
+                if (_options) DrawOptions(CurrentOptionsBounds);
                 else if (_treeOpen) DrawBookmarkTree(_inspector);
                 else DrawInspector(_recipePanel);
             }
+            FinishDeferredOptionMenuDismiss(wasMouseUp, optionMenuBeforeDraw);
             DrawLayoutHandles();
             if (e.type == EventType.Repaint)
             {
