@@ -17,7 +17,11 @@ if ($Build) {
 $languageFiles = @('Lang\en_us.json', 'Lang\zh_cn.json')
 # Require every notice and license from the source docs before copying any files.
 $docs = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'docs') -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($projectRoot, $_.FullName) })
-$requiredFiles = @('NotEnoughItems.dll', 'LICENSE', 'COPYING', 'README.md', 'assets\notenoughitems\atlases\nei_gui.json') + $languageFiles + $docs
+$packFiles = @(foreach ($pack in 'default', 'modernity_dark') {
+    Get-ChildItem -LiteralPath (Join-Path $projectRoot "resourcepacks\$pack") -File -Recurse |
+        ForEach-Object { [IO.Path]::GetRelativePath($projectRoot, $_.FullName) }
+})
+$requiredFiles = @('NotEnoughItems.dll', 'LICENSE', 'COPYING', 'README.md') + $languageFiles + $docs + $packFiles
 foreach ($file in $requiredFiles) {
     if (!(Test-Path -LiteralPath (Join-Path $sourceDir $file) -PathType Leaf)) { throw "Missing package file: $file. Run Build.ps1 first." }
 }

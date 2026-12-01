@@ -1,6 +1,6 @@
 # Not Enough Items — Casualties: Unknown
 
-NEI 的本地 BepInEx 移植版。书签与物品目录在原版背包和 Unknown Inventory Terminal 中显示；打开原版制作菜单时只保留左侧书签。打开原版容器、交易、物品自定义、液体转移或医疗面板时隐藏。原版背包和终端的右侧物品目录默认都开启，可在 NEI 扳手设置的「显示」页分别关闭；升级时保留已保存的开关。背包和终端共用以 2560×1440 为基准的默认布局：横纵坐标分别随窗口宽高换算；扳手 → 布局可开启「拖动面板调整布局」，拖动各栏标题移动整栏，拖动边缘把手调整宽度，完成后点「完成」；宽度、位置、上下偏移和物品图标大小都会保存。背包侧栏默认透明，配方查询使用有底色的独立面板。爱心、书签、扳手、配方页签等使用 [interface_states.png](<assets/notenoughitems/textures/gui/sprites/interface_states.png>) 的对应切片。
+NEI 的本地 BepInEx 移植版。书签与物品目录在原版背包和 Unknown Inventory Terminal 中显示；打开原版制作菜单时只保留左侧书签。打开原版容器、交易、物品自定义、液体转移或医疗面板时隐藏。原版背包和终端的右侧物品目录默认都开启，可在 NEI 扳手设置的「显示」页分别关闭；升级时保留已保存的开关。背包和终端共用以 2560×1440 为基准的默认布局：横纵坐标分别随窗口宽高换算；扳手 → 布局可开启「拖动面板调整布局」，拖动各栏标题移动整栏，拖动边缘把手调整宽度，完成后点「完成」；宽度、位置、上下偏移和物品图标大小都会保存。背包侧栏默认透明，配方查询使用有底色的独立面板。爱心、书签、扳手、配方页签等使用 [interface_states.png](<resourcepacks/default/assets/notenoughitems/textures/gui/sprites/interface_states.png>) 的对应切片。
 
 完整版本历史见[更新记录](<docs/CHANGELOG.md>)。
 
@@ -103,14 +103,9 @@ Together 联机**刷取物品**需要房主和使用该功能的客户端都安�
 
 ## 替换界面资源
 
-本项目采用 [NeoForge 资源位置](https://docs.neoforged.net/docs/1.21.10/misc/resourcelocation/)和 [客户端贴图](https://docs.neoforged.net/docs/1.21.10/resources/client/textures/)的命名与目录约定，不依赖 Java、Gradle 或 NeoForge 运行时。[界面贴图](<assets/notenoughitems/textures/gui>)按用途分为 `sprites/`（图集）、`panels/`（面板及部件）和 `controls/`（不随构建分发的参考图）。[图集配置](<assets/notenoughitems/atlases/nei_gui.json>)收录 `sprites/` 和 `panels/`，Unity 仍按原像素坐标读取切片。动态物品图标仍由游戏或内容 Mod 提供。
+在 NEI 扳手 → **显示 → UI 材质** 用下拉栏切换（与「语言」相同）。首次安装默认使用原有亮色；可切换到 Modernity 暗色，选择即时生效并保存到 BepInEx 配置的 `[NotEnoughItems]` → `TexturePack`。暗色只替换 NEI 自己绘制的控件，不改变原版背包、终端或物品图标；书签和目录侧栏默认仍透明。
 
-- [interface_states.png](<assets/notenoughitems/textures/gui/sprites/interface_states.png>) 是 256×256 图集。返回使用原有双色精灵 `(0,80,16,16)`，返回、翻页、书签、扳手等图标按钮的图案和通用底板同步响应悬停，按下时保持悬停外观。禁用样式和点击功能不变。加号、减号由程序绘制，不读取图集帧；按钮底板仍可随材质包替换。
-- 制作方式页签使用 [interface_states.png](<assets/notenoughitems/textures/gui/sprites/interface_states.png>) 中的选中 `(160,112,48,47)` 和未选中 `(208,112,48,47)` 背景；底部高光与配方面板顶边对齐。顶部翻页按钮仍贴住当前页最外侧的页签，即使最后一页未满也不留空隙。制作方式名称和配方页码继续使用 `#A5A6AC` 平面背景，方式图标无法绘制时仍显示简称。
-- NEI 设置开关与刷取模式单选框共用 [开关及单选框图集](<assets/notenoughitems/textures/gui/sprites/toggle_and_radio.png>)。[按钮底板](<assets/notenoughitems/textures/gui/sprites/button_backgrounds.png>)、[搜索框与悬浮提示框](<assets/notenoughitems/textures/gui/sprites/search_and_tooltip.png>)、[语言下拉栏](<assets/notenoughitems/textures/gui/sprites/language_dropdown.png>)使用各自的图集。
-- 配方查看器、选项及合成树仍共用 [配方面板背景](<assets/notenoughitems/textures/gui/panels/recipe_background.png>)，以 184×174 源区域及 9 px 九宫格边框绘制。侧栏不再随包提供全透明背景文件；未提供覆盖时保持透明。[来源及署名](<docs/modernity-ui/SOURCES.md>)、[上游许可](<docs/modernity-ui/LICENSE.txt>) 仍随本地包保留。
-
-换肤时在 DLL 旁创建 `resourcepacks/active/`，按 `assets/notenoughitems/textures/` 下相同的目录结构放置 PNG，并保留尺寸和帧坐标。读取顺序为启用的材质包（先新路径，再尝试旧路径）、DLL 旁的贴图、DLL 内嵌贴图；如果状态图集的返回帧是空白或占位网格，只对返回图标使用内嵌贴图，其他帧照常读取材质包。侧栏可以继续通过 `gui/backgrounds/default.png`、`catalog.png`、`bookmarks.png` 或旧 `Textures` 背景路径覆盖。
+在 DLL 同级的 `resourcepacks/` 下添加文件夹，即可制作只替换一个控件的包。[材质包编写指南](<docs/UI_RESOURCE_PACKS.md>)列出了目录结构、局部裁切、自定义名称、回退顺序及旧路径兼容规则。
 
 ## 鸣谢与许可
 
@@ -119,6 +114,7 @@ Together 联机**刷取物品**需要房主和使用该功能的客户端都安�
 **资源：** 上述代码许可不适用于贴图，包括内嵌于 DLL 的贴图。第三方素材继续适用其原有许可：
 
 - **Modernity-GTNH-UI** 项目及其贡献者：按上游许可证全文记录为 **CC BY-NC-SA 4.0 International**；上游 README 徽章指向 3.0 的差异仍待确认。见[来源与署名](<docs/modernity-ui/SOURCES.md>)及[许可证全文](<docs/modernity-ui/LICENSE.txt>)。
+- **Modernity-GTNH-Dark-UI** 项目及其贡献者：暗色控件从其本地资源包选取并适配，来源与许可见[暗色资源包署名](<resourcepacks/modernity_dark/NOTICE.md>)。
 - **Applied Energistics 2** 项目及其贡献者：其 GUI 贴图许可为 **CC BY-NC-SA 3.0 Unported**。见[来源、署名及修改说明](<docs/ae2/SOURCES.md>)和[许可证全文](<docs/ae2/LICENSE.txt>)。
 
 第三方署名、上游许可证和素材来源统一存放在 [docs/](<docs>)，构建和安装后也随插件放在 DLL 旁的 `docs/`。代码采用 LGPL 不代表含贴图的整包可以商业使用或直接公开分发。混合图集、两张来源待确认的控件图，以及第三方代码与依赖的署名和发布义务，见[第三方鸣谢与许可说明](<docs/THIRD_PARTY_NOTICES.md>)。

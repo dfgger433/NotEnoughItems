@@ -8,7 +8,7 @@
 
 ## 公开分发前的核查
 
-构建会把资源与通知复制到输出，并将贴图内嵌到 DLL；仅分发 DLL 也会一并分发这些贴图。目前素材有非商业与相同方式共享条件、Modernity 上游版本标记差异、混合图集及两张来源待确认的控件图。添加代码许可并未解决这些问题；免费发布也不自动满足“非商业”条件。公开前应核实或替换相关素材，核对干净构建与拟发布的 Git 历史，并按代码适用条款提供与发布二进制对应的源码及构建脚本。
+构建会把亮色与暗色资源包及署名复制到输出，只将默认亮色贴图内嵌到 DLL；仅分发 DLL 也会一并分发这些默认贴图。目前素材有非商业与相同方式共享条件、Modernity 上游版本标记差异、混合图集及两张来源待确认的控件图。添加代码许可并未解决这些问题；免费发布也不自动满足“非商业”条件。公开前应核实或替换相关素材，核对干净构建与拟发布的 Git 历史，并按代码适用条款提供与发布二进制对应的源码及构建脚本。
 
 ## 鸣谢与素材许可
 
@@ -18,13 +18,17 @@
 
 该提交的 `LICENSE.txt` 明示 [CC BY-NC-SA 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/)，但同提交 [README 的许可徽章](https://github.com/ModernityGTNH/Modernity-GTNH-UI/blob/10b9e676c2cb45ac5cee2c1df3285bf085ad53f6/README.md#licensing)链接到 3.0。应向上游确认这一冲突及相关素材的权利链。按许可证全文，分享适用素材须保留署名、版权及许可信息，标示修改；改编素材还须遵守相同方式共享条件，且仅可用于非商业目的。不要将这些条件套用为本插件代码的许可证。
 
+### Modernity-GTNH-Dark-UI
+
+暗色主题仅选取给定资源包中与 NEI 控件匹配的图案并作裁切、重排或适配。上游 README 的许可链接为 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)；保留非商业、署名、标明改编与相同方式共享条件。具体来源及修改见[暗色资源包署名](<../resourcepacks/modernity_dark/NOTICE.md>)。此处不把第三方贴图改用代码许可，也不代表已核实公开分发的全部权利链。
+
 ### Applied Energistics 2（AE2）
 
 感谢 [Applied Energistics 2 项目及贡献者](https://github.com/AppliedEnergistics/Applied-Energistics-2)。其 GUI 素材保留 **CC BY-NC-SA 3.0 Unported**，版权 **© 2020 Ridanisaurus Rid；© 2013–2020 AlgorithmX2 et al.**；固定提交、素材对应关系及修改见随包的[来源与署名](<ae2/SOURCES.md>)和[许可证全文](<ae2/LICENSE.txt>)。
 
 ### 混合及来源待确认的贴图
 
-[interface_states.png](<../assets/notenoughitems/textures/gui/sprites/interface_states.png>) 同时使用 Modernity 与 AE2 图案，也有本地修改。分别标示来源和许可不等于为整张混合图集解决了授权；公开前应逐区域核实来源及适用条款，或拆分、替换相关素材。两张垂直按钮控件样图 `vertical_buttons_background.png` 和 `vertical_buttons_background_variant.png` 的来源和授权尚未确认，仅留作源码工作区参考，不复制到构建输出，也不内嵌到 DLL。核实或替换前，不应发布包含它们的包。
+[interface_states.png](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/interface_states.png>) 同时使用 Modernity 与 AE2 图案，也有本地修改。分别标示来源和许可不等于为整张混合图集解决了授权；公开前应逐区域核实来源及适用条款，或拆分、替换相关素材。两张垂直按钮控件样图 `vertical_buttons_background.png` 和 `vertical_buttons_background_variant.png` 的来源和授权尚未确认，仅留作源码工作区参考，不复制到构建输出，也不内嵌到 DLL。核实或替换前，不应发布包含它们的包。
 
 ### GTNewHorizons NotEnoughItems（GTNH NEI）
 

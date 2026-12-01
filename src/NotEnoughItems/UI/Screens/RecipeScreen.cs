@@ -71,14 +71,14 @@ internal sealed partial class NeiWindow
         {
             DrawMethodNavigation(panel, methods, 0);
             DrawPageArrows(panel, false);
-            NeiSkin.RecipeMethodTitle(panel.MethodTitle, _item is { } subject ? Display(subject) : L("recipe.recipes"));
+            NeiSkin.CenteredPanelCaption(panel.MethodTitle, _item is { } subject ? Display(subject) : L("recipe.recipes"));
             DrawPageTitle(panel, 0, 0);
             DrawNoRecipe(panel.Content);
             return;
         }
 
         int selected = DrawMethodNavigation(panel, methods, current, reveal: jump >= 0);
-        NeiSkin.RecipeMethodTitle(panel.MethodTitle, methods[selected].Name);
+        NeiSkin.CenteredPanelCaption(panel.MethodTitle, methods[selected].Name);
         if (selected != current) jump = -1;
         RecipeMethod method = methods[selected];
         if (!SameId(method.Id, _method))
@@ -238,7 +238,7 @@ internal sealed partial class NeiWindow
         var methods = _previewMethods;
         int selected = DrawMethodNavigation(panel, methods, RecipeMethods.SelectedIndex(methods, _previewMethod));
         _previewMethod = methods[selected].Id;
-        NeiSkin.RecipeMethodTitle(panel.MethodTitle, methods[selected].Name);
+        NeiSkin.CenteredPanelCaption(panel.MethodTitle, methods[selected].Name);
         if (panel.MethodTitle.Contains(Event.current.mousePosition))
             Tip(methods[selected].Name, L("recipe.back_hint"));
         DrawPageArrows(panel, enabled: false);
@@ -286,7 +286,7 @@ internal sealed partial class NeiWindow
             if (!icon) icon = candidate.Icon;
             if (!icon && candidate.Id == RecipeMethods.CraftingId) icon = NativeCraftingButtonSprite();
             if (!TryDrawSprite(inner, icon, machine?.IconTint ?? Color.white))
-                NeiSkin.RecipeTabLabel(rect, candidate.TabLabel);
+                NeiSkin.RecipeTabLabel(rect, candidate.TabLabel, i == selected);
         }
         return selected;
     }

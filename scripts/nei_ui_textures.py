@@ -11,7 +11,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 STYLE = ROOT / "src/NotEnoughItems/UI/Styling"
-BUNDLED = ROOT / "assets/notenoughitems/textures"
+DEFAULT_PACK = ROOT / "resourcepacks/default"
+BUNDLED = DEFAULT_PACK / "assets/notenoughitems/textures"
 ATLAS_GRID = {(255, 0, 170, 255), (255, 190, 170, 255)}
 
 
@@ -97,9 +98,10 @@ class Textures:
         if self.plugin_dir:
             prefix = self.constants["TextureRoot"]
             active = self.plugin_dir / self.constants["ActivePackDirectory"]
-            if active.is_dir():
+            if active.is_dir() and not (active / "pack.json").is_file():
                 for path in [resource, *self.previous_paths.get(resource, [])]:
                     yield active / prefix / path, "active-pack"
+            yield self.plugin_dir / "resourcepacks/default" / prefix / resource, "installed-default"
             yield self.plugin_dir / prefix / resource, "plugin-file"
             if resource.startswith("gui/backgrounds/"):
                 file = Path(resource).name

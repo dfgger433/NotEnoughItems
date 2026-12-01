@@ -24,13 +24,34 @@ internal static class NeiSkin
     private static readonly Color SlotSelectionInk = Rgb(0xFFD663);
     private static readonly Color IconDisabledTint = new Color(1f, 1f, 1f, .42f);
     private static SkinStyles? _styles;
-    private static readonly Dictionary<string, Texture2D?> Sources = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, Texture2D?> Frames = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, Texture2D?> Backgrounds = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<(string Path, bool Embedded, bool Readable), Texture2D?> Sources = new();
+    private static readonly Dictionary<string, (Texture2D? Texture, bool Dark)> Frames = new(StringComparer.Ordinal);
     private static readonly Dictionary<(GUISkin, bool), GUISkin> ScrollSkins = new();
     private static GUIStyle? _recipePanelStyle;
     private static GUIStyle? _tooltipBackgroundStyle;
-    private static bool? _activePack;
+    private static string? _pluginDirectory;
+    private static bool _legacyActive;
+    private static Action<string>? _packWarning;
+    private static NeiResourcePacks.Pack? _defaultPack, _selectedPack;
+    private static NeiResourcePacks.Layout? _defaultLayout, _selectedLayout;
+
+    internal static void InitializePacks(string? directory, NeiResourcePacks.Pack defaultPack, Action<string> warn)
+    {
+        _pluginDirectory = directory;
+        _packWarning = warn;
+        _defaultPack = defaultPack;
+        _defaultLayout = NeiResourcePacks.ReadLayout(defaultPack, warn);
+        _legacyActive = directory != null && Directory.Exists(Path.Combine(directory, NeiAssets.ActivePackDirectory)) &&
+            !File.Exists(Path.Combine(directory, NeiAssets.ActivePackDirectory, "pack.json"));
+    }
+
+    internal static void SelectPack(NeiResourcePacks.Pack pack)
+    {
+        if (_selectedPack?.Id == pack.Id) return;
+        ClearTextureCaches();
+        _selectedPack = pack;
+        _selectedLayout = pack.Id == "default" ? null : NeiResourcePacks.ReadLayout(pack, _packWarning);
+    }
 
     /// <summary>Paints only an interactive slot's transparent hover/selection border.</summary>
     internal static void Slot(Rect rect, bool hovered = false, bool selected = false)
@@ -154,17 +175,17 @@ internal static class NeiSkin
         Rect face = state.Face(hit);
         if (!CanPaint(face)) return;
         bool builtIn = BuiltInControlArt.IsQuantitySymbol(icon);
+        var style = !state.Enabled ? Styles.WidgetDisabled : selected ? Styles.WidgetSelected : Styles.Widget;
         if (backed || builtIn || ModernityFrames.HasWidgetBackplate(icon))
-        {
-            var style = !state.Enabled ? Styles.WidgetDisabled : selected ? Styles.WidgetSelected : Styles.Widget;
             DrawButtonFrame(face, style, hovered: state.Hovered);
-        }
 
         if (builtIn)
         {
             var (bar, stem) = BuiltInControlArt.QuantitySymbol(face, plus: icon == "add", maxSize);
-            if (bar.width > 0f) Fill(bar, state.SymbolInk);
-            if (stem.width > 0f) Fill(stem, state.SymbolInk);
+            var frameName = !state.Enabled ? "button_disabled" : selected || state.Hovered ? "button_hover" : "button";
+            Color ink = GetFrame(frameName).Dark ? OverlayInk : state.SymbolInk;
+            if (bar.width > 0f) Fill(bar, ink);
+            if (stem.width > 0f) Fill(stem, ink);
         }
         else if (CropFrame(ModernityFrames.IconGraphic(icon, selected)) is { } texture)
         {
@@ -206,9 +227,16 @@ internal static class NeiSkin
         var border = style.border;
         bool fits = ModernityFrames.FitsButtonBorders(rect, border.left, border.right, border.top, border.bottom);
         var state = hovered ? style.hover : style.normal;
-        if (state.background is { } texture && texture &&
-            (!fits || !DrawPixelAlignedButton(rect, texture, border.left, border.top, border.bottom)))
-            GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit, true);
+        if (state.background is { } texture && texture)
+        {
+            if (!fits || !DrawPixelAlignedButton(rect, texture, border.left, border.top, border.bottom))
+                GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit, true);
+        }
+        else
+        {
+            Fill(rect, Rgb(hovered ? 0xE1E4F0u : 0xA5A6ACu));
+            Outline(rect, ButtonInk);
+        }
         if (caption != null)
             Styles.ButtonCaption(style).Draw(rect, caption, hovered, false, false, false);
     }
@@ -345,10 +373,13 @@ internal static class NeiSkin
 
         var styles = Styles;
         styles.LabelContent.text = text;
-        if (CropFrame(frame + suffix) is { } texture)
+        var face = GetFrame(frame + suffix);
+        if (face.Texture is { } texture)
         {
             DrawDropDownFrame(visual, texture, arrow);
-            Paint(arrow ? styles.DropDownTriggerLabel : styles.DropDownOptionLabel, visual, styles.LabelContent);
+            var label = arrow ? styles.DropDownTriggerLabel : styles.DropDownOptionLabel;
+            label.normal.textColor = face.Dark ? OverlayInk : ButtonInk;
+            Paint(label, visual, styles.LabelContent);
         }
         else
         {
@@ -476,12 +507,12 @@ internal static class NeiSkin
         return style;
     }
 
-    internal static readonly Color32 RecipeBarFill = Rgb(0xA5A6AC);
-
     internal static void RecipeBar(Rect rect)
     {
-        if (CanPaint(rect)) Fill(rect, RecipeBarFill);
+        if (CanPaint(rect)) Fill(rect, RecipePanelIsDark ? Rgb(0x33343B) : Rgb(0xA5A6AC));
     }
+
+    private static bool RecipePanelIsDark => GetFrame("recipe_background").Dark;
 
     // Use the native scrolling/clipping logic, but swap the track and thumb art
     // for this call only. The game's shared skin and its styles stay untouched.
@@ -583,11 +614,18 @@ internal static class NeiSkin
         return clicked;
     }
 
-    internal static void RecipeMethodTitle(Rect rect, string text) => DrawRecipeCaption(rect, text, Styles.RecipeMethodTitle);
+    internal static void CenteredPanelCaption(Rect rect, string text) => DrawPanelCaption(rect, text, Styles.CenteredPanelCaption);
 
-    internal static void RecipeTabLabel(Rect rect, string text) => DrawRecipeCaption(rect, text, Styles.RecipeTabLabel);
+    internal static void RecipeTabLabel(Rect rect, string text, bool selected)
+    {
+        var label = Styles.RecipeTabLabel;
+        var face = GetFrame(selected ? NeiAssets.RecipeTabSelected : NeiAssets.RecipeTabCandidate);
+        label.normal.textColor = face.Dark || (face.Texture == null && GetFrame(selected ? "button_hover" : "button").Dark)
+            ? OverlayInk : ButtonInk;
+        DrawPanelCaption(rect, text, label);
+    }
 
-    private static void DrawRecipeCaption(Rect rect, string text, GUIStyle style)
+    private static void DrawPanelCaption(Rect rect, string text, GUIStyle style)
     {
         if (!CanPaint(rect)) return;
         Styles.LabelContent.text = text;
@@ -828,16 +866,28 @@ internal static class NeiSkin
     /// <summary>Releases loaded Unity textures on the main thread, for example during plug-in teardown.</summary>
     internal static void Release()
     {
+        ClearTextureCaches();
+        _defaultPack = _selectedPack = null;
+        _defaultLayout = _selectedLayout = null;
+        _packWarning = null;
+        _pluginDirectory = null;
+        _legacyActive = false;
+    }
+
+    private static void ClearTextureCaches()
+    {
         _styles = null;
         _recipePanelStyle = null;
         _tooltipBackgroundStyle = null;
-        _activePack = null;
-        foreach (var cache in new[] { Frames, Sources, Backgrounds })
-        {
-            foreach (Texture2D? texture in cache.Values)
-                if (texture != null && texture) UnityEngine.Object.Destroy(texture);
-            cache.Clear();
-        }
+        foreach (var skin in ScrollSkins.Values)
+            if (skin) UnityEngine.Object.Destroy(skin);
+        ScrollSkins.Clear();
+        foreach (var frame in Frames.Values)
+            if (frame.Texture) UnityEngine.Object.Destroy(frame.Texture);
+        Frames.Clear();
+        foreach (var texture in Sources.Values)
+            if (texture) UnityEngine.Object.Destroy(texture);
+        Sources.Clear();
     }
 
     private static SkinStyles Styles => _styles ??= new SkinStyles();
@@ -876,44 +926,47 @@ internal static class NeiSkin
     private static void Paint(GUIStyle style, Rect rect, GUIContent? content = null) =>
         style.Draw(rect, content ?? GUIContent.none, false, false, false, false);
 
-    private static Texture2D? GetSource(string resourcePath, bool readable)
+    private static Texture2D? GetSource(string path, bool embedded = false, bool readable = true)
     {
-        if (Sources.TryGetValue(resourcePath, out var source)) return source;
-        source = LoadTexture(resourcePath, readable);
-        Sources.Add(resourcePath, source);
+        var key = (path, embedded, readable);
+        if (Sources.TryGetValue(key, out var source)) return source;
+        source = embedded ? TryLoadEmbedded(path, readable) : TryLoadFile(path, readable);
+        Sources.Add(key, source);
         return source;
     }
 
-    private static Texture2D? CropFrame(string name)
+    private static Texture2D? CropFrame(string name) => GetFrame(name).Texture;
+
+    private static (Texture2D? Texture, bool Dark) GetFrame(string name)
     {
         if (Frames.TryGetValue(name, out var cached)) return cached;
-        if (ModernityFrames.Find(name) is not { } frame) return null;
-        bool back = name == "back";
-        var source = GetSource(frame.ResourcePath, readable: true);
-        Texture2D? cropped = Crop(source);
-        if (cropped == null && back)
+        if (ModernityFrames.Find(name) is not { } baseline) return default;
+        bool skipLegacy = false;
+        foreach (var source in NeiAssets.FrameSources(name, baseline, _pluginDirectory, _legacyActive,
+                     _defaultPack, _defaultLayout, _selectedPack, _selectedLayout))
         {
-            // Keep the rest of a replacement atlas; fall back only for its missing Back artwork.
-            string resource = NeiAssets.ResourceName(frame.ResourcePath);
-            string key = "embedded:" + resource;
-            if (!Sources.TryGetValue(key, out var embedded))
+            if (skipLegacy && source.Legacy) continue;
+            var atlas = GetSource(source.Path, source.Embedded);
+            if (atlas == null) continue;
+            var frame = source.Frame;
+            if (!NeiAssets.CanCrop(source, atlas.width, atlas.height))
             {
-                embedded = TryLoadEmbedded(resource, readable: true);
-                Sources.Add(key, embedded);
+                if (!source.Legacy && !source.Embedded)
+                    _packWarning?.Invoke($"NEI frame '{name}' does not fit '{source.Path}'; using fallback artwork.");
+                continue;
             }
-            cropped = Crop(embedded);
-        }
-        Frames.Add(name, cropped);
-        return cropped;
-
-        Texture2D? Crop(Texture2D? atlas)
-        {
-            if (atlas == null || atlas.width < frame.X + frame.Width || atlas.height < frame.Y + frame.Height) return null;
             int x = frame.X, width = frame.Width, height = frame.Height;
             int bottom = atlas.height - frame.Y - height;
             var pixels = atlas.GetPixels(x, bottom, width, height);
-            if (back && !ModernityFrames.HasBackArtwork(pixels)) return null;
-            if (back || name is "favorite" or "favorite_selected")
+            if (name == "back" && !ModernityFrames.HasBackArtwork(pixels))
+            {
+                // A legacy atlas that passed the canvas check owns its other frames, but a
+                // placeholder Back skips the other legacy atlases and uses the default art.
+                skipLegacy = source.Legacy;
+                continue;
+            }
+            bool dark = source.Dark && IsDarkFace(pixels, width, height);
+            if (name is "back" or "favorite" or "favorite_selected")
             {
                 // Fit and center the actual artwork, not the transparent atlas padding.
                 var ink = ModernityFrames.InkBounds(width, height, pixels);
@@ -924,18 +977,35 @@ internal static class NeiSkin
             var texture = NewTexture(width, height, "NEI: " + name);
             texture.SetPixels(pixels);
             texture.Apply(false, true);
-            return texture;
+            return Frames[name] = (texture, dark);
         }
+        return Frames[name] = default;
+    }
+
+    // Some dark packs also provide light hover faces. Sample the caption's flat central area,
+    // never the bevel, the chevron or transparent pixels, and keep legacy/default ink unchanged.
+    private static bool IsDarkFace(Color[] pixels, int width, int height)
+    {
+        float brightness = 0f;
+        int count = 0;
+        for (int y = height / 3; y < Math.Max(height / 3 + 1, height * 2 / 3); y++)
+            for (int x = width / 3; x < Math.Max(width / 3 + 1, width * 2 / 3); x++)
+            {
+                var pixel = pixels[y * width + x];
+                if (pixel.a < .5f) continue;
+                brightness += .2126f * pixel.r + .7152f * pixel.g + .0722f * pixel.b;
+                count++;
+            }
+        return count > 0 && brightness < count * .46f;
     }
 
     private static Texture2D? GetBackground(string screen)
     {
-        if (Backgrounds.TryGetValue(screen, out Texture2D? cached))
-            return cached;
-        string file = NeiAssets.Background(screen);
-        Texture2D? texture = LoadTexture(file);
-        Backgrounds.Add(screen, texture);
-        return texture;
+        string resource = NeiAssets.Background(screen);
+        foreach (var path in NeiAssets.BackgroundSources(resource, _pluginDirectory, _legacyActive, _defaultPack,
+                     _selectedPack, _selectedLayout))
+            if (GetSource(path, readable: false) is { } texture) return texture;
+        return null;
     }
 
     private static string NormalizeScreen(string screen) => screen?.Trim().ToLowerInvariant() switch
@@ -944,37 +1014,24 @@ internal static class NeiSkin
         _ => string.Empty
     };
 
-    private static Texture2D? LoadTexture(string resourcePath, bool readable = false)
-    {
-        string assemblyPath = Assembly.GetExecutingAssembly().Location;
-        string? directory = assemblyPath.Length == 0 ? null : Path.GetDirectoryName(assemblyPath);
-        bool hasDirectory = !string.IsNullOrEmpty(directory);
-        bool activePack = _activePack ??= hasDirectory && Directory.Exists(Path.Combine(directory!, NeiAssets.ActivePackDirectory));
-        var size = NeiAssets.ExpectedSize(resourcePath);
-        foreach (var (path, embedded) in NeiAssets.TextureSources(resourcePath, activePack))
-        {
-            var texture = embedded ? TryLoadEmbedded(path, readable) :
-                hasDirectory ? TryLoadFile(Path.Combine(directory!, path), readable) : null;
-            if (texture == null) continue;
-            if (size is not { } expected || (texture.width == expected.Width && texture.height == expected.Height))
-                return texture;
-            UnityEngine.Object.Destroy(texture);
-        }
-        return null;
-    }
+    private static ReadOnlySpan<byte> PngSignature => [137, 80, 78, 71, 13, 10, 26, 10];
 
     private static Texture2D? TryLoadFile(string path, bool readable)
     {
         try
         {
             if (!File.Exists(path)) return null;
-            return DecodeTexture(File.ReadAllBytes(path), "NEI " + Path.GetFileName(path) + " (replaceable)", readable);
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.AsSpan().StartsWith(PngSignature) &&
+                DecodeTexture(bytes, "NEI " + Path.GetFileName(path) + " (replaceable)", readable) is { } texture)
+                return texture;
+            _packWarning?.Invoke($"NEI could not decode PNG '{path}'; using fallback artwork.");
         }
-        catch (Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or UnityException)
         {
-            // A damaged or incompatible replacement must not prevent the embedded default from loading.
-            return null;
+            _packWarning?.Invoke($"NEI could not load '{path}': {error.Message}");
         }
+        return null;
     }
 
     private static Texture2D? TryLoadEmbedded(string resource, bool readable)
@@ -1033,7 +1090,7 @@ internal static class NeiSkin
         internal readonly GUIStyle CheckboxLabel, OptionsHeading, OptionsNote;
         internal readonly GUIStyle DropDownTriggerLabel, DropDownOptionLabel;
         private readonly Dictionary<GUIStyle, GUIStyle> _buttonCaptions = new();
-        internal readonly GUIStyle RecipeMethodTitle, RecipeTabLabel;
+        internal readonly GUIStyle CenteredPanelCaption, RecipeTabLabel;
         internal readonly GUIStyle TextField;
         internal readonly GUIStyle? SearchIdle;
         internal readonly GUIStyle? SearchFocused;
@@ -1051,37 +1108,42 @@ internal static class NeiSkin
             // Inline text uses a one-pixel shadow over the transparent game world.
             Wrapped = TextStyle(TextAnchor.UpperLeft, OverlayInk, 13, wrap: true);
             WrappedShadow = TextStyle(TextAnchor.UpperLeft, Shadow, 13, wrap: true);
-            var normal = CropFrame("button");
-            var active = CropFrame("button_hover");
-            var disabled = CropFrame("button_disabled");
-            Color darkInk = ButtonInk;
-            Button = ButtonStyle(normal, active, darkInk);
-            ButtonSelected = ButtonStyle(active, active, darkInk);
-            ButtonDisabled = ButtonStyle(disabled, disabled, OverlayMuted);
-            Widget = ButtonStyle(normal, active, darkInk, originalWidget: true);
-            WidgetSelected = ButtonStyle(active, active, darkInk, originalWidget: true);
-            WidgetDisabled = ButtonStyle(disabled, disabled, OverlayMuted, originalWidget: true);
+            var normal = GetFrame("button");
+            var active = GetFrame("button_hover");
+            var disabled = GetFrame("button_disabled");
+            Color normalInk = normal.Dark ? OverlayInk : ButtonInk;
+            Color activeInk = active.Dark ? OverlayInk : ButtonInk;
+            Color disabledInk = disabled.Texture == null ? ButtonInk : OverlayMuted;
+            Button = ButtonStyle(normal.Texture, active.Texture, normalInk, activeInk);
+            ButtonSelected = ButtonStyle(active.Texture, active.Texture, activeInk, activeInk);
+            ButtonDisabled = ButtonStyle(disabled.Texture, disabled.Texture, disabledInk, disabledInk);
+            Widget = ButtonStyle(normal.Texture, active.Texture, normalInk, activeInk, originalWidget: true);
+            WidgetSelected = ButtonStyle(active.Texture, active.Texture, activeInk, activeInk, originalWidget: true);
+            WidgetDisabled = ButtonStyle(disabled.Texture, disabled.Texture, disabledInk, disabledInk, originalWidget: true);
 
+            bool darkPanel = RecipePanelIsDark;
+            Color panelInk = darkPanel ? OverlayInk : ButtonInk;
             CheckboxLabel = ContentStyle(TextAnchor.MiddleLeft, 4);
             CheckboxLabel.padding.left = 48;
-            ApplyStates(CheckboxLabel, null, null, darkInk, darkInk);
-            OptionsHeading = new GUIStyle(TextStyle(TextAnchor.MiddleLeft, darkInk, 13)) { fontStyle = FontStyle.Bold };
-            OptionsNote = TextStyle(TextAnchor.UpperLeft, Rgb(0x404459), 12, wrap: true);
+            ApplyStates(CheckboxLabel, null, null, panelInk, panelInk);
+            OptionsHeading = new GUIStyle(TextStyle(TextAnchor.MiddleLeft, panelInk, 13)) { fontStyle = FontStyle.Bold };
+            OptionsNote = TextStyle(TextAnchor.UpperLeft, darkPanel ? OverlayMuted : Rgb(0x404459), 12, wrap: true);
 
             DropDownOptionLabel = ContentStyle(TextAnchor.MiddleLeft, 8);
             DropDownOptionLabel.padding.right = 7;
-            DropDownOptionLabel.normal.textColor = darkInk;
             DropDownTriggerLabel = new GUIStyle(DropDownOptionLabel);
             DropDownTriggerLabel.padding.right = ModernityFrames.DropDownArrowRight;
 
-            RecipeTabLabel = TextStyle(TextAnchor.MiddleCenter, darkInk, 13);
-            RecipeMethodTitle = ContentStyle(TextAnchor.MiddleCenter, 2);
-            RecipeMethodTitle.normal.textColor = darkInk;
+            RecipeTabLabel = TextStyle(TextAnchor.MiddleCenter, ButtonInk, 13);
+            CenteredPanelCaption = ContentStyle(TextAnchor.MiddleCenter, 2);
+            CenteredPanelCaption.normal.textColor = panelInk;
 
             TextField = ContentStyle(TextAnchor.MiddleLeft, 6);
             ApplyStates(TextField, null, null, FieldUnfocusedInk, FieldFocusedInk);
-            SearchIdle = SearchStyle(CropFrame("search_field"), OverlayInk);
-            SearchFocused = SearchStyle(CropFrame("search_field_focused"), darkInk);
+            var searchIdle = GetFrame("search_field");
+            var searchFocused = GetFrame("search_field_focused");
+            SearchIdle = SearchStyle(searchIdle.Texture, OverlayInk);
+            SearchFocused = SearchStyle(searchFocused.Texture, searchFocused.Dark ? OverlayInk : ButtonInk);
             TooltipTitle = TextStyle(TextAnchor.UpperLeft, TooltipInk, 13, wrap: true);
             TooltipDetail = TextStyle(TextAnchor.UpperLeft, TooltipAccent, 12, wrap: true);
             TooltipDetailShadow = TextStyle(TextAnchor.UpperLeft, Shadow, 12, wrap: true);
@@ -1123,12 +1185,13 @@ internal static class NeiSkin
             return style;
         }
 
-        private static GUIStyle ButtonStyle(Texture2D? normal, Texture2D? active, Color ink, bool originalWidget = false)
+        private static GUIStyle ButtonStyle(Texture2D? normal, Texture2D? active, Color ink, Color hoverInk, bool originalWidget = false)
         {
             var style = ContentStyle(TextAnchor.MiddleCenter, originalWidget ? 4 : 1);
             const int edge = ModernityFrames.ButtonSlice;
             style.border = new RectOffset(edge, edge, edge, originalWidget ? edge : ModernityFrames.TextButtonBottom);
-            ApplyStates(style, normal, active, ink, ink);
+            ApplyStates(style, normal, active, ink, hoverInk);
+            style.hover.textColor = style.onHover.textColor = hoverInk;
             return style;
         }
 
@@ -1137,6 +1200,7 @@ internal static class NeiSkin
             if (_buttonCaptions.TryGetValue(style, out var caption)) return caption;
             caption = new GUIStyle(style);
             ApplyStates(caption, null, null, style.normal.textColor, style.focused.textColor);
+            caption.hover.textColor = caption.onHover.textColor = style.hover.textColor;
             _buttonCaptions.Add(style, caption);
             return caption;
         }

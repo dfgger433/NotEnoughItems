@@ -27,6 +27,70 @@ internal static class NeiAssets
     internal const int RecipeBackgroundWidth = 184, RecipeBackgroundHeight = 174;
     internal const int RecipeBackgroundSlice = 9, RecipeBackgroundTransparentInset = 4;
     internal const string ActivePackDirectory = "resourcepacks/active";
+
+    internal readonly struct FrameSource(ModernityFrames.Frame frame, string path, bool dark = false,
+        bool embedded = false, bool requireOriginalCanvas = false, bool legacy = false)
+    {
+        internal ModernityFrames.Frame Frame { get; } = frame;
+        internal string Path { get; } = path;
+        internal bool Dark { get; } = dark;
+        internal bool Embedded { get; } = embedded;
+        internal bool RequireOriginalCanvas { get; } = requireOriginalCanvas;
+        internal bool Legacy { get; } = legacy;
+    }
+
+    internal static IEnumerable<FrameSource> FrameSources(string name, ModernityFrames.Frame baseline, string? pluginDirectory,
+        bool legacyActive, NeiResourcePacks.Pack? defaultPack, NeiResourcePacks.Layout? defaultLayout,
+        NeiResourcePacks.Pack? selectedPack, NeiResourcePacks.Layout? selectedLayout)
+    {
+        var fallback = baseline;
+        if (defaultLayout?.TryGetOverride(name, out var defaultFrame) == true && defaultFrame is { } configuredDefault)
+            fallback = configuredDefault;
+
+        bool namedPack = selectedPack != null && selectedPack.Id != "default";
+        if (namedPack && selectedPack!.Directory is { } selectedDirectory && selectedLayout?.AllowsFallbackToSharedPaths == true)
+        {
+            // Invalid explicit entries never get retried with a different crop in the same pack.
+            ModernityFrames.Frame? frame = selectedLayout.TryGetOverride(name, out var provided) ? provided : fallback;
+            if (frame is { } valid)
+                yield return new FrameSource(valid, Path.Combine(selectedDirectory, RelativePath(valid.ResourcePath)), selectedPack.Dark);
+        }
+
+        if (!namedPack && legacyActive)
+            foreach (var source in LegacyFrames(active: true)) yield return source;
+        if (defaultPack?.Directory is { } defaultDirectory)
+            yield return new FrameSource(fallback, Path.Combine(defaultDirectory, RelativePath(fallback.ResourcePath)));
+        foreach (var source in LegacyFrames(active: false)) yield return source;
+        yield return new FrameSource(baseline, ResourceName(baseline.ResourcePath), embedded: true);
+
+        IEnumerable<FrameSource> LegacyFrames(bool active)
+        {
+            foreach (string path in LegacyFiles(baseline.ResourcePath, pluginDirectory, active))
+                yield return new FrameSource(baseline, path, requireOriginalCanvas: true, legacy: true);
+        }
+    }
+
+    internal static IEnumerable<string> BackgroundSources(string resourcePath, string? pluginDirectory, bool legacyActive,
+        NeiResourcePacks.Pack? defaultPack, NeiResourcePacks.Pack? selectedPack, NeiResourcePacks.Layout? selectedLayout)
+    {
+        bool namedPack = selectedPack != null && selectedPack.Id != "default";
+        string path = RelativePath(resourcePath);
+        if (namedPack && selectedPack!.Directory is { } selectedDirectory && selectedLayout?.AllowsFallbackToSharedPaths == true)
+            yield return Path.Combine(selectedDirectory, path);
+        if (!namedPack && legacyActive)
+            foreach (string candidate in LegacyFiles(resourcePath, pluginDirectory, active: true)) yield return candidate;
+        if (defaultPack?.Directory is { } defaultDirectory)
+            yield return Path.Combine(defaultDirectory, path);
+        foreach (string candidate in LegacyFiles(resourcePath, pluginDirectory, active: false)) yield return candidate;
+    }
+
+    private static IEnumerable<string> LegacyFiles(string resourcePath, string? pluginDirectory, bool active)
+    {
+        if (pluginDirectory == null) yield break;
+        foreach (var (path, embedded) in TextureSources(resourcePath, active))
+            if (!embedded && (!active || path.StartsWith(ActivePackDirectory + "/", StringComparison.Ordinal)))
+                yield return Path.Combine(pluginDirectory, path);
+    }
     internal static string Background(string screen) => "gui/backgrounds/" + (screen.Length == 0 ? "default" : screen) + ".png";
 
     internal static string RelativePath(string resourcePath) => TextureRoot + resourcePath;
@@ -60,7 +124,12 @@ internal static class NeiAssets
         _ => []
     };
 
-    // Reject incompatible canvases before caching a resource shared by multiple frames.
+    internal static bool CanCrop(FrameSource source, int width, int height) =>
+        source.Frame.X <= width - source.Frame.Width && source.Frame.Y <= height - source.Frame.Height &&
+        (!source.RequireOriginalCanvas || ExpectedSize(source.Frame.ResourcePath) is not { } expected ||
+         (width, height) == expected);
+
+    // Reject incompatible legacy canvases that use the old fixed atlas coordinates.
     internal static (int Width, int Height)? ExpectedSize(string path) => path switch
     {
         StatesAtlas or WidgetsAtlas or RecipeBackgroundTexture or DropDownAtlas => (256, 256),

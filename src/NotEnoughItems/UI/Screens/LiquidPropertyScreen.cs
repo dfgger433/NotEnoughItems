@@ -44,7 +44,7 @@ internal sealed partial class NeiWindow
         string name = Locale.currentLang?.other is { } terms && terms.TryGetValue(key, out var localized)
             ? localized : property.DisplayName.Length > 0 ? property.DisplayName : property.QualityId.Length > 0 ? property.QualityId : property.RequiredTag;
         string kind = property.IsLiquid ? L("recipe.property.liquid") : L("recipe.property.item");
-        NeiSkin.RecipeMethodTitle(panel.MethodTitle, L("recipe.property.title", kind, name));
+        NeiSkin.CenteredPanelCaption(panel.MethodTitle, L("recipe.property.title", kind, name));
 
         var area = panel.Content;
         float cell = Mathf.Min(29f * IconScale, area.width, area.height);

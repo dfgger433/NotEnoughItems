@@ -43,6 +43,8 @@ public sealed class Plugin : BaseUnityPlugin
     private ConfigEntry<KeyCode> _bookmark = null!;
     private ConfigEntry<KeyCode> _toggleBookmarks = null!;
     private ConfigEntry<string> _language = null!;
+    private ConfigEntry<string> _texturePack = null!;
+    private NeiResourcePacks.Catalog _resourcePacks = null!;
     private GameSurface.Kind _active;
     private UnityEngine.Object? _host;
     private Rect _bounds;
@@ -163,6 +165,12 @@ public sealed class Plugin : BaseUnityPlugin
             if (Chinese != wasChinese) Catalog.Shared.Invalidate();
         }
     }
+    internal IReadOnlyList<NeiResourcePacks.Pack> TexturePacks => _resourcePacks.Packs;
+    internal NeiResourcePacks.Pack TexturePack
+    {
+        get => _resourcePacks.Find(_texturePack.Value);
+        set => _texturePack.Value = value.Id;
+    }
 
     /// <summary>Updates the explicit local-cheat opt-in from NEI's own settings screen.</summary>
     internal void SetAllowCheats(bool value)
@@ -195,7 +203,10 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Awake()
     {
-        NeiText.Initialize(System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location), Logger.LogWarning);
+        string? directory = System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
+        NeiText.Initialize(directory, Logger.LogWarning);
+        _resourcePacks = NeiResourcePacks.Discover(directory, Logger.LogWarning);
+        NeiSkin.InitializePacks(directory, _resourcePacks.Default, Logger.LogWarning);
         _enabled = Config.Bind("NotEnoughItems", "Enabled", true, "Show NEI beside inventory and the optional Inventory Terminal. Also changed by Game Settings and the toggle key.");
         _allowCheats = Config.Bind("NotEnoughItems", "AllowLocalCheats", false, "Opt in to cheats in single-player. Multiplayer mode uses the server's Together permissions instead.");
         _debugSpawnMissingMaterials = BindDebugSpawnMissingMaterials(Config);
@@ -207,6 +218,8 @@ public sealed class Plugin : BaseUnityPlugin
         _bookmark = Config.Bind("NotEnoughItems", "BookmarkKey", KeyCode.A, "Bookmark the hovered item.");
         _toggleBookmarks = Config.Bind("NotEnoughItems", "ToggleBookmarks", KeyCode.B, "Show or hide the bookmark panel.");
         _language = Config.Bind("NotEnoughItems", "Language", "auto", new ConfigDescription("Interface language.", new AcceptableValueList<string>("auto", "en", "zh-CN")));
+        _texturePack = Config.Bind("NotEnoughItems", "TexturePack", "default", "Selected NEI UI resource pack directory ID.");
+        NeiSkin.SelectPack(TexturePack);
         Pinyin = PinyinSearch.Connect(Chainloader.PluginInfos.TryGetValue(PinyinSearch.PluginGuid, out var pinyinPlugin)
             ? pinyinPlugin.Instance?.GetType().Assembly : null);
         ShortcutBindings = new[]
@@ -304,6 +317,8 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
+        // Apply between GUI events, never while a control or scroll view is drawing.
+        if (_window != null) NeiSkin.SelectPack(TexturePack);
         if (_harmony is { } harmony) TogetherCheats.Update(harmony, Logger);
         ReadInput();
     }
@@ -357,13 +372,14 @@ public sealed class Plugin : BaseUnityPlugin
             if (!_window.TextInputHit(mouse) && _window.SearchFocused) _clearFocus = true;
         }
         bool pausePressed = Input.GetKeyDown(KeyBinds.GetBind("pause"));
-        bool dismissLanguageMenu = _window.LanguageMenuOpen && (pausePressed || Input.GetKeyDown(KeyCode.Escape));
-        _escapeDown = dismissLanguageMenu || _active == GameSurface.Kind.Inventory && pausePressed &&
+        bool dismissOptionMenu = _window.LanguageMenuOpen || _window.TexturePackMenuOpen;
+        bool dismissMenu = dismissOptionMenu && (pausePressed || Input.GetKeyDown(KeyCode.Escape));
+        _escapeDown = dismissMenu || _active == GameSurface.Kind.Inventory && pausePressed &&
             (_window.ModalOpen || _window.SearchFocused);
         if (_escapeDown)
         {
             CaptureKey();
-            if (dismissLanguageMenu) _window.CloseLanguageMenu();
+            if (dismissMenu) _window.CloseOptionMenus();
             else if (_window.SearchFocused) _clearFocus = true;
             else _window.Back();
             return;

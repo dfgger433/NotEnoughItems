@@ -4,6 +4,64 @@
 
 ---
 
+## 0.2.12
+
+### English
+- **Dropdown expansion:** UI pack and language dropdowns always open downward instead of flipping upward. When an expanded list would overlap controls beneath it, subsequent buttons shift down (extending the panel downward if needed) and return to their original positions when closed; lists longer than four rows scroll with the mouse wheel.
+
+### 中文
+- **下拉栏展开：** 「UI 材质」与「语言」下拉栏固定向下展开，不再向上翻转。展开列表与下方控件重叠时下移后续按钮（必要时向下延展面板），收起后恢复原位；超过四行时可用滚轮翻动。
+
+## 0.2.11
+
+### English
+- **Dropdown overlap:** Expanded lists now paint above the other settings controls. When there is not enough room below, a list opens upward so it no longer hides the dropdown directly beneath it.
+
+### 中文
+- **下拉栏遮挡：** 展开列表改为最后绘制并显示在其他设置控件之上；下方空间不足时向上展开，不再遮挡紧邻的下拉栏。
+
+## 0.2.10
+
+### English
+- **UI pack dropdown:** Replaced the previous/next arrows under Display → UI pack with the same dropdown used for the language setting. Choosing a pack applies immediately and keeps saving to the TexturePack config key. Clicking outside, switching tabs, going back, or pressing Esc closes the list.
+- **Dropdown artwork:** Updated the light and dark dropdown frames so every option keeps its full border after the artwork refresh; hover and disabled states keep their existing offsets.
+
+### 中文
+- **UI 材质下拉栏：** 将「显示 → UI 材质」的左右箭头改为与语言设置一致的下拉栏。选择后即时生效，并继续保存到 `TexturePack` 配置键。点列表外、切换页签、返回或按 `Esc` 会收起列表。
+- **下拉栏贴图：** 贴图更新后同步调整亮色与暗色选项帧，每个选项保留完整边框；悬停与禁用状态仍按原偏移下沉。
+
+## 0.2.9
+
+### English
+- **Packaging fix:** Restored the bundled Modernity dark UI manifest, artwork, and attribution so a clean build ships both themes. Packaging now checks the source files before compiling and verifies the fresh output before publishing it.
+
+### 中文
+- **打包修复：** 补齐内置 Modernity 暗色 UI 的清单、贴图和署名，从源码构建即可打包两套主题。脚本在编译前检查源文件，并在发布前核对新生成的产物。
+
+## 0.2.8
+
+### English
+- **UI resource packs:** Switch between the original light theme and the new Modernity dark theme under Display → UI pack. Custom packs can replace individual GUI frames without rebuilding, and missing or invalid artwork falls back to the default. Existing override paths still work.
+
+### 中文
+- **UI 材质包：** 在「显示 → UI 材质」即时切换原有亮色与 Modernity 暗色。自定义包可单独替换 GUI 控件，无需重新构建；缺失或无效贴图回退到默认材质，旧覆盖路径仍可用。
+
+## 0.2.7
+
+### English
+- **Catalog sorting:** Removed the debug sort selector and its settings. Vanilla entries come first, followed by mods in natural display-name order. Entries within each mod keep their registration order, and searches filter without reordering.
+
+### 中文
+- **目录排序：** 移除「调试」页的物品目录排序选择器及其设置。原版物品在前，其余按模组显示名称自然排序，同一模组内保留登记顺序；搜索只筛选，不重排。
+
+## 0.2.6
+
+### English
+- **Debug catalog sorting:** Added an off-by-default option in Debug settings that reveals a catalog sort selector for grouped mod display-name order or vanilla-first source/item ID order. The saved choice applies only while the debug option is enabled; searches preserve the selected order.
+
+### 中文
+- **调试目录排序：** 在 Debug 设置中新增默认关闭的选项，启用后可在按模组显示名称分组和原版优先的来源 ID／物品 ID 顺序间切换。仅开关启用时才应用所选顺序；搜索只筛选、不重排。
+
 ## 0.2.5
 
 ### English

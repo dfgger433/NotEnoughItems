@@ -8,14 +8,17 @@ internal static class CatalogListing
 {
     private static readonly IComparer<string> ModNameOrder = Comparer<string>.Create(CompareNames);
 
-    // Group before filtering so equally named mods keep the same order even when a search hides their first items.
-    internal static CatalogItem[] Filter(IEnumerable<CatalogItem> items, string query, PinyinSearch? pinyin,
-        Func<string, string>? sourceName = null) => items
+    // Group by owner, not its display name, and preserve the input order within each group.
+    internal static CatalogItem[] Sort(IEnumerable<CatalogItem> items, Func<string, string>? sourceName = null) => items
         .Where(item => item.IsCatalogVisible)
         .GroupBy(item => item.Source, StringComparer.OrdinalIgnoreCase)
         .OrderBy(group => !group.Key.Equals("native", StringComparison.OrdinalIgnoreCase))
         .ThenBy(group => SortName(group.Key, sourceName), ModNameOrder)
         .SelectMany(group => group)
+        .ToArray();
+
+    internal static CatalogItem[] Filter(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
+        Func<string, string>? sourceName = null) => sortedItems
         .Where(item => NeiSearch.Matches(query, item.SearchText, item.Source,
             string.Join(" ", item.Tags), item.Description, item.Id, pinyin, sourceName))
         .ToArray();

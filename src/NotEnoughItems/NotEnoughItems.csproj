@@ -13,9 +13,8 @@
     <ManagedDir>$(GameRoot)\CasualtiesUnknown_Data\Managed</ManagedDir>
     <BepInExDir>$(GameRoot)\BepInEx</BepInExDir>
     <CUCoreLibPath Condition="'$(CUCoreLibPath)' == ''">$(BepInExDir)\plugins\CUCoreLib.dll</CUCoreLibPath>
-    <NeiAssetDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', 'assets', 'notenoughitems'))</NeiAssetDir>
-    <!-- The two unused control backgrounds are reference-only until their licenses are confirmed. -->
-    <NeiExcludedAssets>$(NeiAssetDir)textures/gui/controls/vertical_buttons_background.png;$(NeiAssetDir)textures/gui/controls/vertical_buttons_background_variant.png</NeiExcludedAssets>
+    <NeiPacksDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', 'resourcepacks'))</NeiPacksDir>
+    <NeiDefaultTextures>$(NeiPacksDir)default/assets/notenoughitems/textures/</NeiDefaultTextures>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(BepInExDir)\core\BepInEx.dll;$(BepInExDir)\core\0Harmony.dll;$(CUCoreLibPath)" Private="false" />
@@ -25,11 +24,12 @@
     <EmbeddedResource Include="../../Lang/en_us.json" LogicalName="Lang/en_us.json" />
     <Content Include="../../LICENSE;../../COPYING;../../README.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/**/*" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(NeiAssetDir)**/*" Exclude="$(NeiExcludedAssets)" Link="assets/notenoughitems/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- An exported or restored spritesheet can have an older timestamp than the stale loose copy. -->
-    <Content Update="$(NeiAssetDir)textures/gui/sprites/toggle_and_radio.png" CopyToOutputDirectory="Always" />
-    <EmbeddedResource Include="$(NeiAssetDir)**/*.png" Exclude="$(NeiExcludedAssets)"
-      LogicalName="assets/notenoughitems/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
+    <Content Include="$(NeiPacksDir)default/**/*"
+      Link="resourcepacks/default/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
+    <Content Include="$(NeiPacksDir)modernity_dark/**/*"
+      Link="resourcepacks/modernity_dark/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
+    <EmbeddedResource Include="$(NeiDefaultTextures)**/*.png"
+      LogicalName="assets/notenoughitems/textures/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="GeneratePluginVersion" BeforeTargets="CoreCompile">
     <PropertyGroup>

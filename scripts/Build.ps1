@@ -1,7 +1,39 @@
+#Requires -Version 7.0
 param([string]$GameRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path)
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
+
+function Assert-PackFiles([string]$root, [string[]]$files) {
+    foreach ($file in $files) {
+        $required = Join-Path $root $file
+        if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing built-in UI pack file: $required" }
+    }
+}
+
+# Check the source tree before compiling or creating staging. Never use old output to fill gaps.
+$packFiles = @(foreach ($pack in 'default', 'modernity_dark') {
+    $packPath = "resourcepacks/$pack"
+    $layoutPath = "$packPath/assets/notenoughitems/screens/nei/nei_gui.json"
+    $metadata = @("$packPath/pack.json", $layoutPath)
+    if ($pack -eq 'modernity_dark') { $metadata += "$packPath/NOTICE.md" }
+    Assert-PackFiles $projectRoot $metadata
+    $metadata
+
+    $layout = Join-Path $projectRoot $layoutPath
+    $images = (Get-Content -LiteralPath $layout -Raw | ConvertFrom-Json -AsHashtable).images
+    if ($images -isnot [System.Collections.IDictionary] -or $images.Count -eq 0) {
+        throw "Missing built-in UI pack images in: $layout"
+    }
+    foreach ($frame in $images.Values) {
+        if ($frame.texture -isnot [string] -or $frame.texture -cnotmatch '\Anotenoughitems:(textures/gui/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.png)\z') {
+            throw "Invalid built-in UI pack texture location in ${layout}: $($frame.texture)"
+        }
+        "$packPath/assets/notenoughitems/$($Matches[1])"
+    }
+}) | Sort-Object -Unique
+Assert-PackFiles $projectRoot $packFiles
+
 $dist = Join-Path $projectRoot 'dist'
 if ((Test-Path -LiteralPath $dist) -and ((Get-Item -LiteralPath $dist -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw "Refusing to build into a linked output directory: $dist"
@@ -15,6 +47,7 @@ try {
     # A fresh output directory keeps stale assets out of both deliverables.
     & dotnet build (Join-Path $projectRoot 'src\NotEnoughItems\NotEnoughItems.csproj') -c Release -o $stagedPackage "-p:GameRoot=$GameRoot" --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed.' }
+    Assert-PackFiles $stagedPackage $packFiles
     & dotnet run --project (Join-Path $projectRoot 'tests\NotEnoughItems.Tests\NotEnoughItems.Tests.csproj') -c Release "-p:GameRoot=$GameRoot" "-p:NeiAssemblyPath=$stagedDll"
     if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed.' }
 

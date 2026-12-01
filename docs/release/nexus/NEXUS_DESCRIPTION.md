@@ -135,11 +135,9 @@
 
 ## 界面自定义与材质包 / Themes & Customization
 
-NEI 遵循现代化的资源组织架构，支持免重编译自定义主题：
-1. **材质包覆盖**：在 DLL 所在目录下创建 `resourcepacks/active/` 文件夹；
-2. 按照 `assets/notenoughitems/textures/gui/` 的相同相对路径放入替换 PNG 贴图；
-3. 优先级为：`自定义材质包 > 本地外置贴图 > DLL 内置备用切片`；
-4. 所有的九宫格切片与图集配置均在 `assets/notenoughitems/atlases/nei_gui.json` 中统一管理。
+在 NEI 扳手 → 显示 → UI 材质切换原有亮色和 Modernity 暗色。自定义材质包放在 DLL 同级的 `resourcepacks/` 下，通过 `pack.json` 声明名称；可只替换一张 PNG 或单个控件裁切，无需重新编译。缺失贴图逐件回退，并保留旧版贴图覆盖。详见[材质包编写指南](<../../UI_RESOURCE_PACKS.md>)。
+
+Switch between Light and Modernity Dark under NEI wrench → Display → UI pack. Custom packs support individual texture and frame replacements without rebuilding; missing artwork falls back to the default theme.
 
 ---
 
@@ -191,7 +189,7 @@ RecipeApi.RegisterRecipe(new NotEnoughItems.Recipe(
 *特别提示：代码采用 LGPL 并不代表内含非商业授权贴图的整包可以进行商业化使用。请在遵守 CC BY-NC-SA 协议的前提下分享与再创作。*
 
 ### 发布配图的素材声明 / Release Artwork Asset Notice
-本页配图由项目现有 `assets/notenoughitems/textures/gui/` 界面贴图裁切、缩放和编排合成，未新增手绘图标或外部图片；`interface_states.png` 为含多来源图案和本地编辑的混合图集。配图及其中第三方贴图须保留原作者署名，按适用的 **CC BY-NC-SA** 条款仅作非商业分享，标示改编并遵守相同方式共享。完整文件清单、来源链接、许可文本和发布前限制见 [`NEXUS_ASSET_CREDITS.md`](<NEXUS_ASSET_CREDITS.md>)；Modernity 许可版本冲突及混合图集权利链仍待上游确认。
+本页配图由[默认亮色包](<../../../resourcepacks/default/assets/notenoughitems/textures/gui/>)的界面贴图裁切、缩放和编排合成，未新增手绘图标或外部图片；`interface_states.png` 为含多来源图案和本地编辑的混合图集。配图及其中第三方贴图须保留原作者署名，按适用的 **CC BY-NC-SA** 条款仅作非商业分享，标示改编并遵守相同方式共享。完整文件清单、来源链接、许可文本和发布前限制见 [`NEXUS_ASSET_CREDITS.md`](<NEXUS_ASSET_CREDITS.md>)；Modernity 许可版本冲突及混合图集权利链仍待上游确认。
 
 ---
 

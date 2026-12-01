@@ -54,6 +54,68 @@ class NeiArtworkTests(unittest.TestCase):
             sheet.save(active / "gui/sprites/interface_states.png")
             self.assertEqual(Textures(plugin).frame("bookmark").getpixel((0, 0)), (70, 80, 90, 255))
 
+    def test_shipped_resource_packs_use_valid_frame_sizes_and_dark_tab_seams(self):
+        textures = Textures()
+        packs = BUNDLED.parents[3]
+
+        def frames(pack):
+            root = packs / pack
+            manifest = json.loads((root / "pack.json").read_text(encoding="utf-8"))
+            self.assertIs(manifest["dark"], pack == "modernity_dark")
+            self.assertEqual(set(manifest["name"]), {"en_us", "zh_cn"})
+            descriptor = root / "assets/notenoughitems/screens/nei/nei_gui.json"
+            return root, json.loads(descriptor.read_text(encoding="utf-8"))["images"]
+
+        def read_frame(root, entry):
+            namespace, texture = entry["texture"].split(":", 1)
+            self.assertEqual(namespace, "notenoughitems")
+            x, y, w, h = entry["srcRect"]
+            with Image.open(root / "assets" / namespace / texture) as image:
+                self.assertEqual(image.format, "PNG")
+                self.assertGreaterEqual(min(x, y), 0)
+                self.assertLessEqual(x + w, image.width)
+                self.assertLessEqual(y + h, image.height)
+                return image.convert("RGBA").crop((x, y, x + w, y + h))
+
+        root, default = frames("default")
+        self.assertEqual(set(default), set(textures.frames))
+        for name, entry in default.items():
+            with self.subTest(pack="default", frame=name):
+                resource, rect = textures.frames[name]
+                self.assertEqual(entry, {"texture": "notenoughitems:textures/" + resource, "srcRect": list(rect)})
+                read_frame(root, entry)
+
+        root, dark = frames("modernity_dark")
+        self.assertTrue({"recipe_background", "recipe_tab_selected", "recipe_tab_candidate", "button", "button_hover", "recipe_slot"} <= dark.keys())
+        images = {}
+        for name, entry in dark.items():
+            with self.subTest(pack="modernity_dark", frame=name):
+                self.assertIn(name, default)
+                self.assertEqual(entry["srcRect"][2:], default[name]["srcRect"][2:])
+                images[name] = read_frame(root, entry)
+                self.assertIsNotNone(images[name].getbbox())
+        panel = images["recipe_background"]
+        fill = panel.getpixel((90, 60))
+        self.assertLess(max(fill[:3]), 120, "Dark recipe panel must not reuse the light fill")
+        for tab in ("recipe_tab_selected", "recipe_tab_candidate"):
+            face = images[tab]
+            self.assertEqual(face.getpixel((0, 44)), panel.getpixel((9, 5)), "Tab highlight aligns with the panel rim")
+            self.assertEqual(face.crop((0, 45, 48, 47)).getcolors(), [(96, fill)], "Tab bottom rows join the panel fill")
+        for direction, tip in (("closed", 10), ("open", 6)):
+            for suffix in ("", "_hover", "_disabled"):
+                face = images[f"dropdown_{direction}{suffix}"]
+                glyph = [(x, y) for y in range(6, 11) for x in range(91, 110)
+                         if face.getpixel((x, y)) != face.getpixel((56, y))]
+                self.assertEqual(len(glyph), 9)
+                self.assertIn((98, tip), glyph)
+        for name in ("checkbox", "square_checkbox"):
+            self.assertGreater(images[name + "_on"].getchannel("B").getextrema()[1], 220)
+            self.assertLess(images[name + "_off"].getchannel("B").getextrema()[1], 220)
+        for name in default.keys() - dark.keys():
+            texture = default[name]["texture"].split(":", 1)[1]
+            self.assertFalse((root / "assets/notenoughitems" / texture).exists(),
+                             f"Unmapped {name} must fall back rather than crop a partial dark atlas")
+
     def test_fixed_borders_and_panel_geometry(self):
         textures = Textures()
         preview = Preview(textures)

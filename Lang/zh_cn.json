@@ -283,6 +283,7 @@
   "options.language.english": "English",
   "options.language.label": "语言：{0}",
   "options.language.simplified_chinese": "简体中文",
+  "options.texture_pack.label": "UI 材质：{0}",
   "options.layout.bookmark_width": "书签栏宽度",
   "options.layout.catalog_width": "目录栏宽度",
   "options.layout.drag_panels": "拖动面板调整布局",

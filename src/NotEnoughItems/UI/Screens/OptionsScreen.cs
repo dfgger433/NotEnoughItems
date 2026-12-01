@@ -8,11 +8,41 @@ internal sealed partial class NeiWindow
 {
     private enum OptionsTab { Display, Layout, Items, Keys, Debug }
     private OptionsTab _optionsTab;
-    private bool _languageMenuOpen;
-    internal bool LanguageMenuOpen => _options && _languageMenuOpen;
+    private NeiLayout.OptionsDropdown _openOptionMenu;
+    private int _optionScroll;
+    private bool _deferOptionMenuDismiss;
+    internal bool LanguageMenuOpen => _options && _openOptionMenu == NeiLayout.OptionsDropdown.Language;
+    internal bool TexturePackMenuOpen => _options && _openOptionMenu == NeiLayout.OptionsDropdown.TexturePack;
     private static readonly string[] LanguageChoices = { "auto", "en", "zh-CN" };
     private ConfigEntry<KeyCode>? _pendingBinding;
     private static readonly KeyCode[] ShortcutKeys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
+
+    internal Rect CurrentOptionsBounds
+    {
+        get
+        {
+            if (!_options || _optionsBounds.width <= 0f || _optionsBounds.height <= 0f ||
+                _optionsTab != OptionsTab.Display || _openOptionMenu == NeiLayout.OptionsDropdown.None)
+                return _optionsBounds;
+            var layout = CurrentDisplayLayout(_optionsBounds.position, _openOptionMenu);
+            return layout.ExtraContentHeight <= 0f ? _optionsBounds :
+                NeiLayout.OptionsBetween(_center, _left, _right, _width, _height, layout.ExtraContentHeight).Bounds;
+        }
+    }
+
+    private NeiLayout.DisplayDropdownLayout CurrentDisplayLayout(Vector2 panelOrigin, NeiLayout.OptionsDropdown openMenu)
+    {
+        float zoom = Mathf.Max(.01f, _optionsZoom);
+        var basePanel = new Rect(panelOrigin, _optionsBounds.size / zoom);
+        float maxContentHeight = Mathf.Max(basePanel.height, (_height - 16f) / zoom);
+        int count = openMenu switch
+        {
+            NeiLayout.OptionsDropdown.TexturePack => _plugin.TexturePacks.Count,
+            NeiLayout.OptionsDropdown.Language => LanguageChoices.Length,
+            _ => 0
+        };
+        return new NeiLayout.DisplayDropdownLayout(basePanel, openMenu, count, maxContentHeight: maxContentHeight);
+    }
 
     private void DrawOptions(Rect bounds)
     {
@@ -31,6 +61,12 @@ internal sealed partial class NeiWindow
 
     private void DrawOptionsContent(Rect p)
     {
+        // Keep the layout stable across the whole IMGUI pass even if a button toggles the dropdown.
+        var openMenu = _optionsTab == OptionsTab.Display ? _openOptionMenu : NeiLayout.OptionsDropdown.None;
+        var display = _optionsBounds.height > 0f
+            ? CurrentDisplayLayout(p.position, openMenu)
+            : new NeiLayout.DisplayDropdownLayout(p, openMenu, 0);
+
         NeiSkin.RecipePanel(p);
         Header(p, L("options.title"), "NEI");
         float x = p.x + 12, w = p.width - 24, tabWidth = (w - 8) / 5;
@@ -40,23 +76,31 @@ internal sealed partial class NeiWindow
         DrawTab(OptionsTab.Keys, L("options.tab.keys"));
         DrawTab(OptionsTab.Debug, L("options.tab.debug"));
 
-        var row = FirstOptionsRow(p);
+        var row = NeiLayout.FirstOptionsRow(p);
+        var doneRect = new Rect(x, p.yMax - 35, w, 26);
         switch (_optionsTab)
         {
-            case OptionsTab.Display: DrawDisplayOptions(row); DrawLanguageMenu(LanguageRow(p)); break;
+            case OptionsTab.Display:
+                DrawDisplayOptions(row);
+                DrawTexturePackTrigger(display.TexturePack, openMenu == NeiLayout.OptionsDropdown.TexturePack && display.VisibleRows > 0);
+                DrawLanguageTrigger(display.Language, openMenu == NeiLayout.OptionsDropdown.Language && display.VisibleRows > 0);
+                doneRect = display.Done;
+                break;
             case OptionsTab.Layout: DrawLayoutOptions(row); break;
             case OptionsTab.Items: DrawItemOptions(row); break;
             case OptionsTab.Keys: DrawKeyOptions(row); break;
             case OptionsTab.Debug: DrawDebugOptions(row); break;
         }
-        if (NeiSkin.Button(new Rect(x, p.yMax - 35, w, 26), L("options.done"))) Back();
+        if (NeiSkin.Button(doneRect, L("options.done"))) Back();
+        if (openMenu != NeiLayout.OptionsDropdown.None && _openOptionMenu == openMenu && display.VisibleRows > 0)
+            DrawOpenOptionList(openMenu, display);
 
         void DrawTab(OptionsTab tab, string title)
         {
             var rect = new Rect(x + (int)tab * (tabWidth + 2), p.y + 30, tabWidth, 24);
             if (!NeiSkin.Tab(rect, title, _optionsTab == tab) || _optionsTab == tab) return;
             _optionsTab = tab;
-            CloseLanguageMenu();
+            CloseOptionMenus();
             _pendingBinding = null;
             GUI.FocusControl(null);
         }
@@ -84,25 +128,64 @@ internal sealed partial class NeiWindow
             _plugin.Scale = Mathf.Round((scale + .05f) * 100f) / 100f;
     }
 
-    internal void CloseLanguageMenu() => _languageMenuOpen = false;
-
-    private static Rect FirstOptionsRow(Rect panel) => new(panel.x + 12, panel.y + 62, panel.width - 24, 26);
-
-    private static Rect LanguageRow(Rect panel)
+    internal void CloseLanguageMenu()
     {
-        var row = FirstOptionsRow(panel);
-        row.y += 5 * 30; // Four toggles and the scale control precede the language selector.
-        return row;
+        if (_openOptionMenu == NeiLayout.OptionsDropdown.Language) CloseOptionMenus();
     }
 
-    private void DismissLanguageMenuOnOutsideClick(Event e)
+    internal void CloseTexturePackMenu()
     {
-        if (!LanguageMenuOpen || e.type != EventType.MouseDown) return;
-        var content = NeiLayout.OptionsContentBounds(_optionsBounds, _optionsZoom);
-        var bounds = LanguageRow(content);
-        bounds.height *= 1 + LanguageChoices.Length;
-        Vector2 pointer = content.position + (e.mousePosition - _optionsBounds.position) / _optionsZoom;
-        if (!bounds.Contains(pointer)) CloseLanguageMenu();
+        if (_openOptionMenu == NeiLayout.OptionsDropdown.TexturePack) CloseOptionMenus();
+    }
+
+    internal void CloseOptionMenus()
+    {
+        _openOptionMenu = NeiLayout.OptionsDropdown.None;
+        _optionScroll = 0;
+        _deferOptionMenuDismiss = false;
+    }
+
+    private void ToggleOptionMenu(NeiLayout.OptionsDropdown menu)
+    {
+        NeiSkin.CancelButtonPress();
+        _openOptionMenu = _openOptionMenu == menu ? NeiLayout.OptionsDropdown.None : menu;
+        _optionScroll = 0;
+        _deferOptionMenuDismiss = false;
+        GUI.FocusControl(null);
+    }
+
+    private void DismissOptionMenusOnOutsideClick(Event e)
+    {
+        if ((!LanguageMenuOpen && !TexturePackMenuOpen) || e.type != EventType.MouseDown) return;
+        var bounds = CurrentOptionsBounds;
+        float zoom = Mathf.Max(.01f, _optionsZoom);
+        var content = NeiLayout.OptionsContentBounds(bounds, zoom);
+        Vector2 pointer = content.position + (e.mousePosition - bounds.position) / zoom;
+        var display = CurrentDisplayLayout(content.position, _openOptionMenu);
+        var trigger = _openOptionMenu == NeiLayout.OptionsDropdown.TexturePack ? display.TexturePack : display.Language;
+        // Keep the trigger and its list as one hit area so clicking the trigger toggles cleanly.
+        if (trigger.Contains(pointer) || display.List.Contains(pointer))
+        {
+            _deferOptionMenuDismiss = false;
+            return;
+        }
+        // Keep a shifted button stationary while it captures a left press; its release switches or closes.
+        bool overShiftedButton = e.button == 0 &&
+            ((_openOptionMenu == NeiLayout.OptionsDropdown.TexturePack && display.Language.Contains(pointer)) ||
+             (display.ExtraContentHeight > 0f && display.Done.Contains(pointer)));
+        if (overShiftedButton)
+        {
+            _deferOptionMenuDismiss = true;
+            return;
+        }
+        CloseOptionMenus();
+    }
+
+    private void FinishDeferredOptionMenuDismiss(bool wasMouseUp, NeiLayout.OptionsDropdown menuBeforeDraw)
+    {
+        if (!wasMouseUp || !_deferOptionMenuDismiss) return;
+        _deferOptionMenuDismiss = false;
+        if (_openOptionMenu == menuBeforeDraw) CloseOptionMenus();
     }
 
     private string LanguageName(string language) => language switch
@@ -112,22 +195,67 @@ internal sealed partial class NeiWindow
         _ => L("options.language.auto")
     };
 
-    private void DrawLanguageMenu(Rect row)
+    private void DrawLanguageTrigger(Rect row, bool expanded)
     {
+        if (NeiSkin.DropDownButton(row, L("options.language.label", LanguageName(_plugin.Language)), expanded))
+            ToggleOptionMenu(NeiLayout.OptionsDropdown.Language);
+    }
+
+    private void DrawTexturePackTrigger(Rect row, bool expanded)
+    {
+        var selected = _plugin.TexturePack;
+        string language = _plugin.Chinese ? "zh_cn" : "en_us";
+        if (NeiSkin.DropDownButton(row, L("options.texture_pack.label", selected.NameFor(language)), expanded))
+            ToggleOptionMenu(NeiLayout.OptionsDropdown.TexturePack);
+    }
+
+    private void DrawOpenOptionList(NeiLayout.OptionsDropdown openMenu, NeiLayout.DisplayDropdownLayout display)
+    {
+        if (openMenu == NeiLayout.OptionsDropdown.TexturePack) DrawTexturePackOptions(display);
+        else if (openMenu == NeiLayout.OptionsDropdown.Language) DrawLanguageOptions(display);
+    }
+
+    private void ScrollOptionList(Rect trigger, Rect list, int totalCount, int visibleRows)
+    {
+        _optionScroll = NeiLayout.ClampDropDownScroll(_optionScroll, totalCount, visibleRows);
+        int maxScroll = Math.Max(0, totalCount - visibleRows);
+        var e = Event.current;
+        if (maxScroll <= 0 || e.type != EventType.ScrollWheel || e.delta.y == 0f ||
+            (!list.Contains(e.mousePosition) && !trigger.Contains(e.mousePosition))) return;
+        NeiSkin.CancelButtonPress();
+        _optionScroll = NeiLayout.ClampDropDownScroll(_optionScroll + Math.Sign(e.delta.y), totalCount, visibleRows);
+        e.Use();
+    }
+
+    private void DrawLanguageOptions(NeiLayout.DisplayDropdownLayout display)
+    {
+        ScrollOptionList(display.Language, display.List, LanguageChoices.Length, display.VisibleRows);
         string language = _plugin.Language;
-        bool expanded = _languageMenuOpen;
-        if (NeiSkin.DropDownButton(row, L("options.language.label", LanguageName(language)), expanded))
+        for (int i = 0; i < display.VisibleRows; i++)
         {
-            _languageMenuOpen = !expanded;
-            GUI.FocusControl(null);
-        }
-        if (!expanded) return;
-        foreach (string choice in LanguageChoices)
-        {
-            row.y += row.height;
+            string choice = LanguageChoices[_optionScroll + i];
+            var row = new Rect(display.List.x, display.List.y + i * display.Language.height, display.List.width, display.Language.height);
             if (!NeiSkin.DropDownOption(row, LanguageName(choice), choice == language)) continue;
             _plugin.Language = choice;
             CloseLanguageMenu();
+            break;
+        }
+    }
+
+    private void DrawTexturePackOptions(NeiLayout.DisplayDropdownLayout display)
+    {
+        var packs = _plugin.TexturePacks;
+        ScrollOptionList(display.TexturePack, display.List, packs.Count, display.VisibleRows);
+        var selected = _plugin.TexturePack;
+        string language = _plugin.Chinese ? "zh_cn" : "en_us";
+        for (int i = 0; i < display.VisibleRows; i++)
+        {
+            var pack = packs[_optionScroll + i];
+            var row = new Rect(display.List.x, display.List.y + i * display.TexturePack.height, display.List.width, display.TexturePack.height);
+            if (!NeiSkin.DropDownOption(row, pack.NameFor(language), pack.Id == selected.Id)) continue;
+            _plugin.TexturePack = pack;
+            CloseTexturePackMenu();
+            break;
         }
     }
 
