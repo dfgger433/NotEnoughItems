@@ -112,6 +112,7 @@ static int RunTests()
         ("native inventory bounds are screen-anchored and scale with the canvas", NativeInventoryAnchor),
         ("catalog search preserves sorted order and keeps all matching types", CatalogListingTests.Run),
         ("catalog keeps vanilla first and groups mods by natural display-name order", CatalogListingTests.SourceOrder),
+        ("catalog sorting switches name, category and tags without moving liquids out of the tail", CatalogListingTests.SortModes),
         ("the browse snapshot keeps provider registration order after updates", CatalogListingTests.BrowseSnapshot),
         ("catalog tooltip previews start dry without using a live item", TooltipSmoke.DryPreview),
         ("the built assembly contains all namespaced fallback GUI textures", EmbeddedGuiTextures),
@@ -805,9 +806,11 @@ static void DropDownMenuLayout()
     var first = NeiLayout.FirstOptionsRow(panel);
     var restingTexturePack = new Rect(first.x, first.y + 5 * 30, first.width, 26);
     var restingLanguage = new Rect(first.x, first.y + 6 * 30, first.width, 26);
+    var restingSort = new Rect(first.x, first.y + 7 * 30, first.width, 26);
     var restingDone = new Rect(first.x, panel.yMax - 35, first.width, 26);
     RectEqual(restingTexturePack, closed.TexturePack, "Closed texture-pack dropdown stays at its base row");
     RectEqual(restingLanguage, closed.Language, "Closed language dropdown stays at its base row");
+    RectEqual(restingSort, closed.CatalogSort, "Closed catalog sort dropdown stays at its base row");
     RectEqual(restingDone, closed.Done, "Closed options keep Done at its base row");
     Check(closed.VisibleRows == 0 && closed.List.height == 0f, "Closed dropdowns have no expanded list");
 
@@ -817,10 +820,14 @@ static void DropDownMenuLayout()
         "The upper dropdown always expands downward directly below its trigger");
     RectEqual(new Rect(restingLanguage.x, textureOpen.List.yMax + NeiLayout.OptionsRowGap, restingLanguage.width, 26), textureOpen.Language,
         "Expanding the upper dropdown pushes the following language dropdown down");
-    Check(!textureOpen.List.Overlaps(textureOpen.Language) && !textureOpen.Language.Overlaps(textureOpen.Done) &&
-        ContainsRect(textureOpen.Panel, textureOpen.List) && ContainsRect(textureOpen.Panel, textureOpen.Language) &&
-        ContainsRect(textureOpen.Panel, textureOpen.Done),
-        "Shifted controls remain visible, non-overlapping and inside the settings panel.");
+    Equal(textureOpen.Language.yMax + NeiLayout.OptionsRowGap, textureOpen.CatalogSort.y,
+        "The sort button follows the shifted language row");
+    Check(!textureOpen.List.Overlaps(textureOpen.Language) && !textureOpen.Language.Overlaps(textureOpen.CatalogSort) &&
+        !textureOpen.CatalogSort.Overlaps(textureOpen.Done) && ContainsRect(textureOpen.Panel, textureOpen.List) &&
+        ContainsRect(textureOpen.Panel, textureOpen.Language) && ContainsRect(textureOpen.Panel, textureOpen.CatalogSort) &&
+        ContainsRect(textureOpen.Panel, textureOpen.Done) &&
+        textureOpen.FollowingControlHit(NeiLayout.OptionsDropdown.TexturePack, textureOpen.CatalogSort.center),
+        "Shifted controls fit in the panel and the sort trigger remains clickable.");
     RectEqual(restingDone, textureOpen.Done, "Done stays in place when the pushed controls still leave room below");
 
     var languageOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.Language, 3);
@@ -828,8 +835,19 @@ static void DropDownMenuLayout()
     RectEqual(restingLanguage, languageOpen.Language, "Opening the lower dropdown keeps its trigger in place");
     RectEqual(new Rect(restingLanguage.x, restingLanguage.yMax, restingLanguage.width, 78), languageOpen.List,
         "The lower dropdown expands downward directly below its trigger");
-    Check(ContainsRect(languageOpen.Panel, languageOpen.List) && !languageOpen.List.Overlaps(languageOpen.Done),
-        "The lower dropdown leaves Done clear when there is room.");
+    Check(ContainsRect(languageOpen.Panel, languageOpen.List) && !languageOpen.List.Overlaps(languageOpen.CatalogSort) &&
+        !languageOpen.CatalogSort.Overlaps(languageOpen.Done) &&
+        languageOpen.FollowingControlHit(NeiLayout.OptionsDropdown.Language, languageOpen.CatalogSort.center),
+        "Language pushes the sort row clear and allows switching directly to it.");
+
+    var sortOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.CatalogSort, 4, maxContentHeight: 450);
+    RectEqual(restingSort, sortOpen.Trigger(NeiLayout.OptionsDropdown.CatalogSort), "The sorting trigger stays fixed");
+    RectEqual(new Rect(restingSort.x, restingSort.yMax, restingSort.width, 104), sortOpen.List,
+        "All four sorting choices open downward when there is room");
+    Check(sortOpen.VisibleRows == 4 && sortOpen.ExtraContentHeight > 0 && sortOpen.Panel.height <= 450 &&
+        !sortOpen.List.Overlaps(sortOpen.Done) && ContainsRect(sortOpen.Panel, sortOpen.Done) &&
+        sortOpen.FollowingControlHit(NeiLayout.OptionsDropdown.CatalogSort, sortOpen.Done.center),
+        "An expanded sort list moves Done down without losing its click target.");
 
     // Compact panel where expanding would collide with Done: push all following buttons down, then restore on close.
     var compact = new Rect(10, 20, 245, 340);
@@ -844,6 +862,7 @@ static void DropDownMenuLayout()
         "When pushed rows reach Done, Done also shifts down and the panel grows to keep every button clickable.");
     var compactReclosed = new NeiLayout.DisplayDropdownLayout(compact, NeiLayout.OptionsDropdown.None, 0, maxContentHeight: 420);
     RectEqual(compactClosed.Language, compactReclosed.Language, "Collapsing restores Language to its original row");
+    RectEqual(compactClosed.CatalogSort, compactReclosed.CatalogSort, "Collapsing restores the sort row");
     RectEqual(compactClosed.Done, compactReclosed.Done, "Collapsing restores Done to its original row");
     RectEqual(compactClosed.Panel, compactReclosed.Panel, "Collapsing restores the panel height");
 
@@ -873,10 +892,11 @@ static void DropDownMenuLayout()
         NeiLayout.ClampDropDownScroll(99, 7, manyPacks.VisibleRows) == 3,
         "Dropdown scrolling reaches the final option and clamps out-of-range offsets.");
 
-    var tightCap = new NeiLayout.DisplayDropdownLayout(compact, NeiLayout.OptionsDropdown.Language, 4, maxContentHeight: 360);
-    Check(tightCap.VisibleRows == 2 && tightCap.List.y == tightCap.Language.yMax &&
-        !tightCap.List.Overlaps(tightCap.Done) && ContainsRect(tightCap.Panel, tightCap.Done) && tightCap.Panel.height <= 360f,
-        "Viewport-height caps limit visible rows instead of flipping upward or overflowing.");
+    var tightCap = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.CatalogSort, 4, maxContentHeight: 420);
+    Check(tightCap.VisibleRows == 3 && tightCap.List.y == tightCap.CatalogSort.yMax &&
+        !tightCap.List.Overlaps(tightCap.Done) && ContainsRect(tightCap.Panel, tightCap.Done) && tightCap.Panel.height == 420f &&
+        NeiLayout.ClampDropDownScroll(1, 4, tightCap.VisibleRows) == 1,
+        "Compact settings fit the sort list downward and let the player scroll to Tags.");
 }
 
 static void SpawnModeChoiceLayout()

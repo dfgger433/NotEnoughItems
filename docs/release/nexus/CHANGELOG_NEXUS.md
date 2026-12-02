@@ -4,6 +4,16 @@
 
 ---
 
+## 0.2.14
+
+### English
+- **Catalog sorting:** NEI Settings → Display now lets you sort by source (default), name, type/category, or tag. Switching keeps the search and returns to the first catalog page. Your choice is saved.
+- Tag sorting groups items by their first alphabetically sorted tag and puts untagged items after tagged items. Liquids ignore tag ordering and always appear last in every sort mode; they are still searchable.
+
+### 中文
+- **目录排序：** 「NEI 设置 → 显示」可选择按来源（默认）、名称、类型／分类或标签排序。切换时保留搜索条件并回到第一页，所选方式会保存。
+- 标签排序按物品自然排序后的第一个标签分组，无标签物品排在有标签物品之后。流体不参与标签排序，始终排在目录末尾，仍可搜索。
+
 ## 0.2.13
 
 ### English

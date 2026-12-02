@@ -374,8 +374,7 @@ public sealed class Plugin : BaseUnityPlugin
             if (!_window.TextInputHit(mouse) && _window.SearchFocused) _clearFocus = true;
         }
         bool pausePressed = Input.GetKeyDown(KeyBinds.GetBind("pause"));
-        bool dismissOptionMenu = _window.LanguageMenuOpen || _window.TexturePackMenuOpen;
-        bool dismissMenu = dismissOptionMenu && (pausePressed || Input.GetKeyDown(KeyCode.Escape));
+        bool dismissMenu = _window.OptionMenuOpen && (pausePressed || Input.GetKeyDown(KeyCode.Escape));
         _escapeDown = dismissMenu || _active == GameSurface.Kind.Inventory && pausePressed &&
             (_window.ModalOpen || _window.SearchFocused);
         if (_escapeDown)

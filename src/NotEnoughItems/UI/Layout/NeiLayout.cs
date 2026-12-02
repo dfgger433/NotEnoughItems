@@ -183,7 +183,7 @@ internal static class NeiLayout
 
     internal static Rect OptionsContentBounds(Rect bounds, float zoom) => new(bounds.position, bounds.size / zoom);
 
-    internal enum OptionsDropdown { None, TexturePack, Language }
+    internal enum OptionsDropdown { None, TexturePack, Language, CatalogSort }
 
     internal static Rect FirstOptionsRow(Rect panel) =>
         new(panel.x + 12f, panel.y + 62f, panel.width - 24f, OptionsRowHeight);
@@ -222,55 +222,55 @@ internal static class NeiLayout
 
     internal readonly struct DisplayDropdownLayout
     {
-        internal readonly Rect Panel, FirstRow, TexturePack, Language, Done, List;
+        internal readonly Rect Panel, TexturePack, Language, CatalogSort, Done, List;
         internal readonly int VisibleRows;
         internal readonly float ExtraContentHeight;
 
         internal DisplayDropdownLayout(Rect basePanel, OptionsDropdown expandedDropdown, int optionCount,
             int maxVisible = DropDownMaxVisibleOptions, float maxContentHeight = float.PositiveInfinity)
         {
-            FirstRow = FirstOptionsRow(basePanel);
-            var baseTexturePack = new Rect(FirstRow.x, FirstRow.y + 5f * OptionsRowPitch, FirstRow.width, FirstRow.height);
-            var baseLanguage = new Rect(FirstRow.x, FirstRow.y + 6f * OptionsRowPitch, FirstRow.width, FirstRow.height);
-            var baseDone = new Rect(FirstRow.x, basePanel.yMax - OptionsDoneBottomOffset, FirstRow.width, OptionsRowHeight);
+            var first = FirstOptionsRow(basePanel);
+            Rect Row(int index) => new(first.x, first.y + index * OptionsRowPitch, first.width, first.height);
+            var baseDone = new Rect(first.x, basePanel.yMax - OptionsDoneBottomOffset, first.width, OptionsRowHeight);
+            Span<Rect> controls = stackalloc Rect[] { Row(5), Row(6), Row(7), baseDone };
+            int expandedIndex = expandedDropdown switch
+            {
+                OptionsDropdown.TexturePack => 0,
+                OptionsDropdown.Language => 1,
+                OptionsDropdown.CatalogSort => 2,
+                _ => -1
+            };
 
             if (!float.IsInfinity(maxContentHeight))
             {
-                const float fixedChromeHeight = 62f + 6f * OptionsRowPitch + OptionsRowHeight + OptionsRowGap + OptionsDoneBottomOffset;
-                int capacity = Mathf.FloorToInt(Mathf.Max(0f, maxContentHeight - fixedChromeHeight) / OptionsRowHeight);
+                float fixedHeight = controls[2].yMax - basePanel.y + OptionsRowGap + OptionsDoneBottomOffset;
+                int capacity = Mathf.FloorToInt(Mathf.Max(0f, maxContentHeight - fixedHeight) / OptionsRowHeight);
                 maxVisible = Mathf.Min(maxVisible, capacity);
             }
 
-            VisibleRows = expandedDropdown != OptionsDropdown.None ? VisibleDropDownRows(optionCount, maxVisible) : 0;
-            TexturePack = baseTexturePack;
-            if (expandedDropdown == OptionsDropdown.TexturePack && VisibleRows > 0)
-            {
-                List = DropDownList(TexturePack, VisibleRows);
-                Span<Rect> below = stackalloc Rect[] { baseLanguage, baseDone };
-                PushDownControls(List, below);
-                Language = below[0];
-                ExtraContentHeight = below[1].y - baseDone.y;
-            }
-            else if (expandedDropdown == OptionsDropdown.Language && VisibleRows > 0)
-            {
-                Language = baseLanguage;
-                List = DropDownList(Language, VisibleRows);
-                Span<Rect> below = stackalloc Rect[] { baseDone };
-                PushDownControls(List, below);
-                ExtraContentHeight = below[0].y - baseDone.y;
-            }
-            else
-            {
-                Language = baseLanguage;
-                List = default;
-                ExtraContentHeight = 0f;
-            }
-
-            if (!float.IsInfinity(maxContentHeight))
-                ExtraContentHeight = Mathf.Min(ExtraContentHeight, Mathf.Max(0f, maxContentHeight - basePanel.height));
+            VisibleRows = expandedIndex >= 0 ? VisibleDropDownRows(optionCount, maxVisible) : 0;
+            List = VisibleRows > 0 ? DropDownList(controls[expandedIndex], VisibleRows) : default;
+            if (VisibleRows > 0) PushDownControls(List, controls.Slice(expandedIndex + 1));
+            TexturePack = controls[0];
+            Language = controls[1];
+            CatalogSort = controls[2];
+            Done = controls[3];
+            ExtraContentHeight = Done.y - baseDone.y;
             Panel = new Rect(basePanel.x, basePanel.y, basePanel.width, basePanel.height + ExtraContentHeight);
-            Done = new Rect(FirstRow.x, Panel.yMax - OptionsDoneBottomOffset, FirstRow.width, OptionsRowHeight);
         }
+
+        internal Rect Trigger(OptionsDropdown menu) => menu switch
+        {
+            OptionsDropdown.TexturePack => TexturePack,
+            OptionsDropdown.Language => Language,
+            OptionsDropdown.CatalogSort => CatalogSort,
+            _ => default
+        };
+
+        internal bool FollowingControlHit(OptionsDropdown menu, Vector2 pointer) =>
+            (menu == OptionsDropdown.TexturePack && Language.Contains(pointer)) ||
+            ((menu is OptionsDropdown.TexturePack or OptionsDropdown.Language) && CatalogSort.Contains(pointer)) ||
+            (ExtraContentHeight > 0f && Done.Contains(pointer));
     }
 
     internal static (Rect Nei, Rect ToPlayer) SpawnModeChoices(Rect row)

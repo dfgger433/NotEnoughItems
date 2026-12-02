@@ -1,2 +1,2 @@
-The tooltip tag option now shows property tags on recognized items in the vanilla inventory while preserving native crafting qualities and details. Vanilla inventory and NEI tooltips also display the spawn category separately.
-开启标签显示后，原版背包中的已识别物品也会显示属性标签，并保留原版的「具有性质」和其他说明。背包与 NEI 悬浮框还会单独显示生成类别。
+NEI Settings → Display now lets you sort the catalog by source, name, type/category, or tag. Switching keeps your search and saves your choice. Liquids remain searchable and appear last in every sort mode.
+NEI 设置的「显示」页现可按来源、名称、类型／分类或标签排序。切换时保留搜索条件并保存选项；流体仍可搜索，在所有排序方式中均置底。
