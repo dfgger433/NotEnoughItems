@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.13
+
+### English
+- **Item tooltip tags:** The tooltip tag option now shows property tags on recognized items in the vanilla inventory, without replacing the game's crafting qualities or other details. Vanilla inventory and NEI tooltips also display the spawn category separately; items without tags do not gain a fake tag row.
+
+### 中文
+- **物品悬浮框标签：** 开启标签显示后，原版背包中的已识别物品也会显示属性标签，保留原版的「具有性质」和其他说明。背包与 NEI 悬浮框还会单独显示生成类别；没有属性标签时不伪造标签行。
+
 ## 0.2.12
 
 ### English

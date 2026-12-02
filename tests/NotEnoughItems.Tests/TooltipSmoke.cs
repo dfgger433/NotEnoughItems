@@ -139,14 +139,40 @@ internal static class TooltipSmoke
         var tagged = new CatalogItem("metal_plate", "Heavy Plate", description, tags: [" metal ", "tool", "METAL", " ", longTag, "<b>literal</b>"]);
         var liquid = new CatalogItem("water", "Water", kind: CatalogItemKind.Liquid, tags: ["injectable"]);
         var untagged = new CatalogItem("pliers", "Pliers", qualities: [new CraftingQuality("grip", 2)]);
+        var categorized = new CatalogItem("trashbag", "Trash bag", categoryId: "container",
+            nativeItemInfo: new ItemInfo { category = "container" }, qualities: [new CraftingQuality("rippable", 1)]);
         var enabled = Read(tagged, showId: false);
         if (Get(enabled, "TagText") != $"Property tags: metal · tool · {longTag} · <b>literal</b>" ||
             Get(Read(liquid, chinese: true), "TagText") != "属性标签：injectable")
             throw new InvalidOperationException("Tooltip tags must retain the complete searchable tag data, in order, independently of ID visibility.");
         if (Get(enabled, "Description") != description || Get(enabled, "Id") != null || Get(enabled, "ModText") != "Casualties: Unknown")
             throw new InvalidOperationException("Tags must stay separate from native text, the optional ID and the mod name.");
-        if (Get(Read(tagged, showTags: false), "TagText") != null || Get(Read(untagged), "TagText") != null || Get(Read(null), "TagText") != null)
-            throw new InvalidOperationException("Disabled, untagged or unresolved tooltips must not include a tag row.");
+        if (Get(Read(categorized), "TagText") != "Spawn category: container" || categorized.Tags.Count != 0 ||
+            Get(Read(categorized, showTags: false), "TagText") != null || Get(Read(tagged, showTags: false), "TagText") != null ||
+            Get(Read(untagged), "TagText") != null || Get(Read(null), "TagText") != null)
+            throw new InvalidOperationException("A native category is not a searchable tag and should only be displayed when enabled.");
+    }
+
+    internal static void InventoryTagContent()
+    {
+        var native = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NativeTooltip", true)!;
+        var append = native.GetMethod("WithInventoryTags", NonPublic)!;
+        var original = (Name: "Bandage (79%)", Description: "<alpha=#88>Native description\n<color=#ffc814><sprite index=26 tint=1>具有性质：包扎 (2)\n");
+        const string footer = "<color=#BDB4E1><alpha=#FF>";
+        var bandage = new ItemInfo { category = "medical", tags = " dressing,medicine,DRESSING, " };
+        bandage.SetTags();
+        (string Name, string Description) Read(ItemInfo? info, bool recognizable = true, bool chinese = true) =>
+            ((string, string))append.Invoke(null, [original, info, recognizable, chinese])!;
+        if (Read(bandage) != (original.Name, original.Description.TrimEnd('\n') + "\n\n" + footer +
+            "属性标签：dressing · medicine\n生成类别：medical</color>"))
+            throw new InvalidOperationException("The native tooltip must retain its name, description, sprite and qualities before a legible tag/category footer.");
+        var untagged = new ItemInfo { category = "container" };
+        if (Read(untagged, chinese: false).Description != original.Description.TrimEnd('\n') + "\n\n" + footer + "Spawn category: container</color>" ||
+            Read(bandage, recognizable: false) != original || Read(new ItemInfo()) != original || Read(null) != original)
+            throw new InvalidOperationException("Untagged items have only their category, while unknown or metadata-free items keep the stock tooltip unchanged.");
+        var uninitialized = new ItemInfo { tags = "mod<sprite=1>" };
+        if (!Read(uninitialized, chinese: false).Description.EndsWith(footer + "Property tags: mod<noparse><</noparse>sprite=1></color>", StringComparison.Ordinal))
+            throw new InvalidOperationException("Uninitialized tags should fall back to raw metadata, and the stock renderer must not interpret tag names as TMP markup.");
     }
 
     internal static void TooltipTagSetting()
@@ -282,7 +308,10 @@ internal static class TooltipSmoke
             throw new InvalidOperationException("The installed GlobalDark still needs its stock tooltip state for a safe hide.");
 
         var endpoint = typeof(UIUtil).GetMethod("GetUITooltip", [typeof(List<RaycastResult>)]);
-        if (endpoint == null || endpoint.ReturnType != typeof((string, string)) ||
+        var tagHook = surface.GetMethod("AddInventoryTooltipTags", NonPublic);
+        if (endpoint == null || endpoint.ReturnType != typeof((string, string)) || !endpoint.IsStatic ||
+            tagHook?.GetParameters() is not [{ ParameterType: var hitsType, Name: "__0" }, { ParameterType: var resultType, Name: "__result" }] ||
+            tagHook.ReturnType != typeof(void) || hitsType != typeof(List<RaycastResult>) || resultType != endpoint.ReturnType.MakeByRefType() ||
             typeof(PlayerCamera).GetMethod("ItemHoverDescription", [typeof(Item)])?.ReturnType != typeof((string, string)) ||
             typeof(PlayerCamera).GetField("alwaysExpandDescriptions")?.FieldType != typeof(bool))
             throw new InvalidOperationException("The installed game must expose the native tooltip and expansion path.");

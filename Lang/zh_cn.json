@@ -345,5 +345,6 @@
   "tooltip.id.entry": "条目 ID：{0}",
   "tooltip.id.fluid": "流体 ID：{0}",
   "tooltip.id.item": "物品 ID：{0}",
-  "tooltip.property_tags": "属性标签：{0}"
+  "tooltip.property_tags": "属性标签：{0}",
+  "tooltip.spawn_category": "生成类别：{0}"
 }

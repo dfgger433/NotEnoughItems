@@ -94,6 +94,8 @@ public sealed class Plugin : BaseUnityPlugin
     internal bool OwnsKeyboard => OverlayActive && !NativePointerActive &&
         (_window.SearchFocused || _capturedFrame == Time.frameCount);
     internal bool IsNativeInventory => _active == GameSurface.Kind.Inventory;
+    internal bool CanShowInventoryTooltipTags(PlayerCamera camera) => isActiveAndEnabled && _window.ShowTooltipTags &&
+        _surface.CanAnnotateInventoryTooltip(camera);
     internal bool IsCrafting => _active == GameSurface.Kind.Crafting;
     internal bool NativeDragCancelledThisFrame => _nativeCancelFrame == Time.frameCount;
     internal bool TracksNativeDrag(PlayerCamera camera) => OverlayActive || _observedDragCamera == camera;

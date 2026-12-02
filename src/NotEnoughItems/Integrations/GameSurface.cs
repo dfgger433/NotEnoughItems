@@ -116,7 +116,10 @@ internal sealed class GameSurface
         return kind;
     }
 
-    private Kind DetectKind(PlayerCamera camera, out UnityEngine.Object? host)
+    // An open native container hides the NEI overlay, not the player's inventory tooltips.
+    internal bool CanAnnotateInventoryTooltip(PlayerCamera camera) => DetectKind(camera, out _, includeOpenContainer: true) == Kind.Inventory;
+
+    private Kind DetectKind(PlayerCamera camera, out UnityEngine.Object? host, bool includeOpenContainer = false)
     {
         host = null;
         var world = WorldGeneration.world;
@@ -124,7 +127,7 @@ internal sealed class GameSurface
             !world || world.cutsceneActive)
             return Kind.Closed;
 
-        var kind = ResolveKind(HasBlockingScreen(camera), HasOpenContainer(camera), _terminalOpen,
+        var kind = ResolveKind(HasBlockingScreen(camera), !includeOpenContainer && HasOpenContainer(camera), _terminalOpen,
             camera.radialOpen && camera.radialMenu && Active(camera.radialMenu.gameObject), Open(camera.craftingPanel));
         host = kind switch
         {
@@ -371,6 +374,18 @@ internal sealed class GameSurface
         if (darkMethod != null)
             harmony.Patch(darkMethod,
                 prefix: new HarmonyMethod(typeof(GameSurface), nameof(SuppressNeiTooltip)) { priority = Priority.First });
+
+        var uiTooltip = AccessTools.Method(typeof(UIUtil), nameof(UIUtil.GetUITooltip), new[] { typeof(List<RaycastResult>) });
+        if (uiTooltip == null)
+        {
+            log.LogWarning("Optional inventory tag hook not found: UIUtil.GetUITooltip");
+            return;
+        }
+        try
+        {
+            harmony.Patch(uiTooltip, postfix: new HarmonyMethod(typeof(GameSurface), nameof(AddInventoryTooltipTags)));
+        }
+        catch (Exception error) { log.LogWarning($"Could not patch UIUtil.GetUITooltip: {error.Message}"); }
     }
 
     private static void Patch(Harmony harmony, ManualLogSource log, Type type, string target, string prefix,
@@ -395,6 +410,28 @@ internal sealed class GameSurface
         // method (and its Update-time tooltipText reset) will not run for this frame.
         NativeTooltipLayer.Hide(__instance);
         return false;
+    }
+
+    private static void AddInventoryTooltipTags(List<RaycastResult> __0, ref (string Name, string Description) __result)
+    {
+        if (string.IsNullOrEmpty(__result.Name) || Plugin.Instance is not { } plugin ||
+            !plugin.CanShowInventoryTooltipTags(PlayerCamera.main)) return;
+        var camera = PlayerCamera.main;
+        // Match the game's first exact UITooltip hit. Do not walk past it to a
+        // covered slot, and do not write to the cached UITooltip component.
+        foreach (var hit in __0)
+        {
+            var target = hit.gameObject;
+            if (!target || !target.GetComponent<UITooltip>()) continue;
+            if (!target.transform.IsChildOf(camera.radialMenu) &&
+                (!camera.wearPopulate || !target.transform.IsChildOf(camera.wearPopulate.transform)) &&
+                (!camera.contPopulate || !target.transform.IsChildOf(camera.contPopulate.transform))) return;
+            if (!target.TryGetComponent<InvButton>(out var slot) ||
+                !slot.TryGetItem(out var item) || !item || string.IsNullOrEmpty(item.id) ||
+                Item.GlobalItems?.TryGetValue(item.id, out var info) != true || info == null) return;
+            __result = NativeTooltip.WithInventoryTags(__result, info, info.rec?.recognizable == true, plugin.Chinese);
+            return;
+        }
     }
 
     private static bool SkipInput(PlayerCamera __instance, out bool __state)

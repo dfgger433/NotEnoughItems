@@ -16,7 +16,9 @@ internal sealed partial class NeiWindow
 
     // Keep the old key so existing opt-in choices carry over to the tooltip.
     internal static ConfigEntry<bool> BindTooltipTags(ConfigFile config) => config.Bind("NotEnoughItems", "ShowItemLabels", false,
-        "Show item property tags in NEI item tooltips.");
+        "Show tags and spawn categories in NEI and native inventory item tooltips.");
+
+    internal bool ShowTooltipTags => _showTooltipTags.Value;
 
     private bool CanUseTooltip => !_layoutEditing && !_plugin.NativePointerActive;
     private bool CanCopyTooltip => TooltipCanInteract(SelectionShiftHeld, CanUseTooltip);

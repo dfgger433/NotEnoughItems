@@ -345,5 +345,6 @@
   "tooltip.id.entry": "Entry ID: {0}",
   "tooltip.id.fluid": "Fluid ID: {0}",
   "tooltip.id.item": "Item ID: {0}",
-  "tooltip.property_tags": "Property tags: {0}"
+  "tooltip.property_tags": "Property tags: {0}",
+  "tooltip.spawn_category": "Spawn category: {0}"
 }

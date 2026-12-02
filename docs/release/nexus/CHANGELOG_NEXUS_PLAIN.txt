@@ -1,2 +1,2 @@
-UI pack and language dropdowns always open downward instead of flipping upward; overlapping controls beneath an expanded list shift down and return to place when closed, and lists over four rows scroll with the mouse wheel.
-UI 材质与语言下拉栏始终向下展开而不再向上翻转；展开列表会下移可能重叠的后续按钮并在收起后恢复原位，超过四行时支持滚轮翻动。
+The tooltip tag option now shows property tags on recognized items in the vanilla inventory while preserving native crafting qualities and details. Vanilla inventory and NEI tooltips also display the spawn category separately.
+开启标签显示后，原版背包中的已识别物品也会显示属性标签，并保留原版的「具有性质」和其他说明。背包与 NEI 悬浮框还会单独显示生成类别。

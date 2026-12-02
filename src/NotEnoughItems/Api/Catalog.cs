@@ -53,7 +53,7 @@ namespace NotEnoughItems
             NativeItemInfo = nativeItemInfo;
             Source = string.IsNullOrWhiteSpace(source) ? (kind == CatalogItemKind.Virtual ? "api" : "native") : source.Trim();
             Qualities = Snapshot(qualities);
-            Tags = Snapshot(tags);
+            Tags = NormalizeTags(tags);
             SearchText = BuildSearchText(Id, DisplayName, Description, CategoryId, Source, Tags, Qualities);
         }
 
@@ -94,16 +94,14 @@ namespace NotEnoughItems
         /// <summary>True when this entry represents a liquid.</summary>
         public bool IsLiquid => Kind == CatalogItemKind.Liquid;
 
-        private static IReadOnlyList<string> Snapshot(IEnumerable<string>? values)
+        internal static IReadOnlyList<string> NormalizeTags(IEnumerable<string>? values)
         {
+            if (values == null) return Array.Empty<string>();
             var result = new List<string>();
-            if (values != null)
+            foreach (string value in values)
             {
-                foreach (string value in values)
-                {
-                    if (!string.IsNullOrWhiteSpace(value) && !result.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
-                        result.Add(value.Trim());
-                }
+                if (!string.IsNullOrWhiteSpace(value) && !result.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
+                    result.Add(value.Trim());
             }
             return new ReadOnlyCollection<string>(result);
         }
@@ -1053,20 +1051,7 @@ namespace NotEnoughItems
             try { return _droplet = Resources.Load<Sprite>("Sprites/droplet"); } catch { return null; }
         }
 
-        private static IEnumerable<string> ReadTags(global::ItemInfo info)
-        {
-            if (info == null)
-                return Array.Empty<string>();
-            try
-            {
-                string[] tags = info.GetTags();
-                return tags ?? Array.Empty<string>();
-            }
-            catch
-            {
-                return string.IsNullOrWhiteSpace(info.tags) ? Array.Empty<string>() : info.tags.Split(',');
-            }
-        }
+        internal static IEnumerable<string> ReadTags(global::ItemInfo info) => info.GetTags() ?? info.tags?.Split(',') ?? Array.Empty<string>();
 
         private static string SafeString(Func<string> getter, string fallback)
         {

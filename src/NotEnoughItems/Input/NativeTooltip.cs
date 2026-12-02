@@ -45,12 +45,33 @@ internal static class NativeTooltip
         if (PlainGameText(name).Length == 0) name = entry?.Id ?? title;
         string? note = string.IsNullOrWhiteSpace(details) || string.Equals(details.Trim(), PlainGameText(description), StringComparison.Ordinal)
             ? null : details;
-        string? tagText = showTags && entry?.Tags is { Count: > 0 } tags
-            ? NeiText.Get("tooltip.property_tags", chinese, string.Join(" · ", tags)) : null;
+        string? tagText = showTags && entry != null ? FormatTagDetails(entry.Tags,
+            entry is { IsVirtual: false, Kind: CatalogItemKind.Item } ? entry.NativeItemInfo?.category : null, chinese) : null;
         string? id = showId ? entry?.Id : null;
         string? idText = id == null ? null : IdLabel(entry!, chinese, id);
         string? modText = entry == null ? null : SourceName(entry.Source);
         return new Content(name, description.Trim(), note, tagText, id, idText, modText);
+    }
+
+    private static string? FormatTagDetails(IReadOnlyList<string> tags, string? category, bool chinese)
+    {
+        string? tagLine = tags.Count == 0 ? null : NeiText.Get("tooltip.property_tags", chinese, string.Join(" · ", tags));
+        if (string.IsNullOrWhiteSpace(category)) return tagLine;
+        string categoryLine = NeiText.Get("tooltip.spawn_category", chinese, category!.Trim());
+        return tagLine == null ? categoryLine : tagLine + "\n" + categoryLine;
+    }
+
+    internal static (string Name, string Description) WithInventoryTags((string Name, string Description) tooltip,
+        ItemInfo? info, bool recognizable, bool chinese)
+    {
+        if (!recognizable || info == null || string.IsNullOrEmpty(tooltip.Name)) return tooltip;
+        string? details = FormatTagDetails(CatalogItem.NormalizeTags(Catalog.ReadTags(info)), info.category, chinese);
+        if (details == null) return tooltip;
+        // The native body is TMP and may end with an open color or alpha tag. Reset them
+        // for the footer, and render '<' literally even in mod-supplied tags or labels.
+        const string style = "<color=#BDB4E1><alpha=#FF>";
+        string footer = style + details.Replace("<", "<noparse><</noparse>") + "</color>";
+        return (tooltip.Name, string.IsNullOrEmpty(tooltip.Description) ? footer : tooltip.Description.TrimEnd('\r', '\n') + "\n\n" + footer);
     }
 
     private static (string Name, string Description)? ReadItem(CatalogItem entry, bool expanded, bool chinese)
