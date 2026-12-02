@@ -17,6 +17,7 @@ namespace NotEnoughItems;
 [BepInPlugin(Guid, "Not Enough Items", BuildVersion.Value)]
 [BepInDependency("net.cucorelib", "1.1")]
 [BepInDependency(GameSurface.TerminalGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(ExtraNeedsContent.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(PinyinSearch.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(NativePlaySession.TogetherGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [DefaultExecutionOrder(-300)]
@@ -239,7 +240,23 @@ public sealed class Plugin : BaseUnityPlugin
         _enabled.SettingChanged += OnVisibilityChanged;
         MirrorVisibility();
         GameSurface.InstallPatches(_harmony, Logger);
+        ConnectCompatibilityContent();
         Logger.LogInfo("Not Enough Items loaded; CUCoreLib settings registered.");
+    }
+
+    private void ConnectCompatibilityContent()
+    {
+        if (!Chainloader.PluginInfos.TryGetValue(ExtraNeedsContent.Guid, out var plugin) || !plugin.Instance) return;
+        try
+        {
+            ExtraNeedsContent? content = ExtraNeedsContent.Bind(plugin.Instance!.GetType().Assembly);
+            if (content != null) Catalog.Shared.AttachCompatibilityContent(content);
+            else Logger.LogWarning("ExtraNeeds item factory or sprite loader signature is not supported.");
+        }
+        catch (Exception error)
+        {
+            Logger.LogWarning("Could not bind ExtraNeeds compatibility content: " + error.Message);
+        }
     }
 
     private void RegisterOptions()
@@ -613,6 +630,10 @@ public sealed class Plugin : BaseUnityPlugin
         _harmony?.UnpatchSelf();
         NeiSkin.Release();
         NeiActions.Enabled = false;
-        if (Instance == this) Instance = null;
+        if (Instance == this)
+        {
+            Catalog.Shared.AttachCompatibilityContent(null);
+            Instance = null;
+        }
     }
 }

@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.15
+
+### English
+- **Non-CCL content:** ExtraNeeds item variants show their own IDs and icons and can be spawned in single-player Cheat mode through the mod's factory. Liquids registered directly with the game retain their IDs and colors and support temporary bottle spawning and native recipe lookups. CUCoreLib entries take priority on matching IDs of the same type; multiplayer rules are unchanged.
+
+### 中文
+- **非 CCL 内容：** ExtraNeeds 物品变体拥有独立 ID 和图标，可在单机作弊模式调用原模组工厂刷取。直接加入游戏登记表的流体保留原 ID 与颜色，可刷入临时瓶并查询游戏登记的配方和用途。同类型同 ID 的 CUCoreLib 条目优先且不重复显示；联机规则不变。
+
 ## 0.2.14
 
 ### English

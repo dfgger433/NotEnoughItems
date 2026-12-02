@@ -1,2 +1,2 @@
-NEI Settings → Display now lets you sort the catalog by source, name, type/category, or tag. Switching keeps your search and saves your choice. Liquids remain searchable and appear last in every sort mode.
-NEI 设置的「显示」页现可按来源、名称、类型／分类或标签排序。切换时保留搜索条件并保存选项；流体仍可搜索，在所有排序方式中均置底。
+ExtraNeeds variants now show their own IDs and icons and can be spawned in single-player. Liquids registered directly with the game retain their IDs and colors and support bottle spawning and native recipe lookups. Matching CUCoreLib entries take priority.
+现在可查看 ExtraNeeds 物品变体的 ID 与图标，并在单机刷取；直接登记到游戏的流体保留原 ID 和颜色，支持刷取临时瓶与查询游戏配方。同类型同 ID 时优先使用 CUCoreLib 条目。

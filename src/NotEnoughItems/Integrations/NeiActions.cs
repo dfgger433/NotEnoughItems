@@ -186,7 +186,8 @@ internal static class NeiActions
                 var packet = CheatPermission.EncodeGive(batch.Select(row => (row.Item.Id, row.Amount)));
                 if (packet == null) return Text("actions.error.invalid_multiplayer_item");
                 foreach (var row in batch)
-                    if (!TogetherCheats.IsResourceItem(row.Item.Id)) return Text("chain.spawn.unsupported_item", row.Item.DisplayName);
+                    if (row.Item.CompatibilityFactory != null || !TogetherCheats.IsResourceItem(row.Item.Id))
+                        return Text("chain.spawn.unsupported_item", row.Item.DisplayName);
                 var submitError = Submit(session, camera.body, packet, out int left, out bool submitted);
                 return submitError ?? (submitted ? Text("item.give_submitted") : Text("chain.spawn.complete", batch.Sum(row => row.Amount), left));
             }
@@ -244,7 +245,7 @@ internal static class NeiActions
                 return Text("actions.error.together_liquid");
             var packet = CheatPermission.EncodeGive([(itemId, amount)]);
             if (packet == null) return Text("actions.error.invalid_multiplayer_item");
-            if (!TogetherCheats.IsResourceItem(itemId)) return Text("actions.error.together_resource_items");
+            if (entry.CompatibilityFactory != null || !TogetherCheats.IsResourceItem(itemId)) return Text("actions.error.together_resource_items");
             return Submit(session, camera.body, packet, out dropped, out submitted);
         }
         var error = PrepareOfflineGive(entry, out var prefabId, out bool custom);
@@ -259,6 +260,7 @@ internal static class NeiActions
         custom = false;
         try
         {
+            if (!liquid && entry.CompatibilityFactory != null) return null;
             // The game registries decide what can be spawned, not the catalog alone.
             if (liquid && (Liquids.Registry == null || !Liquids.Registry.TryGetValue(entry.Id, out var type) || type == null))
                 return Text("actions.error.liquid_unregistered", entry.Id);
@@ -293,29 +295,39 @@ internal static class NeiActions
             for (; delivered < amount; delivered++)
             {
                 var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, delivered, vanilla);
-                instance = custom
-                    ? CustomInstantiate.InstantiateReturn(itemId, position, Quaternion.identity)
-                    : Utils.Create(prefabId, position, 0f);
-                if (!instance || !instance.TryGetComponent<Item>(out var item))
-                    throw new InvalidOperationException("The item factory did not return an item.");
+                var compatibilityFactory = entry.CompatibilityFactory;
+                Item? item;
+                if (compatibilityFactory != null)
+                {
+                    item = compatibilityFactory(position);
+                    if (item) instance = item!.gameObject;
+                }
+                else
+                {
+                    instance = custom
+                        ? CustomInstantiate.InstantiateReturn(itemId, position, Quaternion.identity)
+                        : Utils.Create(prefabId, position, 0f);
+                    item = instance ? instance.GetComponent<Item>() : null;
+                }
+                if (!item) throw new InvalidOperationException("The item factory did not return an item.");
 
                 if (entry.IsLiquid)
                 {
                     // Fill before checking carry capacity so stowing sees the full bottle's weight.
-                    if (!instance.TryGetComponent<WaterContainerItem>(out var bottle))
+                    if (!instance!.TryGetComponent<WaterContainerItem>(out var bottle))
                         throw new InvalidOperationException("The temporary bottle has no liquid container.");
                     FillTemporaryBottle(bottle, itemId);
                     UnityEngine.Object.Destroy(instance, TemporaryBottleLifetime);
                 }
-                else
+                else if (compatibilityFactory == null)
                 {
-                    // Match the native spawn command's default condition and magazine setup.
-                    item.SetCondition(1f);
-                    if (instance.TryGetComponent<AmmoScript>(out var ammo) && ammo.itemType == AmmoScript.AmmoItemType.Magazine)
+                    // Match the native spawn command; a mod factory already initialized its variant.
+                    item!.SetCondition(1f);
+                    if (instance!.TryGetComponent<AmmoScript>(out var ammo) && ammo.itemType == AmmoScript.AmmoItemType.Magazine)
                         ammo.rounds = ammo.maxRounds;
                 }
 
-                if (!(vanilla ? TryVanillaPickup(body, item) : TryStow(body, item))) dropped++;
+                if (!(vanilla ? TryVanillaPickup(body, item!) : TryStow(body, item!))) dropped++;
                 instance = null; // This instance is now with the player or deliberately left nearby.
             }
             return null;

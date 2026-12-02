@@ -114,6 +114,7 @@ static int RunTests()
         ("catalog keeps vanilla first and groups mods by natural display-name order", CatalogListingTests.SourceOrder),
         ("catalog sorting switches name, category and tags without moving liquids out of the tail", CatalogListingTests.SortModes),
         ("the browse snapshot keeps provider registration order after updates", CatalogListingTests.BrowseSnapshot),
+        ("non-CCL content keeps its own ID, icon, factory and native recipe lookups", CompatibilityContentTests.Run),
         ("catalog tooltip previews start dry without using a live item", TooltipSmoke.DryPreview),
         ("the built assembly contains all namespaced fallback GUI textures", EmbeddedGuiTextures),
         ("embedded Back keeps its two-tone art and crafting tabs use states atlas frames", GuiArtworkTests.BackAndRectangularTabs),
