@@ -4,6 +4,72 @@
 
 ---
 
+## 0.2.18
+
+### English
+- Display settings offer Source, Name, and Category sorting. Vanilla and each mod stay in separate groups; sorting reorders only the items and liquids within each group, and searching never changes the order.
+- The item tooltip category option works in NEI and for recognized items in the vanilla inventory without replacing native details. Shift-left-click copies the category in NEI.
+- Item tooltips no longer show raw color codes or formatting tokens. When the native preview has no readable description, NEI uses the catalog description.
+- The merged release keeps catalog lookup and single-player spawning for ExtraNeeds item variants and liquids registered directly with the game.
+
+### 中文
+- 「显示 → 排序方式」可选来源、名称或类别。原版和每个模组各自成组；排序只调整各组内的物品和液体，搜索只筛选、不重排。
+- 「物品 → 在物品悬浮框中显示类别」适用于 NEI 和原版背包中的已识别物品，不替换原版说明。NEI 的类别可按住 Shift 左键复制。
+- 物品悬浮框不再显示原始颜色代码和富文本控制符；原版预览没有可读描述时，回退到目录描述。
+- 合并时保留 ExtraNeeds 物品变体和直接登记到游戏的液体，以及它们的目录查询和单机刷取支持。
+
+## 0.2.17
+
+### English
+- Fixed raw color codes, unmatched italic tags, and other formatting tokens appearing in some item tooltips. Supported colors, opacity, and emphasis are retained; the catalog description is used when the native preview produces no readable description.
+- The item tooltip category option now works in both NEI and the vanilla inventory. Categories are separate from property tags and native details. Shift-left-click still copies the NEI category, and the vanilla inventory only adds categories for recognized items with a category.
+- Kept non-CCL content support from the installed release, including ExtraNeeds variants and liquids registered directly with the game.
+
+### 中文
+- 修复部分物品悬浮框显示颜色代码、斜体结束标签或其他富文本控制符。保留可显示的颜色、透明度和强调样式；原版预览未生成可读描述时使用目录描述。
+- 「物品 → 在物品悬浮框中显示类别」在 NEI 和原版背包中都生效，类别单列，不再混在属性标签或原版说明中。NEI 类别行仍可按住 Shift 左键复制，原版背包只给已识别且有类别的物品显示类别。
+- 合入已安装版的非 CCL 内容兼容，更新后保留 ExtraNeeds 变体和直接登记到游戏的液体。
+
+## 0.2.16
+
+### English
+- Liquids are no longer forced to the end of the catalog. Vanilla appears first, followed by mods in natural display-name order. Within each group, all entries follow the selected sort mode. Source mode restores the original order, and searching does not reorder results.
+- Source, Name, and Category only reorder entries within each group. Vanilla and each mod stay in their own contiguous groups, in the same order.
+
+### 中文
+- 目录不再把液体强制排到最后。原版在前，其他模组按显示名称自然排序；同一来源内，液体与其他条目一起按所选方式排序。按来源时恢复原有顺序，搜索只筛选、不重排。
+- 切换来源、名称或类别排序只会调整组内条目；原版和每个模组各成一组，始终连续显示，组序不变。
+
+## 0.2.15
+
+### English
+- **Non-CCL content:** ExtraNeeds item variants show their own IDs and icons and can be spawned in single-player Cheat mode through the mod's factory. Liquids registered directly with the game retain their IDs and colors and support temporary bottle spawning and native recipe lookups. CUCoreLib entries take priority on matching IDs of the same type; multiplayer rules are unchanged.
+
+### 中文
+- **非 CCL 内容：** ExtraNeeds 物品变体拥有独立 ID 和图标，可在单机作弊模式调用原模组工厂刷取。直接加入游戏登记表的流体保留原 ID 与颜色，可刷入临时瓶并查询游戏登记的配方和用途。同类型同 ID 的 CUCoreLib 条目优先且不重复显示；联机规则不变。
+
+## 0.2.14
+
+### English
+- **Catalog sorting:** NEI Settings → Display now lets you sort by source (default), name, type/category, or tag. Switching keeps the search and returns to the first catalog page. Your choice is saved.
+- Tag sorting groups items by their first alphabetically sorted tag and puts untagged items after tagged items. Liquids ignore tag ordering and always appear last in every sort mode; they are still searchable.
+
+### 中文
+- **目录排序：** 「NEI 设置 → 显示」可选择按来源（默认）、名称、类型／分类或标签排序。切换时保留搜索条件并回到第一页，所选方式会保存。
+- 标签排序按物品自然排序后的第一个标签分组，无标签物品排在有标签物品之后。流体不参与标签排序，始终排在目录末尾，仍可搜索。
+
+## 0.2.13
+
+### English
+- This version number was used for different local builds. The branch build added property tags to vanilla inventory tooltips and displayed spawn categories separately; the changes below refer to the other local build.
+- Choose Source, Name, or Category in Display settings to order mod groups. Each group shows solids before its own liquids. Searching preserves that order.
+- The item tooltip option now shows categories in place of tags. Hold Shift and left-click the category row to copy its raw value.
+
+### 中文
+- 此编号曾用于不同的本地构建。分支版新增了原版背包的悬浮框属性标签，并单列生成类别；下列条目来自另一份同编号的本地构建。
+- 「显示」页的目录排序可选来源、名称或类别。模组按所选方式排序，每组内先显示固体再显示液体。搜索保留当前顺序。
+- 「物品」页的悬浮框标签开关改为显示类别。开启后，按住 Shift 并左键点击类别行可复制原始类别值。
+
 ## 0.2.12
 
 ### English

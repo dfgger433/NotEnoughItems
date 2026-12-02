@@ -9,12 +9,14 @@ namespace NotEnoughItems;
 /// <summary>Builds NEI item hover content and bounds stock tooltip suppression to NEI.</summary>
 internal static class NativeTooltip
 {
-    internal readonly struct Content(string name, string description, string? note, string? tagText, string? id, string? idText, string? modText)
+    internal readonly struct Content(string name, string description, string? note, string? category, string? categoryText,
+        string? id, string? idText, string? modText)
     {
         internal string Name { get; } = name;
         internal string Description { get; } = description;
         internal string? Note { get; } = note;
-        internal string? TagText { get; } = tagText;
+        internal string? Category { get; } = category;
+        internal string? CategoryText { get; } = categoryText;
         internal string? Id { get; } = id;
         internal string? IdText { get; } = idText;
         internal string? ModText { get; } = modText;
@@ -22,7 +24,7 @@ internal static class NativeTooltip
 
     /// <summary>Reads native tooltip content; NEI annotations and provenance stay separate from its markup.</summary>
     internal static Content ForItem(string title, CatalogItem? entry, string? details,
-        bool expanded = false, bool chinese = false, float? liquidVolume = null, bool showId = true, bool showTags = false)
+        bool expanded = false, bool chinese = false, float? liquidVolume = null, bool showId = true, bool showCategory = false)
     {
         string name = title;
         string description = entry?.Description ?? string.Empty;
@@ -32,8 +34,9 @@ internal static class NativeTooltip
             if (ReadItem(entry, expanded, chinese) is { } native)
             {
                 // A recipe or generic requirement can have its own title; keep that context.
-                if (title == entry.DisplayName || PlainGameText(title).Length == 0) name = native.Name;
-                description = native.Description;
+                if ((title == entry.DisplayName || PlainGameText(title).Length == 0) && PlainGameText(native.Name).Length > 0)
+                    name = native.Name;
+                if (PlainGameText(native.Description).Length > 0) description = native.Description;
             }
         }
         else if (entry is { IsVirtual: false, Kind: CatalogItemKind.Liquid } && Liquids.Registry?.TryGetValue(entry.Id, out var liquid) == true && liquid != null)
@@ -43,15 +46,31 @@ internal static class NativeTooltip
             description = text;
         }
         if (PlainGameText(name).Length == 0) name = entry?.Id ?? title;
-        string? note = string.IsNullOrWhiteSpace(details) || string.Equals(details.Trim(), PlainGameText(description), StringComparison.Ordinal)
+        string plainDetails = PlainGameText(details);
+        string? note = plainDetails.Length == 0 || string.Equals(plainDetails, PlainGameText(description), StringComparison.Ordinal)
             ? null : details;
-        string? tagText = showTags && entry?.Tags is { Count: > 0 } tags
-            ? NeiText.Get("tooltip.property_tags", chinese, string.Join(" · ", tags)) : null;
+        string? category = showCategory ? entry?.CategoryId : null;
+        string? categoryText = category == null ? null : CategoryLabel(category, chinese);
         string? id = showId ? entry?.Id : null;
         string? idText = id == null ? null : IdLabel(entry!, chinese, id);
         string? modText = entry == null ? null : SourceName(entry.Source);
-        return new Content(name, description.Trim(), note, tagText, id, idText, modText);
+        return new Content(name, description.Trim(), note, category, categoryText, id, idText, modText);
     }
+
+    internal static (string Name, string Description) WithInventoryCategory((string Name, string Description) tooltip,
+        string? category, bool recognizable, bool chinese)
+    {
+        // Match the stock identification rule: never reveal hidden item metadata.
+        if (!recognizable || string.IsNullOrWhiteSpace(tooltip.Name) || string.IsNullOrWhiteSpace(category)) return tooltip;
+
+        // The game's body goes straight to TMP, not through NEI's IMGUI palette.
+        // Give the category its own color and opacity; don't feed IMGUI shadow tags to TMP.
+        string label = CategoryLabel(category!.Trim(), chinese).Replace("<", "<noparse><</noparse>");
+        string footer = "<color=#BDB4E1><alpha=#FF>" + label + "</color>";
+        return (tooltip.Name, string.IsNullOrWhiteSpace(tooltip.Description) ? footer : tooltip.Description.TrimEnd() + "\n\n" + footer);
+    }
+
+    private static string CategoryLabel(string category, bool chinese) => NeiText.Get("tooltip.category", chinese, category);
 
     private static (string Name, string Description)? ReadItem(CatalogItem entry, bool expanded, bool chinese)
     {

@@ -10,8 +10,8 @@ internal sealed partial class NeiWindow
 
     private sealed class SupportedItems(Rect source, NativeTooltip.Content tip, string requirement,
         IReadOnlyList<CatalogItem> candidates, Action<CatalogItem>? selectCandidate, CandidateSource origin,
-        RecipeIngredient? ingredient, (bool Expanded, bool Id, bool Tags) settings,
-        Func<(bool Expanded, bool Id, bool Tags), NativeTooltip.Content> readTip)
+        RecipeIngredient? ingredient, (bool Expanded, bool Id, bool Category) settings,
+        Func<(bool Expanded, bool Id, bool Category), NativeTooltip.Content> readTip)
     {
         internal readonly Rect Source = source;
         internal readonly string Requirement = requirement;
@@ -20,8 +20,8 @@ internal sealed partial class NeiWindow
         internal readonly CandidateSource Origin = origin;
         internal readonly RecipeIngredient? Ingredient = ingredient;
         private NativeTooltip.Content _tip = tip;
-        private (bool Expanded, bool Id, bool Tags) _settings = settings;
-        internal NativeTooltip.Content Tooltip((bool Expanded, bool Id, bool Tags) current)
+        private (bool Expanded, bool Id, bool Category) _settings = settings;
+        internal NativeTooltip.Content Tooltip((bool Expanded, bool Id, bool Category) current)
         {
             if (current != _settings)
             {
@@ -53,7 +53,7 @@ internal sealed partial class NeiWindow
             var hint = L("recipe.candidates.property_hint", key);
             details = string.IsNullOrEmpty(details) ? hint : details + "\n" + hint;
         }
-        var settings = (ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions, _showTooltipId.Value, _showTooltipTags.Value);
+        var settings = (ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions, _showTooltipId.Value, _showTooltipCategory.Value);
         var tooltip = ReadTip(settings);
         if (string.IsNullOrWhiteSpace(tooltip.Name)) return;
         _itemTip = tooltip;
@@ -72,8 +72,8 @@ internal sealed partial class NeiWindow
             }
         }
 
-        NativeTooltip.Content ReadTip((bool Expanded, bool Id, bool Tags) options) =>
-            NativeTooltip.ForItem(title, item, details, options.Expanded, _plugin.Chinese, liquidVolume, options.Id, options.Tags);
+        NativeTooltip.Content ReadTip((bool Expanded, bool Id, bool Category) options) =>
+            NativeTooltip.ForItem(title, item, details, options.Expanded, _plugin.Chinese, liquidVolume, options.Id, options.Category);
     }
 
     private void ClearSupportedItemsTip()
@@ -154,16 +154,15 @@ internal sealed partial class NeiWindow
         float width = columns * cell + 2 * pad + 4;
         float textWidth = width - 2 * pad;
         bool expanded = ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions;
-        var tip = items.Tooltip((expanded, _showTooltipId.Value, _showTooltipTags.Value));
+        var tip = items.Tooltip((expanded, _showTooltipId.Value, _showTooltipCategory.Value));
         var title = NeiSkin.FormatItemText(tip.Name);
         var body = NeiSkin.FormatItemBody(tip);
         float nameHeight = Mathf.Min(2 * line, NeiSkin.ItemTextHeight(title.Rich, textWidth));
         const float footerGap = 4f;
         float available = viewport.height - 2 * pad - 2 * line - 8 - cell;
-        var (idHeight, modHeight, tagHeight) = NeiSkin.ItemFooterHeights(tip, textWidth);
-        // Keep room for at least one row of candidates even when the tags wrap.
-        tagHeight = Mathf.Min(tagHeight, Mathf.Max(0f, available - nameHeight - idHeight - modHeight - footerGap));
-        float footerHeight = idHeight + modHeight + tagHeight;
+        var (idHeight, categoryHeight, modHeight) = NeiSkin.ItemFooterHeights(tip, textWidth);
+        categoryHeight = Mathf.Min(categoryHeight, Mathf.Max(0f, available - nameHeight - idHeight - modHeight - footerGap));
+        float footerHeight = idHeight + modHeight + categoryHeight;
         if (footerHeight > 0f) footerHeight += footerGap;
         if (nameHeight + footerHeight > available)
         {
@@ -224,17 +223,17 @@ internal sealed partial class NeiWindow
         if (footerHeight > 0f)
         {
             bool copyEnabled = pinned && CanCopyTooltip;
-            var (idRow, modRow) = NeiSkin.DrawItemFooter(new Rect(box.x + pad, box.yMax - pad - footerHeight + footerGap,
-                textWidth, footerHeight - footerGap), tip, idHeight, tagHeight,
-                copyIdEnabled: copyEnabled && _showTooltipId.Value, copyModEnabled: copyEnabled);
-            if (copyEnabled) _supportedCopyId = (idRow, tip.Id, modRow, tip.ModText);
+            var (idRow, categoryRow, modRow) = NeiSkin.DrawItemFooter(new Rect(box.x + pad, box.yMax - pad - footerHeight + footerGap,
+                textWidth, footerHeight - footerGap), tip, idHeight, categoryHeight,
+                copyIdEnabled: copyEnabled && _showTooltipId.Value, copyCategoryEnabled: copyEnabled, copyModEnabled: copyEnabled);
+            if (copyEnabled) _supportedCopyId = (idRow, tip.Id, categoryRow, tip.Category, modRow, tip.ModText);
         }
         if (hovered >= 0)
         {
             var candidate = items.Candidates[hovered];
             var volume = items.Ingredient is { IsLiquid: true } input ? DiagramAmount(input, candidate)?.LiquidVolume : null;
             var candidateTip = NativeTooltip.ForItem(candidate.DisplayName, candidate, null, ItemDetailsHeld, _plugin.Chinese, volume,
-                _showTooltipId.Value, _showTooltipTags.Value);
+                _showTooltipId.Value, _showTooltipCategory.Value);
             QueueItemTip(pointer, TooltipPlacement.CandidateCell(grid, columns, cell, hovered - first), candidateTip, box);
         }
         return true;

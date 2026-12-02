@@ -4,42 +4,31 @@ using System.Linq;
 
 namespace NotEnoughItems;
 
+// Tags remains readable so existing configurations can migrate to Category.
 internal enum CatalogSortMode { Source, Name, Category, Tags }
 
 internal static class CatalogListing
 {
-    private static readonly IComparer<string?> NaturalOrder = Comparer<string?>.Create(CompareNames);
+    private static readonly IComparer<string> NaturalOrder = Comparer<string>.Create(CompareNames);
 
+    // Only source determines group membership and order; the selected mode sorts members, not groups.
     internal static CatalogItem[] Sort(IEnumerable<CatalogItem> items, Func<string, string>? sourceName = null,
-        CatalogSortMode mode = CatalogSortMode.Source)
-    {
-        var nonLiquids = new List<CatalogItem>();
-        var liquids = new List<CatalogItem>();
-        foreach (var item in items)
-        {
-            if (item.IsCatalogVisible)
-                (item.IsLiquid ? liquids : nonLiquids).Add(item);
-        }
-
-        IEnumerable<CatalogItem> sortedNonLiquids = mode switch
-        {
-            CatalogSortMode.Name => nonLiquids.OrderBy(DisplayNameKey, NaturalOrder),
-            CatalogSortMode.Category => nonLiquids.OrderBy(item => item.Kind)
-                .ThenBy(item => item.CategoryId, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(DisplayNameKey, NaturalOrder),
-            CatalogSortMode.Tags => nonLiquids.OrderBy(PrimaryTagKey, NaturalOrder)
-                .ThenBy(DisplayNameKey, NaturalOrder),
-            _ => SortBySource(nonLiquids, sourceName)
-        };
-        return sortedNonLiquids.Concat(SortBySource(liquids, sourceName)).ToArray();
-    }
-
-    // Group by owner, not its display name, and preserve the input order within each group.
-    private static IEnumerable<CatalogItem> SortBySource(IEnumerable<CatalogItem> items, Func<string, string>? sourceName) => items
+        CatalogSortMode mode = CatalogSortMode.Source) => items
+        .Where(item => item.IsCatalogVisible)
         .GroupBy(item => item.Source, StringComparer.OrdinalIgnoreCase)
         .OrderBy(group => !group.Key.Equals("native", StringComparison.OrdinalIgnoreCase))
         .ThenBy(group => SortName(group.Key, sourceName), NaturalOrder)
-        .SelectMany(group => group);
+        .SelectMany(group => SortWithinSource(group, mode))
+        .ToArray();
+
+    private static IEnumerable<CatalogItem> SortWithinSource(IEnumerable<CatalogItem> group, CatalogSortMode mode) => mode switch
+    {
+        CatalogSortMode.Name => group.OrderBy(DisplayNameKey, NaturalOrder),
+        CatalogSortMode.Category or CatalogSortMode.Tags => group.OrderBy(item => item.Kind)
+            .ThenBy(item => item.CategoryId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(DisplayNameKey, NaturalOrder),
+        _ => group
+    };
 
     internal static CatalogItem[] Filter(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
         Func<string, string>? sourceName = null) => sortedItems
@@ -55,23 +44,8 @@ internal static class CatalogListing
 
     private static string DisplayNameKey(CatalogItem item) => item.DisplayName.ToLowerInvariant();
 
-    private static string? PrimaryTagKey(CatalogItem item)
+    private static int CompareNames(string left, string right)
     {
-        string? primary = null;
-        foreach (string tag in item.Tags)
-        {
-            string key = tag.ToLowerInvariant();
-            if (NaturalOrder.Compare(key, primary) < 0)
-                primary = key;
-        }
-        return primary;
-    }
-
-    private static int CompareNames(string? left, string? right)
-    {
-        // A missing tag belongs after all real tag groups.
-        if (left == null) return right == null ? 0 : 1;
-        if (right == null) return -1;
         int leftIndex = 0, rightIndex = 0;
         while (leftIndex < left.Length && rightIndex < right.Length)
         {

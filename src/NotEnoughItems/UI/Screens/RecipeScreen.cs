@@ -163,7 +163,7 @@ internal sealed partial class NeiWindow
     private bool DrawFavorite(Rect button, string product, bool selected, bool hovered, string hint, Rect? inputClip = null)
     {
         bool clicked = NeiSkin.IconButton(button, "favorite", string.Empty, selected: selected, backed: true, maxIconSize: 10f, inputClip: inputClip);
-        if (hovered) Tip(Display(product), hint);
+        if (hovered) Tip(NativeTooltip.PlainGameText(Display(product)), hint);
         return clicked;
     }
 

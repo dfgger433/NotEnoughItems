@@ -51,7 +51,7 @@ internal sealed partial class NeiWindow
         var grid = plan.Grid;
         NeiSkin.RecipeArrow(grid.Arrow);
         if (RecipeListLayout.VisibleHit(grid.Arrow, viewport, offset).Contains(Event.current.mousePosition + offset))
-            Tip(recipe.Name, recipe.Description);
+            Tip(NativeTooltip.PlainGameText(recipe.Name), NativeTooltip.PlainGameText(recipe.Description));
 
         var clip = new Rect(viewport.position - offset, viewport.size);
         var inputRange = grid.VisibleInputs(clip);

@@ -16,11 +16,11 @@ internal static class CatalogListingTests
             new("tag:meat", "Meat-tagged item", kind: CatalogItemKind.Virtual, isVirtual: true, source: "native")
         ];
         var sorted = CatalogListing.Sort(items);
-        string[] fullOrder = ["item:stone", "item:rope", "item:water", "item:cloth", "item:needle", "liquid:water"];
+        string[] fullOrder = ["item:stone", "item:rope", "item:water", "liquid:water", "item:cloth", "item:needle"];
         Expect("", fullOrder);
         Expect("$craft -needle", "item:rope", "item:cloth");
         Expect("@CasualtiesUnknown &water", "item:water", "liquid:water");
-        Expect("$craft | &water", "item:rope", "item:water", "item:cloth", "item:needle", "liquid:water");
+        Expect("$craft | &water", "item:rope", "item:water", "liquid:water", "item:cloth", "item:needle");
         Expect("", fullOrder); // Clearing a search restores the same order.
         Expect("meat"); // Internal tag requirements are not browsable.
 
@@ -32,6 +32,13 @@ internal static class CatalogListingTests
             if (!matches.SequenceEqual([modded]))
                 throw new InvalidOperationException($"'{query}' must recognize only the mod's display name or registered source.");
         }
+
+        var readTags = typeof(Catalog).GetMethod("ReadTags", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var uninitialized = new ItemInfo { tags = " metal, craft " };
+        var rawTags = (IEnumerable<string>)readTags.Invoke(null, [uninitialized])!;
+        var fromRegistry = new CatalogItem("registry-tool", tags: rawTags);
+        if (!CatalogListing.Filter([fromRegistry], "$craft", null).SequenceEqual([fromRegistry]))
+            throw new InvalidOperationException("Registry items with uninitialized parsed tags must still be searchable by their raw tags.");
 
         void Expect(string query, params string[] expected)
         {
@@ -81,15 +88,15 @@ internal static class CatalogListingTests
         var sorted = CatalogListing.Sort(items, SourceName);
         string[] fullOrder =
         [
-            "item:native-stone", "item:prefix", "item:z-last-by-id", "item:a-after-by-input", "item:other",
-            "item:zero", "item:second", "item:padded", "item:suffix", "item:tenth", "item:fallback", "item:zebra",
-            "item:numeric-leading", "liquid:native-water", "liquid:z-first-liquid", "liquid:later-liquid"
+            "liquid:native-water", "item:native-stone", "item:prefix", "item:z-last-by-id", "liquid:z-first-liquid",
+            "item:a-after-by-input", "liquid:later-liquid", "item:other", "item:zero", "item:second", "item:padded",
+            "item:suffix", "item:tenth", "item:fallback", "item:zebra", "item:numeric-leading"
         ];
         Expect("", fullOrder);
         // Removing the first match from an equally named mod preserves the order of its other matches.
         Expect("-$drop", fullOrder.Where(id => id != "item:z-last-by-id").ToArray());
-        Expect("@ab", "item:z-last-by-id", "item:a-after-by-input", "item:other", "liquid:z-first-liquid", "liquid:later-liquid");
-        Expect("@CasualtiesUnknown", "item:native-stone", "liquid:native-water");
+        Expect("@ab", "item:z-last-by-id", "liquid:z-first-liquid", "item:a-after-by-input", "liquid:later-liquid", "item:other");
+        Expect("@CasualtiesUnknown", "liquid:native-water", "item:native-stone");
         Expect("", fullOrder);
 
         void Expect(string query, params string[] expected)
@@ -104,11 +111,12 @@ internal static class CatalogListingTests
     {
         CatalogItem[] items =
         [
-            new("ten-fluid", "A0", kind: CatalogItemKind.Liquid, source: "mod.ten", tags: ["group2"]),
+            new("ten-fluid", "Aa", kind: CatalogItemKind.Liquid, source: "mod.ten", tags: ["group2"]),
+            new("ten-tool", "Aardwolf", categoryId: "gear", source: "mod.ten"),
             new("late", "bolt 10", categoryId: "parts", tags: ["Group10", "GROUP2"]),
-            new("untagged", "alpha", categoryId: "gear"),
-            new("virtual", "Aardvark", categoryId: "gear", kind: CatalogItemKind.Virtual, tags: ["group2"]),
-            new("native-fluid", "Zzz", kind: CatalogItemKind.Liquid),
+            new("untagged", "Zipper", categoryId: "gear"),
+            new("virtual", "Aardvark", categoryId: "gear", kind: CatalogItemKind.Virtual, source: "native", tags: ["group2"]),
+            new("native-fluid", "bolt 02", categoryId: "Liquid", kind: CatalogItemKind.Liquid),
             new("next-tag", "bolt 1", categoryId: "gear", tags: ["group10"]),
             new("early", "Bolt 2", categoryId: "Parts", tags: ["group2", "Group10"]),
             new("two-fluid", "A1", kind: CatalogItemKind.Liquid, source: "mod.two", tags: ["group1"]),
@@ -120,17 +128,34 @@ internal static class CatalogListingTests
             "mod.two" => "Mod 2",
             _ => source
         };
-        string[] liquidOrder = ["liquid:native-fluid", "liquid:two-fluid", "liquid:ten-fluid"];
+        var listing = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.CatalogListing", throwOnError: true)!;
+        var sort = listing.GetMethod("Sort", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var sortModeType = sort.GetParameters()[2].ParameterType;
 
-        Expect(CatalogSortMode.Source, ["item:late", "item:untagged", "item:next-tag", "item:early", "virtual:virtual"]);
-        Expect(CatalogSortMode.Name, ["virtual:virtual", "item:untagged", "item:next-tag", "item:early", "item:late"]);
-        Expect(CatalogSortMode.Category, ["item:untagged", "item:next-tag", "item:early", "item:late", "virtual:virtual"]);
-        Expect(CatalogSortMode.Tags, ["virtual:virtual", "item:early", "item:late", "item:next-tag", "item:untagged"]);
+        Expect(CatalogSortMode.Source,
+            ["item:late", "item:untagged", "virtual:virtual", "liquid:native-fluid", "item:next-tag", "item:early",
+                "liquid:two-fluid", "liquid:ten-fluid", "item:ten-tool"]);
+        Expect(CatalogSortMode.Name,
+            ["virtual:virtual", "item:next-tag", "liquid:native-fluid", "item:early", "item:late", "item:untagged",
+                "liquid:two-fluid", "liquid:ten-fluid", "item:ten-tool"]);
+        string[] categoryOrder =
+            ["item:next-tag", "item:untagged", "item:early", "item:late", "liquid:native-fluid", "virtual:virtual",
+                "liquid:two-fluid", "item:ten-tool", "liquid:ten-fluid"];
+        Expect(CatalogSortMode.Category, categoryOrder);
+        Expect(CatalogSortMode.Tags, categoryOrder);
 
-        void Expect(CatalogSortMode mode, string[] nonLiquidOrder)
+        void Expect(CatalogSortMode mode, string[] fullOrder)
         {
-            var sorted = CatalogListing.Sort(items, SourceName, mode);
-            string[] fullOrder = [.. nonLiquidOrder, .. liquidOrder];
+            // Test the built plugin, not just the linked copy of the sorting source.
+            var sorted = (CatalogItem[])sort.Invoke(null, [items, (Func<string, string>)SourceName,
+                Enum.Parse(sortModeType, mode.ToString())])!;
+            // Check consecutive groups, not just distinct sources: a repeated source means its group was split.
+            var sourceComparer = StringComparer.OrdinalIgnoreCase;
+            var groupOrder = sorted.Where((item, index) => index == 0 || !sourceComparer.Equals(item.Source, sorted[index - 1].Source))
+                .Select(item => item.Source);
+            if (!groupOrder.SequenceEqual(["native", "mod.two", "mod.ten"], sourceComparer))
+                throw new InvalidOperationException($"{mode} must keep the same contiguous source groups: {string.Join(", ", groupOrder)}");
+
             ExpectQuery("", fullOrder);
             // Search still matches secondary tags and liquid tags, retaining the active sort order.
             ExpectQuery("$group10", fullOrder.Where(id => id is "item:late" or "item:next-tag" or "item:early"));
@@ -162,8 +187,8 @@ internal static class CatalogListingTests
         var browseItems = (IReadOnlyList<CatalogItem>)typeof(Catalog)
             .GetProperty("BrowseItems", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(catalog)!;
         var actual = CatalogListing.Filter(CatalogListing.Sort(browseItems), "@" + source, null);
-        if (!actual.Select(item => item.BrowseId).SequenceEqual(["item:z-tool", "item:a-fluid", "liquid:a-fluid"]) ||
-            actual[0].DisplayName != "Updated tool" || actual[2].DisplayName != "Updated liquid")
-            throw new InvalidOperationException("Browsing must preserve non-liquid registration order after updates and place liquids last.");
+        if (!actual.Select(item => item.BrowseId).SequenceEqual(["item:z-tool", "liquid:a-fluid", "item:a-fluid"]) ||
+            actual[0].DisplayName != "Updated tool" || actual[1].DisplayName != "Updated liquid")
+            throw new InvalidOperationException("Browsing must preserve registration order for both items and liquids after updates.");
     }
 }

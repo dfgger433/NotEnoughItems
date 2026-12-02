@@ -53,7 +53,7 @@ namespace NotEnoughItems
             NativeItemInfo = nativeItemInfo;
             Source = string.IsNullOrWhiteSpace(source) ? (kind == CatalogItemKind.Virtual ? "api" : "native") : source.Trim();
             Qualities = Snapshot(qualities);
-            Tags = Snapshot(tags);
+            Tags = NormalizeTags(tags);
             SearchText = BuildSearchText(Id, DisplayName, Description, CategoryId, Source, Tags, Qualities);
         }
 
@@ -94,16 +94,18 @@ namespace NotEnoughItems
         /// <summary>True when this entry represents a liquid.</summary>
         public bool IsLiquid => Kind == CatalogItemKind.Liquid;
 
-        private static IReadOnlyList<string> Snapshot(IEnumerable<string>? values)
+        // Compatibility variants have a catalog ID, not a Resources path or a native Item.id.
+        internal Func<Vector2, global::Item?>? CompatibilityFactory { get; set; }
+        internal string? CompatibilityBaseBrowseId { get; set; }
+
+        internal static IReadOnlyList<string> NormalizeTags(IEnumerable<string>? values)
         {
+            if (values == null) return Array.Empty<string>();
             var result = new List<string>();
-            if (values != null)
+            foreach (string value in values)
             {
-                foreach (string value in values)
-                {
-                    if (!string.IsNullOrWhiteSpace(value) && !result.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
-                        result.Add(value.Trim());
-                }
+                if (!string.IsNullOrWhiteSpace(value) && !result.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
+                    result.Add(value.Trim());
             }
             return new ReadOnlyCollection<string>(result);
         }
@@ -539,7 +541,10 @@ namespace NotEnoughItems
         private int _lastLiquidCount = -1;
         private int _lastRecipeCount = -1;
         private int _lastRegistrySignature;
-        private (int Game, bool Chinese) _lastLocaleSignature;
+        private string[] _registeredItemIds = Array.Empty<string>();
+        private string[] _registeredLiquidIds = Array.Empty<string>();
+        private ExtraNeedsContent? _compatibilityContent;
+        private (int Game, bool Chinese, int CompatibilityNames) _lastLocaleSignature;
         private long _nextFreshnessCheck;
         private bool _built;
         private int _revision;
@@ -578,6 +583,13 @@ namespace NotEnoughItems
             BuildNativeItems(registeredItemIds, registeredLiquidIds);
             foreach (CatalogItem item in _providerItems.Values.OrderBy(x => x.Id, StringComparer.OrdinalIgnoreCase))
                 AddItem(item);
+            if (_compatibilityContent is { } content)
+            {
+                var cclItems = new HashSet<string>(registeredItemIds, StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in content.ReadItems(id => _itemsByBrowseId.TryGetValue(ItemKey(id, false), out var item) ? item : null,
+                    id => cclItems.Contains(id) || _itemsByBrowseId.ContainsKey(ItemKey(id, false)), key => ReadLocale(key, true)))
+                    AddItem(entry);
+            }
 
             var categoriesById = new Dictionary<string, RecipeCategory>(StringComparer.OrdinalIgnoreCase);
             var locale = ReadLocaleSignature();
@@ -604,6 +616,8 @@ namespace NotEnoughItems
             _lastItemCount = global::Item.GlobalItems?.Count ?? 0;
             _lastLiquidCount = global::Liquids.Registry?.Count ?? 0;
             _lastRecipeCount = global::Recipes.recipes?.Count ?? 0;
+            _registeredItemIds = registeredItemIds;
+            _registeredLiquidIds = registeredLiquidIds;
             _lastRegistrySignature = ReadRegistrySignature();
             _lastLocaleSignature = locale;
             _nextFreshnessCheck = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
@@ -718,7 +732,15 @@ namespace NotEnoughItems
         public IReadOnlyList<Recipe> GetRecipesUsing(string itemId)
         {
             EnsureFresh();
-            return GetIndexed(_usedIn, ResolveIndexKey(itemId), itemId);
+            string key = ResolveIndexKey(itemId);
+            var direct = GetIndexed(_usedIn, key, itemId);
+            // A variant still has its vanilla Item.id in the crafting engine. Show
+            // those native uses, but do not claim the base item's recipes produce it
+            // or substitute it for the base item in recipe chains.
+            if (_itemsByBrowseId.TryGetValue(key, out var item) && item.CompatibilityBaseBrowseId is { } baseId &&
+                _usedIn.TryGetValue(baseId, out var nativeUses))
+                return Array.AsReadOnly(direct.Concat(nativeUses.Where(recipe => recipe.IsNative)).Distinct().ToArray());
+            return direct;
         }
 
         /// <summary>Alias for <see cref="GetRecipesUsing"/>.</summary>
@@ -798,6 +820,12 @@ namespace NotEnoughItems
             _built = false;
         }
 
+        internal void AttachCompatibilityContent(ExtraNeedsContent? content)
+        {
+            _compatibilityContent = content;
+            Invalidate();
+        }
+
         private void EnsureFresh()
         {
             if (!_built || (global::Item.GlobalItems?.Count ?? 0) != _lastItemCount ||
@@ -810,7 +838,9 @@ namespace NotEnoughItems
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if (now < _nextFreshnessCheck) return;
             _nextFreshnessCheck = now + System.Diagnostics.Stopwatch.Frequency;
-            if (ReadRegistrySignature() != _lastRegistrySignature || ReadLocaleSignature() != _lastLocaleSignature)
+            if (ReadRegistrySignature() != _lastRegistrySignature || ReadLocaleSignature() != _lastLocaleSignature ||
+                !_registeredItemIds.SequenceEqual(ItemRegistry.GetRegisteredItemIds(), StringComparer.Ordinal) ||
+                !_registeredLiquidIds.SequenceEqual(LiquidRegistry.GetRegisteredLiquidIds(), StringComparer.Ordinal))
                 Refresh();
         }
 
@@ -823,6 +853,7 @@ namespace NotEnoughItems
             itemIds.UnionWith(registeredItemIds);
             liquidIds.UnionWith(registeredLiquidIds);
 
+            var cclItems = new HashSet<string>(registeredItemIds, StringComparer.OrdinalIgnoreCase);
             foreach (string id in itemIds.Where(x => !string.IsNullOrWhiteSpace(x)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
             {
                 ItemRegistry.TryGetCustomInfo(id, out var custom);
@@ -833,9 +864,10 @@ namespace NotEnoughItems
                 string source = ItemRegistry.TryGetOwnerModGuid(id, out string owner) ? owner : custom != null ? "CUCoreLib" : NativeSource;
                 AddItem(new CatalogItem(id, ReadLocale(id, false) ?? Fallback(info.fullName, id),
                     ReadLocale(id + "dsc", false) ?? info.description, info.category, CatalogItemKind.Item,
-                    LoadIcon(id), nativeItemInfo: info, tags: ReadTags(info), source: source, qualities: info.qualities));
+                    LoadIcon(id, custom != null || cclItems.Contains(id)), nativeItemInfo: info, tags: ReadTags(info), source: source, qualities: info.qualities));
             }
 
+            var cclLiquids = new HashSet<string>(registeredLiquidIds, StringComparer.OrdinalIgnoreCase);
             Sprite? droplet = liquidIds.Count > 0 ? LoadDroplet() : null;
             foreach (string id in liquidIds.Where(x => !string.IsNullOrWhiteSpace(x)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
             {
@@ -846,13 +878,18 @@ namespace NotEnoughItems
                 // LiquidType/custom metadata has not been populated yet. Keep it in the
                 // catalog so recipe slots can render the droplet and resolve later data.
                 string key = Fallback(type?.localeName, id);
-                string source = LiquidRegistry.TryGetOwnerModGuid(id, out string owner) ? owner : custom != null ? "CUCoreLib" : NativeSource;
+                bool nativeOnly = custom == null && !cclLiquids.Contains(id);
+                string source = LiquidRegistry.TryGetOwnerModGuid(id, out string owner) ? owner : !nativeOnly ? "CUCoreLib" :
+                    _compatibilityContent != null && ExtraNeedsContent.OwnsLiquid(id, key) ? ExtraNeedsContent.Guid : NativeSource;
                 var tags = new List<string>();
                 if (type?.injectable == true || custom?.injectable == true) tags.Add("injectable");
                 if (type?.healthUsable == true || custom?.healthUsable == true) tags.Add("health");
                 if (global::Liquids.DangerList?.Contains(id) == true) tags.Add("danger");
+                string? description = ReadLocale(id + "dsc", true) ?? custom?.description;
+                if (type != null && nativeOnly)
+                    description ??= ReadLocale(key + "dsc", !type.localeFromItem);
                 AddItem(new CatalogItem(id, ReadLocale(key, type?.localeFromItem != true) ?? Fallback(custom?.name, key),
-                    ReadLocale(id + "dsc", true) ?? custom?.description, "Liquid", CatalogItemKind.Liquid, droplet,
+                    description, "Liquid", CatalogItemKind.Liquid, droplet,
                     tags: tags, source: source, qualities: type?.qualities ?? custom?.qualities, iconColor: type?.color ?? custom?.color));
             }
         }
@@ -1023,26 +1060,35 @@ namespace NotEnoughItems
             return string.IsNullOrWhiteSpace(source) ? "api" : source.Trim();
         }
 
-        private static Sprite? LoadIcon(string id)
+        private static Sprite? LoadIcon(string id, bool registeredWithCcl)
         {
-            try
-            {
-                if (ItemRegistry.TryGetIcon(id, out Sprite sprite) && sprite != null)
-                    return sprite;
-            }
-            catch { }
-            try
-            {
-                GameObject prefab = Resources.Load<GameObject>(id);
-                if (!prefab) return null;
-                var rootIcon = prefab.GetComponent<SpriteRenderer>()?.sprite;
-                if (rootIcon) return rootIcon;
-                return prefab.GetComponentsInChildren<SpriteRenderer>(true).Select(renderer => renderer.sprite).FirstOrDefault(sprite => sprite);
-            }
-            catch
-            {
-                return null;
-            }
+            // Registered entries retain the CCL icon priority. Native-only content
+            // gets its real resource sprite first, without probing CCL templates.
+            if (registeredWithCcl) return ReadCclIcon(id) ?? TryReadPrefabIcon(id);
+            return TryReadPrefabIcon(id) ?? ReadCclIcon(id);
+        }
+
+        private static Sprite? ReadCclIcon(string id)
+        {
+            try { return ItemRegistry.TryGetIcon(id, out Sprite sprite) && sprite != null ? sprite : null; }
+            catch { return null; }
+        }
+
+        private static Sprite? TryReadPrefabIcon(string id)
+        {
+            try { return ReadPrefabIcon(id); }
+            catch { return null; }
+        }
+
+        // Keep Unity's native-only calls behind the catch boundary for managed catalog consumers.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Sprite? ReadPrefabIcon(string id)
+        {
+            GameObject prefab = Resources.Load<GameObject>(id);
+            if (!prefab) return null;
+            var rootIcon = prefab.GetComponent<SpriteRenderer>()?.sprite;
+            if (rootIcon) return rootIcon;
+            return prefab.GetComponentsInChildren<SpriteRenderer>(true).Select(renderer => renderer.sprite).FirstOrDefault(sprite => sprite);
         }
 
         private static Sprite? _droplet;
@@ -1050,22 +1096,25 @@ namespace NotEnoughItems
         internal static Sprite? LoadDroplet()
         {
             if (_droplet) return _droplet;
-            try { return _droplet = Resources.Load<Sprite>("Sprites/droplet"); } catch { return null; }
+            try { return _droplet = ReadDroplet(); } catch { return null; }
         }
 
-        private static IEnumerable<string> ReadTags(global::ItemInfo info)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Sprite ReadDroplet() => Resources.Load<Sprite>("Sprites/droplet");
+
+        internal static IEnumerable<string> ReadTags(global::ItemInfo info)
         {
             if (info == null)
                 return Array.Empty<string>();
             try
             {
-                string[] tags = info.GetTags();
-                return tags ?? Array.Empty<string>();
+                if (info.GetTags() is { } tags) return tags;
             }
             catch
             {
-                return string.IsNullOrWhiteSpace(info.tags) ? Array.Empty<string>() : info.tags.Split(',');
+                // Metadata may be available before the game's parsed tags are ready.
             }
+            return string.IsNullOrWhiteSpace(info.tags) ? Array.Empty<string>() : info.tags.Split(',');
         }
 
         private static string SafeString(Func<string> getter, string fallback)
@@ -1102,6 +1151,15 @@ namespace NotEnoughItems
                     {
                         hash = hash * 31 + pair.Key.GetHashCode(StringComparison.OrdinalIgnoreCase);
                         hash = hash * 31 + (pair.Value?.localeName ?? string.Empty).GetHashCode(StringComparison.Ordinal);
+                        if (pair.Value is { } liquid)
+                        {
+                            string key = Fallback(liquid.localeName, pair.Key);
+                            bool other = !liquid.localeFromItem;
+                            hash = hash * 31 + liquid.color.GetHashCode();
+                            hash = hash * 31 + (ReadLocale(key, other)?.GetHashCode(StringComparison.Ordinal) ?? 0);
+                            hash = hash * 31 + (ReadLocale(pair.Key + "dsc", true)?.GetHashCode(StringComparison.Ordinal) ?? 0);
+                            hash = hash * 31 + (ReadLocale(key + "dsc", other)?.GetHashCode(StringComparison.Ordinal) ?? 0);
+                        }
                         hash = QualitySignature(hash, pair.Value?.qualities);
                     }
                 if (global::Recipes.recipes != null)
@@ -1120,12 +1178,13 @@ namespace NotEnoughItems
             return hash;
         }
 
-        private static (int Game, bool Chinese) ReadLocaleSignature()
+        private (int Game, bool Chinese, int CompatibilityNames) ReadLocaleSignature()
         {
             try
             {
                 int gameLanguage = StringComparer.OrdinalIgnoreCase.GetHashCode(global::Locale.currentLangName ?? string.Empty);
-                return (gameLanguage, Plugin.Instance?.Chinese == true);
+                int names = _compatibilityContent != null ? ExtraNeedsContent.NameSignature(key => ReadLocale(key, true)) : 0;
+                return (gameLanguage, Plugin.Instance?.Chinese == true, names);
             }
             catch { return default; }
         }

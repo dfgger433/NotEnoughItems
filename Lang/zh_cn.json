@@ -239,6 +239,10 @@
   "method.crafting": "制作栏",
   "method.preview_test": "测试方式 {0}",
   "method.recipe_fallback": "配方 {0}",
+  "options.catalog_sort.category": "类型／分类",
+  "options.catalog_sort.label": "排序方式：{0}",
+  "options.catalog_sort.name": "名称",
+  "options.catalog_sort.source": "来源（默认）",
   "options.debug.catalog_not_ready": "目录尚未准备好；请在游戏注册表准备好后重试。",
   "options.debug.catalog_summary": "目录：{0} 个物品，{1} 个配方。",
   "options.debug.fill_method_tabs": "填充两页制作方式",
@@ -261,8 +265,8 @@
   "options.items.cheats_disabled": "已禁用单机作弊。",
   "options.items.mode": "模式：{0}",
   "options.items.quantity_note": "作弊模式下，左键按搜索框旁的数量刷取，右键刷取 1 件。",
+  "options.items.show_category": "在物品悬浮框中显示类别",
   "options.items.show_item_id": "是否显示物品 ID",
-  "options.items.show_property_tags": "在物品悬浮框中显示标签",
   "options.items.single_player_cheats": "单机作弊",
   "options.items.spawn_mode": "刷取模式",
   "options.items.spawn_nei": "NEI（默认）",
@@ -340,10 +344,10 @@
   "recipe.recipes": "配方",
   "recipe.tool_corner": "工具",
   "recipe.tool_not_consumed": "工具／不消耗",
+  "tooltip.category": "类别：{0}",
   "tooltip.copied": "已复制：{0}",
   "tooltip.expand_hint": "按 Ctrl 展开信息",
   "tooltip.id.entry": "条目 ID：{0}",
   "tooltip.id.fluid": "流体 ID：{0}",
-  "tooltip.id.item": "物品 ID：{0}",
-  "tooltip.property_tags": "属性标签：{0}"
+  "tooltip.id.item": "物品 ID：{0}"
 }

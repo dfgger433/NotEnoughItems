@@ -5,18 +5,20 @@ namespace NotEnoughItems;
 
 internal sealed partial class NeiWindow
 {
-    private (NativeTooltip.Content Content, Vector2 Anchor, Rect Source, Rect Box, Rect IdRow, Rect ModRow)? _drawnItemTip;
-    private (Rect IdRow, string? Id, Rect ModRow, string? Mod)? _supportedCopyId;
+    private (NativeTooltip.Content Content, Vector2 Anchor, Rect Source, Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow)? _drawnItemTip;
+    private (Rect IdRow, string? Id, Rect CategoryRow, string? Category, Rect ModRow, string? Mod)? _supportedCopyId;
     private bool _tooltipCopyPressed;
-    private (bool Id, bool Tags) _lastTooltipVisibility;
+    private (bool Id, bool Category) _lastTooltipVisibility;
     private (Vector2 Pointer, Rect Source, NativeTooltip.Content Content, Rect? ParentPopup)? _queuedItemTip;
 
     internal static ConfigEntry<bool> BindTooltipId(ConfigFile config) => config.Bind("NotEnoughItems", "ShowTooltipId", true,
         "Show item, liquid and entry IDs in NEI tooltips. Hold Shift and left-click an ID or mod name to copy it.");
 
-    // Keep the old key so existing opt-in choices carry over to the tooltip.
-    internal static ConfigEntry<bool> BindTooltipTags(ConfigFile config) => config.Bind("NotEnoughItems", "ShowItemLabels", false,
-        "Show item property tags in NEI item tooltips.");
+    // Reuse the existing setting so players retain their opt-in preference.
+    internal static ConfigEntry<bool> BindTooltipCategory(ConfigFile config) => config.Bind("NotEnoughItems", "ShowItemLabels", false,
+        "Show item categories in NEI and native inventory tooltips.");
+
+    internal bool ShowTooltipCategory => _showTooltipCategory.Value;
 
     private bool CanUseTooltip => !_layoutEditing && !_plugin.NativePointerActive;
     private bool CanCopyTooltip => TooltipCanInteract(SelectionShiftHeld, CanUseTooltip);
@@ -42,11 +44,12 @@ internal sealed partial class NeiWindow
             return;
         }
         bool interactive = CanCopyTooltip;
-        var visibility = (_showTooltipId.Value, _showTooltipTags.Value);
+        var visibility = (_showTooltipId.Value, _showTooltipCategory.Value);
         if (_lastTooltipVisibility != visibility)
         {
             _lastTooltipVisibility = visibility;
             _drawnItemTip = null;
+            _supportedCopyId = null;
         }
         Vector2 pointer = e.mousePosition;
         if (_drawnItemTip is { } tip && !TooltipPlacement.KeepItemTip(pointer, tip.Anchor, tip.Source, tip.Box, interactive))
@@ -66,14 +69,15 @@ internal sealed partial class NeiWindow
         if (e.type == EventType.MouseDown && e.button == 0) _tooltipCopyPressed = false;
 
         bool overItemTip = ItemTooltipHit(pointer);
-        (Rect IdRow, string? Id, Rect ModRow, string? Mod) rows = default;
+        (Rect IdRow, string? Id, Rect CategoryRow, string? Category, Rect ModRow, string? Mod) rows = default;
         if (overItemTip && _drawnItemTip is { } item)
-            rows = (item.IdRow, item.Content.Id, item.ModRow, item.Content.ModText);
+            rows = (item.IdRow, item.Content.Id, item.CategoryRow, item.Content.Category, item.ModRow, item.Content.ModText);
         else if (SupportedItemsHit(pointer) && _supportedCopyId is { } supported)
             rows = supported;
 
         var idRow = _showTooltipId.Value ? rows.IdRow : default;
-        if (CopyTooltipValueAt(rows.Id, idRow, rows.Mod, rows.ModRow, pointer, e.type, e.button, interactive) is { } copied)
+        if (CopyTooltipValueAt(rows.Id, idRow, rows.Category, rows.CategoryRow, rows.Mod, rows.ModRow,
+            pointer, e.type, e.button, interactive) is { } copied)
         {
             GUIUtility.systemCopyBuffer = copied;
             _tooltipCopyPressed = true;
@@ -86,11 +90,11 @@ internal sealed partial class NeiWindow
             _drawnItemTip = null;
     }
 
-    internal static string? CopyTooltipValueAt(string? id, Rect idRow, string? mod, Rect modRow,
-        Vector2 pointer, EventType type, int button, bool shift)
+    internal static string? CopyTooltipValueAt(string? id, Rect idRow, string? category, Rect categoryRow,
+        string? mod, Rect modRow, Vector2 pointer, EventType type, int button, bool shift)
     {
         if (!shift || type != EventType.MouseDown || button != 0) return null;
-        return idRow.Contains(pointer) ? id : modRow.Contains(pointer) ? mod : null;
+        return idRow.Contains(pointer) ? id : categoryRow.Contains(pointer) ? category : modRow.Contains(pointer) ? mod : null;
     }
 
     private void QueueItemTip(Vector2 pointer, Rect source, NativeTooltip.Content content, Rect? parentPopup = null) =>
@@ -108,8 +112,9 @@ internal sealed partial class NeiWindow
         // Nested previews follow the current mouse position and are not pushed
         // outside their paint-only parent frame.
         Vector2 anchor = pointer;
-        var (box, idRow, modRow) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), content,
-            copyIdEnabled: copyEnabled && _showTooltipId.Value, copyModEnabled: copyEnabled);
-        if (parentPopup == null && box.width > 0f) _drawnItemTip = (content, anchor, source, box, idRow, modRow);
+        var (box, idRow, categoryRow, modRow) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), content,
+            copyIdEnabled: copyEnabled && _showTooltipId.Value, copyCategoryEnabled: copyEnabled, copyModEnabled: copyEnabled);
+        if (parentPopup == null && box.width > 0f)
+            _drawnItemTip = (content, anchor, source, box, idRow, categoryRow, modRow);
     }
 }

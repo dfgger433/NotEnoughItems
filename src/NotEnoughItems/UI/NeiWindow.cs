@@ -15,9 +15,10 @@ internal sealed partial class NeiWindow
     private readonly Plugin _plugin;
     private readonly Catalog _catalog = Catalog.Shared;
     private readonly ConfigEntry<string> _saved;
-    private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipTags;
+    private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipCategory;
     private readonly ConfigEntry<bool> _showGrid;
     private readonly ConfigEntry<bool> _showInventoryGrid;
+    private readonly ConfigEntry<CatalogSortMode> _catalogSort;
     private readonly BookmarkBook _book = new();
     private readonly List<string> _recent = new();
     private readonly Stack<(string? Item, bool Usage, string? Method, int Index, Vector2 Scroll, string[] Contents,
@@ -64,6 +65,7 @@ internal sealed partial class NeiWindow
     private bool _layoutEditing;
     private IReadOnlyList<CatalogItem>? _browseSnapshot;
     private CatalogItem[] _sortedBrowseItems = Array.Empty<CatalogItem>();
+    private CatalogSortMode _sortedBrowseMode;
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
     private string? _lastError;
@@ -77,9 +79,10 @@ internal sealed partial class NeiWindow
         _saved = config.Bind("Bookmarks", "Entries", string.Empty, "Bookmarked item ids and their page names. Managed by NEI.");
         _showHistory = config.Bind("NotEnoughItems", "HistoryStrip", true, "Show recently inspected items in the catalog.");
         _showTooltipId = BindTooltipId(config);
-        _showTooltipTags = BindTooltipTags(config);
+        _showTooltipCategory = BindTooltipCategory(config);
         _showGrid = config.Bind("NotEnoughItems", "ItemList", true, "Show the right-hand item catalog beside the Inventory Terminal.");
         _showInventoryGrid = config.Bind("NotEnoughItems", "ItemListInInventory", true, "Show the right-hand item catalog beside the native radial inventory.");
+        _catalogSort = BindCatalogSort(config);
         _spawnAmount = Plugin.BindSpawnAmount(config);
         _bookmarkWidth = LayoutOption("BookmarkWidth", 100, 65, 120, "Bookmark panel width percentage.");
         _catalogWidth = LayoutOption("CatalogWidth", 100, 65, 120, "Catalog panel width percentage.");
@@ -301,13 +304,24 @@ internal sealed partial class NeiWindow
         }
     }
 
+    internal static ConfigEntry<CatalogSortMode> BindCatalogSort(ConfigFile config)
+    {
+        var setting = config.Bind("NotEnoughItems", "CatalogSort", CatalogSortMode.Source,
+            "Sort order within each mod group. Source preserves the original entry order.");
+        if (setting.Value == CatalogSortMode.Tags) setting.Value = CatalogSortMode.Category;
+        return setting;
+    }
+
     private void ApplyFilter()
     {
         var snapshot = _catalog.BrowseItems;
-        if (!ReferenceEquals(snapshot, _browseSnapshot))
+        var mode = _catalogSort.Value;
+        if (mode != _sortedBrowseMode) _page = 0;
+        if (!ReferenceEquals(snapshot, _browseSnapshot) || mode != _sortedBrowseMode)
         {
-            _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName);
+            _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName, mode);
             _browseSnapshot = snapshot;
+            _sortedBrowseMode = mode;
         }
         _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
         _catalogFilterDirty = false;
@@ -559,7 +573,7 @@ internal sealed partial class NeiWindow
             if (ShowLeft) DrawBookmarkPanel(_left);
             if (ShowRight)
             {
-                if (_catalogFilterDirty && e.type == EventType.Repaint) ApplyFilter();
+                if ((_catalogFilterDirty || _catalogSort.Value != _sortedBrowseMode) && e.type == EventType.Repaint) ApplyFilter();
                 DrawCatalogControls(_catalogControls, _catalogLayout);
                 DrawCatalog(_right, _catalogLayout);
             }

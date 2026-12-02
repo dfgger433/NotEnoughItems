@@ -11,9 +11,10 @@ internal sealed partial class NeiWindow
     private NeiLayout.OptionsDropdown _openOptionMenu;
     private int _optionScroll;
     private bool _deferOptionMenuDismiss;
-    internal bool LanguageMenuOpen => _options && _openOptionMenu == NeiLayout.OptionsDropdown.Language;
-    internal bool TexturePackMenuOpen => _options && _openOptionMenu == NeiLayout.OptionsDropdown.TexturePack;
+    internal bool OptionMenuOpen => _options && _optionsTab == OptionsTab.Display && _openOptionMenu != NeiLayout.OptionsDropdown.None;
     private static readonly string[] LanguageChoices = { "auto", "en", "zh-CN" };
+    private static readonly CatalogSortMode[] CatalogSortChoices =
+        { CatalogSortMode.Source, CatalogSortMode.Name, CatalogSortMode.Category };
     private ConfigEntry<KeyCode>? _pendingBinding;
     private static readonly KeyCode[] ShortcutKeys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
 
@@ -39,6 +40,7 @@ internal sealed partial class NeiWindow
         {
             NeiLayout.OptionsDropdown.TexturePack => _plugin.TexturePacks.Count,
             NeiLayout.OptionsDropdown.Language => LanguageChoices.Length,
+            NeiLayout.OptionsDropdown.CatalogSort => CatalogSortChoices.Length,
             _ => 0
         };
         return new NeiLayout.DisplayDropdownLayout(basePanel, openMenu, count, maxContentHeight: maxContentHeight);
@@ -84,6 +86,7 @@ internal sealed partial class NeiWindow
                 DrawDisplayOptions(row);
                 DrawTexturePackTrigger(display.TexturePack, openMenu == NeiLayout.OptionsDropdown.TexturePack && display.VisibleRows > 0);
                 DrawLanguageTrigger(display.Language, openMenu == NeiLayout.OptionsDropdown.Language && display.VisibleRows > 0);
+                DrawCatalogSortTrigger(display.CatalogSort, openMenu == NeiLayout.OptionsDropdown.CatalogSort && display.VisibleRows > 0);
                 doneRect = display.Done;
                 break;
             case OptionsTab.Layout: DrawLayoutOptions(row); break;
@@ -128,16 +131,6 @@ internal sealed partial class NeiWindow
             _plugin.Scale = Mathf.Round((scale + .05f) * 100f) / 100f;
     }
 
-    internal void CloseLanguageMenu()
-    {
-        if (_openOptionMenu == NeiLayout.OptionsDropdown.Language) CloseOptionMenus();
-    }
-
-    internal void CloseTexturePackMenu()
-    {
-        if (_openOptionMenu == NeiLayout.OptionsDropdown.TexturePack) CloseOptionMenus();
-    }
-
     internal void CloseOptionMenus()
     {
         _openOptionMenu = NeiLayout.OptionsDropdown.None;
@@ -156,23 +149,20 @@ internal sealed partial class NeiWindow
 
     private void DismissOptionMenusOnOutsideClick(Event e)
     {
-        if ((!LanguageMenuOpen && !TexturePackMenuOpen) || e.type != EventType.MouseDown) return;
+        if (!OptionMenuOpen || e.type != EventType.MouseDown) return;
         var bounds = CurrentOptionsBounds;
         float zoom = Mathf.Max(.01f, _optionsZoom);
         var content = NeiLayout.OptionsContentBounds(bounds, zoom);
         Vector2 pointer = content.position + (e.mousePosition - bounds.position) / zoom;
         var display = CurrentDisplayLayout(content.position, _openOptionMenu);
-        var trigger = _openOptionMenu == NeiLayout.OptionsDropdown.TexturePack ? display.TexturePack : display.Language;
         // Keep the trigger and its list as one hit area so clicking the trigger toggles cleanly.
-        if (trigger.Contains(pointer) || display.List.Contains(pointer))
+        if (display.Trigger(_openOptionMenu).Contains(pointer) || display.List.Contains(pointer))
         {
             _deferOptionMenuDismiss = false;
             return;
         }
         // Keep a shifted button stationary while it captures a left press; its release switches or closes.
-        bool overShiftedButton = e.button == 0 &&
-            ((_openOptionMenu == NeiLayout.OptionsDropdown.TexturePack && display.Language.Contains(pointer)) ||
-             (display.ExtraContentHeight > 0f && display.Done.Contains(pointer)));
+        bool overShiftedButton = e.button == 0 && display.FollowingControlHit(_openOptionMenu, pointer);
         if (overShiftedButton)
         {
             _deferOptionMenuDismiss = true;
@@ -209,10 +199,27 @@ internal sealed partial class NeiWindow
             ToggleOptionMenu(NeiLayout.OptionsDropdown.TexturePack);
     }
 
+    private string CatalogSortName(CatalogSortMode mode) => L(mode switch
+    {
+        CatalogSortMode.Name => "options.catalog_sort.name",
+        CatalogSortMode.Category or CatalogSortMode.Tags => "options.catalog_sort.category",
+        _ => "options.catalog_sort.source"
+    });
+
+    private void DrawCatalogSortTrigger(Rect row, bool expanded)
+    {
+        if (NeiSkin.DropDownButton(row, L("options.catalog_sort.label", CatalogSortName(_catalogSort.Value)), expanded))
+            ToggleOptionMenu(NeiLayout.OptionsDropdown.CatalogSort);
+    }
+
     private void DrawOpenOptionList(NeiLayout.OptionsDropdown openMenu, NeiLayout.DisplayDropdownLayout display)
     {
-        if (openMenu == NeiLayout.OptionsDropdown.TexturePack) DrawTexturePackOptions(display);
-        else if (openMenu == NeiLayout.OptionsDropdown.Language) DrawLanguageOptions(display);
+        switch (openMenu)
+        {
+            case NeiLayout.OptionsDropdown.TexturePack: DrawTexturePackOptions(display); break;
+            case NeiLayout.OptionsDropdown.Language: DrawLanguageOptions(display); break;
+            case NeiLayout.OptionsDropdown.CatalogSort: DrawCatalogSortOptions(display); break;
+        }
     }
 
     private void ScrollOptionList(Rect trigger, Rect list, int totalCount, int visibleRows)
@@ -237,7 +244,7 @@ internal sealed partial class NeiWindow
             var row = new Rect(display.List.x, display.List.y + i * display.Language.height, display.List.width, display.Language.height);
             if (!NeiSkin.DropDownOption(row, LanguageName(choice), choice == language)) continue;
             _plugin.Language = choice;
-            CloseLanguageMenu();
+            CloseOptionMenus();
             break;
         }
     }
@@ -254,7 +261,23 @@ internal sealed partial class NeiWindow
             var row = new Rect(display.List.x, display.List.y + i * display.TexturePack.height, display.List.width, display.TexturePack.height);
             if (!NeiSkin.DropDownOption(row, pack.NameFor(language), pack.Id == selected.Id)) continue;
             _plugin.TexturePack = pack;
-            CloseTexturePackMenu();
+            CloseOptionMenus();
+            break;
+        }
+    }
+
+    private void DrawCatalogSortOptions(NeiLayout.DisplayDropdownLayout display)
+    {
+        ScrollOptionList(display.CatalogSort, display.List, CatalogSortChoices.Length, display.VisibleRows);
+        var current = _catalogSort.Value;
+        float height = display.CatalogSort.height;
+        for (int i = 0; i < display.VisibleRows; i++)
+        {
+            var choice = CatalogSortChoices[_optionScroll + i];
+            var row = new Rect(display.List.x, display.List.y + i * height, display.List.width, height);
+            if (!NeiSkin.DropDownOption(row, CatalogSortName(choice), choice == current)) continue;
+            if (choice != current) _catalogSort.Value = choice;
+            CloseOptionMenus();
             break;
         }
     }
@@ -308,8 +331,8 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Checkbox(row, L("options.items.show_item_id"), _showTooltipId.Value))
             _showTooltipId.Value = !_showTooltipId.Value;
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.items.show_property_tags"), _showTooltipTags.Value))
-            _showTooltipTags.Value = !_showTooltipTags.Value;
+        if (NeiSkin.Checkbox(row, L("options.items.show_category"), _showTooltipCategory.Value))
+            _showTooltipCategory.Value = !_showTooltipCategory.Value;
         row.y += 32;
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));

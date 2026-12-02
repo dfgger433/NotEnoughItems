@@ -725,21 +725,22 @@ internal static class NeiSkin
         return body;
     }
 
-    internal static (Rect Box, Rect IdRow, Rect ModRow) ItemTooltip(Vector2 anchor, Vector2 guiSize, NativeTooltip.Content content,
-        bool copyIdEnabled, bool copyModEnabled)
+    internal static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow) ItemTooltip(Vector2 anchor, Vector2 guiSize, NativeTooltip.Content content,
+        bool copyIdEnabled, bool copyCategoryEnabled, bool copyModEnabled)
     {
         var title = FormatItemText(content.Name);
         var body = FormatItemBody(content);
         return DrawTooltip(anchor, guiSize, title.Rich, body.Rich, title.Shadow, body.Shadow, content,
-            copyIdEnabled, copyModEnabled);
+            copyIdEnabled, copyCategoryEnabled, copyModEnabled);
     }
 
     /// <summary>Draws a non-interactive tooltip with a background; call outside any clipping groups.</summary>
     internal static void Tooltip(Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle = null) =>
         DrawTooltip(mousePosition, guiSize, text, subtitle, null, null, null);
 
-    private static (Rect Box, Rect IdRow, Rect ModRow) DrawTooltip(Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle,
-        string? titleShadow, string? bodyShadow, NativeTooltip.Content? item, bool copyIdEnabled = false, bool copyModEnabled = false)
+    private static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow) DrawTooltip(Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle,
+        string? titleShadow, string? bodyShadow, NativeTooltip.Content? item, bool copyIdEnabled = false,
+        bool copyCategoryEnabled = false, bool copyModEnabled = false)
     {
         if (Event.current.type != EventType.Repaint || string.IsNullOrEmpty(text))
             return default;
@@ -764,18 +765,17 @@ internal static class NeiSkin
 
         float wanted = titleStyle.CalcSize(title).x;
         if (hasDetail) wanted = Mathf.Max(wanted, detailStyle.CalcSize(detail).x);
-        wanted = Mathf.Max(Mathf.Max(wanted, FooterWidth(item?.TagText)),
+        wanted = Mathf.Max(Mathf.Max(wanted, FooterWidth(item?.CategoryText)),
             Mathf.Max(FooterWidth(item?.IdText), FooterWidth(item?.ModText)));
 
         float width = Mathf.Min(Mathf.Clamp(Mathf.Ceil(wanted) + 2 * pad, 58f, 380f), viewport.width);
         float textWidth = width - 2 * pad;
         float titleHeight = Mathf.Ceil(titleStyle.CalcHeight(title, textWidth));
         float detailHeight = hasDetail ? gap + Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
-        var (idHeight, modHeight, tagHeight) = ItemFooterHeights(item, textWidth);
+        var (idHeight, categoryHeight, modHeight) = ItemFooterHeights(item, textWidth);
         const float footerGap = 6f;
-        // Tags wrap, but a long list must not take the space needed by the title and copy rows.
-        tagHeight = Mathf.Min(tagHeight, Mathf.Max(0f, viewport.height - 2 * pad - footerGap - titleHeight - idHeight - modHeight));
-        float footerHeight = idHeight + modHeight + tagHeight;
+        categoryHeight = Mathf.Min(categoryHeight, Mathf.Max(0f, viewport.height - 2 * pad - footerGap - titleHeight - idHeight - modHeight));
+        float footerHeight = idHeight + categoryHeight + modHeight;
         float footerSpace = footerHeight > 0f ? footerHeight + footerGap : 0f;
         var box = TooltipPlacement.AtPointer(mousePosition, new Vector2(width, titleHeight + detailHeight + 2 * pad + footerSpace), viewport);
         TooltipBox(box);
@@ -805,8 +805,9 @@ internal static class NeiSkin
         }
         var footer = new Rect(box.x + pad, Mathf.Max(titleY, box.yMax - pad - footerHeight),
             textWidth, Mathf.Min(footerHeight, box.height - 2 * pad));
-        var (idRow, modRow) = DrawItemFooter(footer, item, idHeight, tagHeight, copyIdEnabled, copyModEnabled);
-        return (box, idRow, modRow);
+        var (idRow, categoryRow, modRow) = DrawItemFooter(footer, item, idHeight, categoryHeight,
+            copyIdEnabled, copyCategoryEnabled, copyModEnabled);
+        return (box, idRow, categoryRow, modRow);
 
         float FooterWidth(string? value)
         {
@@ -816,8 +817,8 @@ internal static class NeiSkin
         }
     }
 
-    internal static (float Id, float Mod, float Tags) ItemFooterHeights(NativeTooltip.Content? item, float width) =>
-        (LineHeight(item?.IdText, width), LineHeight(item?.ModText, width), LineHeight(item?.TagText, width));
+    internal static (float Id, float Category, float Mod) ItemFooterHeights(NativeTooltip.Content? item, float width) =>
+        (LineHeight(item?.IdText, width), LineHeight(item?.CategoryText, width), LineHeight(item?.ModText, width));
 
     private static float LineHeight(string? text, float width)
     {
@@ -827,16 +828,17 @@ internal static class NeiSkin
         return Mathf.Ceil(styles.TooltipFooter.CalcHeight(styles.TooltipFooterContent, Mathf.Max(1f, width)));
     }
 
-    internal static (Rect Id, Rect Mod) DrawItemFooter(Rect rect, NativeTooltip.Content? item, float idHeight, float tagHeight,
-        bool copyIdEnabled, bool copyModEnabled)
+    internal static (Rect Id, Rect Category, Rect Mod) DrawItemFooter(Rect rect, NativeTooltip.Content? item, float idHeight,
+        float categoryHeight, bool copyIdEnabled, bool copyCategoryEnabled, bool copyModEnabled)
     {
-        var tags = new Rect(rect.x, rect.y, rect.width, Mathf.Min(tagHeight, rect.height));
-        var idRow = new Rect(rect.x, tags.yMax, rect.width, Mathf.Min(idHeight, rect.height - tags.height));
+        var category = new Rect(rect.x, rect.y, rect.width, Mathf.Min(categoryHeight, rect.height));
+        var idRow = new Rect(rect.x, category.yMax, rect.width, Mathf.Min(idHeight, rect.height - category.height));
         var modRow = Rect.MinMaxRect(rect.x, idRow.yMax, rect.xMax, rect.yMax);
-        DrawLine(tags, item?.TagText, copy: false, mod: false);
+        DrawLine(category, item?.CategoryText, copyCategoryEnabled, mod: false);
         DrawLine(idRow, item?.IdText, copyIdEnabled, mod: false);
         DrawLine(modRow, item?.ModText, copyModEnabled, mod: true);
         return (item?.IdText != null && idRow.width > 0 && idRow.height > 0 ? idRow : default,
+            item?.CategoryText != null && category.width > 0 && category.height > 0 ? category : default,
             item?.ModText != null && modRow.width > 0 && modRow.height > 0 ? modRow : default);
 
         static void DrawLine(Rect line, string? text, bool copy, bool mod)

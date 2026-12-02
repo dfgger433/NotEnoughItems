@@ -11,10 +11,10 @@ internal static class LocalizationTests
         var chinese = ReadPack("zh_cn");
         Check(english.Count > 0 && english.Keys.ToHashSet().SetEquals(chinese.Keys), "Shipped language keys must match.");
         var catalog = NeiText.Load(AppContext.BaseDirectory);
-        const string propertyTags = "options.items.show_property_tags";
-        Check(catalog.Resolve(propertyTags, chinese: false) == "Show tags in item tooltips" &&
-            catalog.Resolve(propertyTags, chinese: true) == "在物品悬浮框中显示标签",
-            "The option must describe where tags appear in both shipped languages.");
+        const string category = "options.items.show_category";
+        Check(catalog.Resolve(category, chinese: false) == "Show category in item tooltips" &&
+            catalog.Resolve(category, chinese: true) == "在物品悬浮框中显示类别",
+            "The option must describe where the category appears in both shipped languages.");
         foreach (var (key, text) in english)
         {
             var en = CompositeFormat.Parse(text);

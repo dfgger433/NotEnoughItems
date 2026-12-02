@@ -125,46 +125,59 @@ internal static class TooltipSmoke
         finally { Locale.currentLang = prior; }
     }
 
-    internal static void ItemTagContent()
+    internal static void ItemCategoryContent()
     {
         var native = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NativeTooltip", true)!;
         var forItem = native.GetMethod("ForItem", NonPublic)!;
         const string description = "<color=green>A heavy plate.";
-        object Read(CatalogItem? item, bool showTags = true, bool chinese = false, bool showId = true) =>
-            forItem.Invoke(null, [item?.DisplayName ?? "Unknown", item, null, false, chinese, null, showId, showTags])!;
+        object Read(CatalogItem? item, bool showCategory = true, bool chinese = false, bool showId = true) =>
+            forItem.Invoke(null, [item?.DisplayName ?? "Unknown", item, null, false, chinese, null, showId, showCategory])!;
         static string? Get(object tip, string name) =>
             (string?)tip.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tip);
 
-        string longTag = "long_" + new string('x', 85);
-        var tagged = new CatalogItem("metal_plate", "Heavy Plate", description, tags: [" metal ", "tool", "METAL", " ", longTag, "<b>literal</b>"]);
-        var liquid = new CatalogItem("water", "Water", kind: CatalogItemKind.Liquid, tags: ["injectable"]);
-        var untagged = new CatalogItem("pliers", "Pliers", qualities: [new CraftingQuality("grip", 2)]);
-        var enabled = Read(tagged, showId: false);
-        if (Get(enabled, "TagText") != $"Property tags: metal · tool · {longTag} · <b>literal</b>" ||
-            Get(Read(liquid, chinese: true), "TagText") != "属性标签：injectable")
-            throw new InvalidOperationException("Tooltip tags must retain the complete searchable tag data, in order, independently of ID visibility.");
+        var plate = new CatalogItem("metal_plate", "Heavy Plate", description, categoryId: "HeavyParts", tags: ["metal"]);
+        var liquid = new CatalogItem("water", "Water", categoryId: "Liquid", kind: CatalogItemKind.Liquid, tags: ["injectable"]);
+        var enabled = Read(plate, showId: false);
+        if (Get(enabled, "CategoryText") != "Category: HeavyParts" || Get(enabled, "Category") != "HeavyParts" ||
+            Get(Read(liquid, chinese: true), "CategoryText") != "类别：Liquid")
+            throw new InvalidOperationException("The tooltip displays a localized category label and retains the exact category ID for copying.");
         if (Get(enabled, "Description") != description || Get(enabled, "Id") != null || Get(enabled, "ModText") != "Casualties: Unknown")
-            throw new InvalidOperationException("Tags must stay separate from native text, the optional ID and the mod name.");
-        if (Get(Read(tagged, showTags: false), "TagText") != null || Get(Read(untagged), "TagText") != null || Get(Read(null), "TagText") != null)
-            throw new InvalidOperationException("Disabled, untagged or unresolved tooltips must not include a tag row.");
+            throw new InvalidOperationException("The category is independent of native text, the optional ID and the mod name.");
+        if (Get(Read(plate, showCategory: false), "CategoryText") != null || Get(Read(null), "Category") != null)
+            throw new InvalidOperationException("Disabled or unresolved tooltips must omit the category.");
     }
 
-    internal static void TooltipTagSetting()
+    internal static void InventoryCategoryContent()
+    {
+        var native = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NativeTooltip", true)!;
+        var append = native.GetMethod("WithInventoryCategory", NonPublic)!;
+        var original = (Name: "Bandage", Description: "<alpha=#88>Native description\n<color=#ffc814><sprite index=26>Qualities (2)\n");
+        const string footer = "<color=#BDB4E1><alpha=#FF>";
+        (string Name, string Description) Read(string? category, bool recognizable = true, bool chinese = true) =>
+            ((string, string))append.Invoke(null, [original, category, recognizable, chinese])!;
+
+        if (Read(" medical ") != (original.Name, original.Description.TrimEnd() + "\n\n" + footer + "类别：medical</color>") ||
+            !Read("mod<sprite=1>", chinese: false).Description.EndsWith(footer + "Category: mod<noparse><</noparse>sprite=1></color>", StringComparison.Ordinal) ||
+            Read("medical", recognizable: false) != original || Read(null) != original || Read(" ") != original)
+            throw new InvalidOperationException("Recognized native inventory items gain a literal, localized category without altering stock description or qualities.");
+    }
+
+    internal static void TooltipCategorySetting()
     {
         var window = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
-        var bind = window.GetMethod("BindTooltipTags", NonPublic)!;
-        string path = Path.Combine(AppContext.BaseDirectory, $"nei-item-labels-{Guid.NewGuid():N}.cfg");
+        var bind = window.GetMethod("BindTooltipCategory", NonPublic)!;
+        string path = Path.Combine(AppContext.BaseDirectory, $"nei-item-categories-{Guid.NewGuid():N}.cfg");
         BepInEx.Configuration.ConfigEntry<bool> Reload() => (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null,
             [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
         try
         {
             var setting = Reload();
             if (setting.Value || setting.Definition.Section != "NotEnoughItems" || setting.Definition.Key != "ShowItemLabels")
-                throw new InvalidOperationException("Property tags must be off by default and keep the existing config key.");
+                throw new InvalidOperationException("Categories must be off by default and keep the existing config key.");
             setting.Value = true;
-            if (!Reload().Value) throw new InvalidOperationException("Showing property tags must survive reloading the config.");
+            if (!Reload().Value) throw new InvalidOperationException("Showing categories must survive reloading the config.");
             setting.Value = false;
-            if (Reload().Value) throw new InvalidOperationException("Hiding property tags must survive reloading the config.");
+            if (Reload().Value) throw new InvalidOperationException("Hiding categories must survive reloading the config.");
         }
         finally { File.Delete(path); }
     }
@@ -196,22 +209,24 @@ internal static class TooltipSmoke
             throw new InvalidOperationException("The Shift that pins a chain or candidate list must never pin its child preview, even when it overlaps another slot.");
 
         var copy = window.GetMethod("CopyTooltipValueAt", NonPublic)!;
+        var categoryRow = new Rect(100, 96, 200, 14);
         var idRow = new Rect(100, 110, 200, 14);
         var modRow = new Rect(100, 124, 200, 14);
         string? Copy(Vector2 pointer, bool shift, EventType type = EventType.MouseDown, int button = 0, bool showId = true,
-            string? id = "example:pliers", string? mod = "Forge Guild") =>
-            (string?)copy.Invoke(null, [id, showId ? idRow : default, mod, modRow, pointer, type, button, shift]);
-        foreach (var (row, value) in new[] { (idRow, "example:pliers"), (modRow, "Forge Guild") })
+            string? id = "example:pliers", string? category = "HandTools", string? mod = "Forge Guild") =>
+            (string?)copy.Invoke(null, [id, showId ? idRow : default, category, categoryRow, mod, modRow, pointer, type, button, shift]);
+        foreach (var (row, value) in new[] { (categoryRow, "HandTools"), (idRow, "example:pliers"), (modRow, "Forge Guild") })
         {
             if (Copy(row.center, shift: true) != value || Copy(row.center, shift: false) != null ||
                 Copy(row.center, shift: true, button: 1) != null || Copy(row.center, shift: true, type: EventType.MouseUp) != null)
-                throw new InvalidOperationException("Both tooltip rows must copy their exact value only on Shift-left-click.");
+                throw new InvalidOperationException("Tooltip rows must copy their exact values only on Shift-left-click.");
         }
         if (Copy(modRow.center + new Vector2(0, modRow.height), shift: true) != null ||
-            Copy(idRow.center, shift: true, id: null) != null || Copy(modRow.center, shift: true, mod: null) != null ||
-            Copy(idRow.center, shift: true, showId: false) != null ||
-            Copy(modRow.center, shift: true, showId: false) != "Forge Guild" || Copy(modRow.center, shift: false, showId: false) != null)
-            throw new InvalidOperationException("Hidden or missing rows cannot copy; hiding the ID must not change Shift-left-click on the mod name.");
+            Copy(categoryRow.center, shift: true, category: null) != null || Copy(idRow.center, shift: true, id: null) != null ||
+            Copy(modRow.center, shift: true, mod: null) != null || Copy(idRow.center, shift: true, showId: false) != null ||
+            Copy(categoryRow.center, shift: true, showId: false) != "HandTools" ||
+            Copy(modRow.center, shift: true, showId: false) != "Forge Guild")
+            throw new InvalidOperationException("Hiding the ID leaves the category and mod copy targets independent.");
     }
 
     internal static void Colors()
@@ -220,12 +235,24 @@ internal static class TooltipSmoke
         (string Rich, string Shadow, string Plain) Format(string input) => ((string, string, string))format.Invoke(null, [input, "FFFFFF"])!;
         var stack = Format("<color=#f00><sprite index=2 tint=1><alpha=#88>A<br/><color=\"green\">B</color>C</color> <1% <>");
         if (stack.Rich != "<color=#FF000088>A\n</color><color=#00FF00FF>B</color><color=#FF0000FF>C</color> <1% <>" ||
-            stack.Shadow != "<color=#19182788>A\n</color><color=#191827FF>B</color><color=#191827FF>C</color> <1% <>" ||
+            stack.Shadow != "<color=#19182788>A\n</color>BC <1% <>" ||
             stack.Plain != "A\nBC <1% <>")
             throw new InvalidOperationException("TMP color switching, alpha, line breaks, literal angle text and stack restoration must survive IMGUI adaptation.");
         var open = Format("<#1234>title\n<color=orange><i>hint</i>");
         if (open.Rich != "<color=#11223344>title\n</color><i><color=#FF8000FF>hint</color></i>")
             throw new InvalidOperationException("Unclosed game colors must terminate at the block boundary, including around italic spans.");
+
+        var mixed = Format("<color=#a19dce><I><b>Tool</I> label</b></i> <font-weight=700><size=9>detail</size></font-weight><alpha=invalid><i> end");
+        if (mixed.Rich != "<i><b><color=#A19DCEFF>Tool</color></b></i><b><color=#A19DCEFF> label</color></b><color=#A19DCEFF> detail</color><i><color=#A19DCEFF> end</color></i>" ||
+            mixed.Shadow != "<i><b>Tool</b></i><b> label</b> detail<i> end</i>" || mixed.Plain != "Tool label detail end")
+            throw new InvalidOperationException("Unmatched, crossed and unclosed emphasis must never expose markup in either paint pass.");
+        var malformed = Format("<COLOR=#f00>A<color=unrecognized>B</color>C</color><#oops>D</color><alpha=none></b>");
+        if (malformed.Rich != "<color=#FF0000FF>ABC</color>D" || malformed.Shadow != "ABCD" || malformed.Plain != "ABCD")
+            throw new InvalidOperationException("Invalid colors and alpha are consumed without changing the enclosing color or exposing control tags.");
+        var literal = Format("<noparse><i>literal</i></noparse> <5% <custom>");
+        if (literal.Plain != "<i>literal</i> <5% <custom>" || literal.Rich != "<\u200Bi>literal<\u200B/i> <5% <custom>" || literal.Shadow != literal.Rich ||
+            Format("<noparse><</noparse>i>").Rich != "<\u200Bi>")
+            throw new InvalidOperationException("Literal angle text and noparse content must remain readable without starting IMGUI markup.");
     }
 
     internal static void Run()
@@ -282,10 +309,13 @@ internal static class TooltipSmoke
             throw new InvalidOperationException("The installed GlobalDark still needs its stock tooltip state for a safe hide.");
 
         var endpoint = typeof(UIUtil).GetMethod("GetUITooltip", [typeof(List<RaycastResult>)]);
-        if (endpoint == null || endpoint.ReturnType != typeof((string, string)) ||
+        var categoryHook = surface.GetMethod("AddInventoryTooltipCategory", NonPublic);
+        if (endpoint == null || endpoint.ReturnType != typeof((string, string)) || !endpoint.IsStatic ||
+            categoryHook?.GetParameters() is not [{ ParameterType: var hitsType, Name: "__0" }, { ParameterType: var resultType, Name: "__result" }] ||
+            categoryHook.ReturnType != typeof(void) || hitsType != typeof(List<RaycastResult>) || resultType != endpoint.ReturnType.MakeByRefType() ||
             typeof(PlayerCamera).GetMethod("ItemHoverDescription", [typeof(Item)])?.ReturnType != typeof((string, string)) ||
             typeof(PlayerCamera).GetField("alwaysExpandDescriptions")?.FieldType != typeof(bool))
-            throw new InvalidOperationException("The installed game must expose the native tooltip and expansion path.");
+            throw new InvalidOperationException("The native inventory category hook must match the installed game's tooltip and expansion path.");
         foreach (Type component in new[] { typeof(Item), typeof(Container), typeof(BatteryItem), typeof(WaterContainerItem) })
             if (component.GetMethod("Awake", instance, null, Type.EmptyTypes, null)?.ReturnType != typeof(void))
                 throw new InvalidOperationException($"The inactive catalog preview must be able to initialize {component.Name} for the native formatter.");

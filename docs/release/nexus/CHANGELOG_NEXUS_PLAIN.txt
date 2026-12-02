@@ -1,2 +1,2 @@
-UI pack and language dropdowns always open downward instead of flipping upward; overlapping controls beneath an expanded list shift down and return to place when closed, and lists over four rows scroll with the mouse wheel.
-UI 材质与语言下拉栏始终向下展开而不再向上翻转；展开列表会下移可能重叠的后续按钮并在收起后恢复原位，超过四行时支持滚轮翻动。
+Sort items and liquids within each source group by source, name, or category without changing the group order. Item tooltips no longer show raw formatting codes, and NEI and the vanilla inventory can show item categories. ExtraNeeds variants and directly registered liquids remain supported.
+可按来源、名称或类别排列各来源组内的物品和液体，组序不变。物品悬浮框不再显示原始格式代码，NEI 和原版背包都可显示物品类别。保留 ExtraNeeds 变体和直接登记到游戏的液体支持。

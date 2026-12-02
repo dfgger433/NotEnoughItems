@@ -8,56 +8,90 @@ namespace NotEnoughItems;
 /// <summary>Adapts the game's TMP color markup to the balanced tags required by NEI's IMGUI labels.</summary>
 internal static class TooltipText
 {
-    private static readonly Regex Tags = new(@"<(?<tag>/?[a-z]+|#[0-9a-f]+)(?=[\s=/>])(?<args>[^<>]*)>",
+    private static readonly Regex Tags = new(@"<(?<tag>/?[a-z]+(?:-[a-z]+)*|#[0-9a-z]+)(?=[\s=/>])(?<args>[^<>]*)>",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Hex = new(@"\A[0-9a-f]+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> GameOnly = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> GameOnly = new(StringComparer.Ordinal)
     {
-        "sprite", "size", "u", "s", "align", "font", "voffset", "link"
+        "action", "align", "allcaps", "cspace", "font", "font-weight", "gradient", "indent", "line-height",
+        "line-indent", "link", "lowercase", "margin", "margin-left", "margin-right", "mark", "material",
+        "mspace", "nobr", "page", "pos", "quad", "rotate", "s", "scale", "size", "smallcaps", "sprite",
+        "style", "sub", "sup", "u", "uppercase", "voffset", "width"
     };
 
     internal static (string Rich, string Shadow, string Plain) Format(string text, string baseRgb)
     {
+        if (!text.Contains('<')) return (text, text, text);
+
         var rich = new StringBuilder(text.Length);
         var shadow = new StringBuilder(text.Length);
         var plain = new StringBuilder(text.Length);
         var colors = new Stack<string>();
+        var styles = new List<string>(2);
         string defaultColor = baseRgb + "FF";
         string current = defaultColor;
         string? emitted = null;
+        bool noParse = false;
         int position = 0;
         foreach (Match match in Tags.Matches(text))
         {
             Append(text.AsSpan(position, match.Index - position));
+            position = match.Index + match.Length;
             string tag = match.Groups["tag"].Value.ToLowerInvariant();
             string args = match.Groups["args"].Value.Trim();
-            string value = args.StartsWith("=", StringComparison.Ordinal) ? args.Substring(1).Trim().Trim('"', '\'') : string.Empty;
-            if (tag is "/color" && args.Length == 0)
+            if (tag == "/noparse" && args.Length == 0) noParse = false;
+            else if (noParse) Append(text.AsSpan(match.Index, match.Length));
+            else if (tag == "noparse" && args.Length == 0) noParse = true;
+            else if (tag == "/color")
             {
                 if (colors.Count > 0) colors.Pop();
                 current = colors.Count == 0 ? defaultColor : colors.Peek();
             }
-            else if (tag == "alpha" && value.Length == 3 && value[0] == '#' && Hex.IsMatch(value.Substring(1)))
-                current = current.Substring(0, 6) + value.Substring(1).ToUpperInvariant();
-            else if ((tag == "color" || tag[0] == '#') && ParseColor(tag == "color" ? value : tag) is { } rgba)
+            else if (tag == "color" || tag[0] == '#')
             {
-                colors.Push(rgba);
-                current = rgba;
+                current = ParseColor(tag == "color" ? Value(args) : tag) ?? current;
+                colors.Push(current);
+            }
+            else if (tag == "alpha")
+            {
+                string value = Value(args);
+                if (value.Length == 3 && value[0] == '#' && Hex.IsMatch(value.Substring(1)))
+                    current = current.Substring(0, 6) + value.Substring(1).ToUpperInvariant();
             }
             else if (tag == "br" && args is "" or "/") Append("\n".AsSpan());
-            else if ((tag is "b" or "/b" or "i" or "/i") && args.Length == 0)
+            else if (tag is "b" or "i")
             {
+                if (args.Length != 0) continue;
                 CloseColor();
-                rich.Append(match.Value);
-                shadow.Append(match.Value);
+                WriteStyle(tag, close: false);
+                styles.Add(tag);
             }
-            else if (!GameOnly.Contains(tag.TrimStart('/')))
+            else if (tag is "/b" or "/i")
+            {
+                int index = styles.LastIndexOf(tag.Substring(1));
+                if (index < 0) continue; // A dangling closer must not appear as text.
+                CloseColor();
+                for (int i = styles.Count - 1; i >= index; i--) WriteStyle(styles[i], close: true);
+                styles.RemoveAt(index);
+                // Repair crossed tags without dropping the styles that are still active.
+                for (int i = index; i < styles.Count; i++) WriteStyle(styles[i], close: false);
+            }
+            else if (tag is not ("/alpha" or "br" or "noparse" or "/noparse") && !GameOnly.Contains(tag.TrimStart('/')))
                 Append(text.AsSpan(match.Index, match.Length));
-            position = match.Index + match.Length;
         }
         Append(text.AsSpan(position));
         CloseColor();
+        for (int i = styles.Count - 1; i >= 0; i--) WriteStyle(styles[i], close: true);
         return (rich.ToString(), shadow.ToString(), plain.ToString());
+
+        static string Value(string args) => args.StartsWith("=", StringComparison.Ordinal) ? args.Substring(1).Trim().Trim('"', '\'') : string.Empty;
+
+        void WriteStyle(string tag, bool close)
+        {
+            string markup = close ? $"</{tag}>" : $"<{tag}>";
+            rich.Append(markup);
+            shadow.Append(markup);
+        }
 
         void Append(ReadOnlySpan<char> value)
         {
@@ -68,21 +102,38 @@ internal static class TooltipText
                 if (current != defaultColor)
                 {
                     rich.Append("<color=#").Append(current).Append('>');
-                    // Use the same glyphs, layout, and opacity for the drop shadow, not the foreground RGB.
-                    shadow.Append("<color=#191827").Append(current, 6, 2).Append('>');
+                    // The shadow style already supplies the opaque RGB; only emit a tag for translucent text.
+                    if (IsTranslucent(current)) shadow.Append("<color=#191827").Append(current, 6, 2).Append('>');
                     emitted = current;
                 }
             }
-            rich.Append(value);
-            shadow.Append(value);
+            if (noParse)
+            {
+                // IMGUI has no noparse tag. Split literal tokens, even across adjacent TMP blocks.
+                foreach (char c in value)
+                {
+                    rich.Append(c);
+                    shadow.Append(c);
+                    if (c != '<') continue;
+                    rich.Append('\u200B');
+                    shadow.Append('\u200B');
+                }
+            }
+            else
+            {
+                rich.Append(value);
+                shadow.Append(value);
+            }
             plain.Append(value);
         }
+
+        static bool IsTranslucent(string color) => !color.EndsWith("FF", StringComparison.Ordinal);
 
         void CloseColor()
         {
             if (emitted == null) return;
             rich.Append("</color>");
-            shadow.Append("</color>");
+            if (IsTranslucent(emitted)) shadow.Append("</color>");
             emitted = null;
         }
     }
