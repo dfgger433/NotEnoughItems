@@ -10,7 +10,7 @@
 | **Game** | `Casualties: Unknown (Former Scav Prototype)` |
 | **Summary / Short Description** | `Search items, look up recipes and their uses, and plan crafting chains with bookmarks in Casualties: Unknown.` |
 | **Category** | 优先选择 `User Interface`；如果该板块没有此分类，选最接近的 `Utilities` 或界面／易用性类别。以表单中的实际选项为准。 |
-| **Version** | `0.2.24`，以 [版本配置](<../../../src/Directory.Build.props>)（仅源码树有此文件）和本次上传 ZIP 的版本为准。 |
+| **Version** | `0.2.25`，以 [版本配置](<../../../src/Directory.Build.props>)（仅源码树有此文件）和本次上传 ZIP 的版本为准。 |
 | **Languages** | `English`, `Simplified Chinese`（NEI 界面）。 |
 | **Full Description** | 在 BBCode 模式粘贴 [NEXUS_DESCRIPTION_BBCODE.txt](<NEXUS_DESCRIPTION_BBCODE.txt>)，预览后保存；[NEXUS_DESCRIPTION.md](<NEXUS_DESCRIPTION.md>) 是便于维护的 Markdown 版。 |
 
@@ -51,9 +51,9 @@ Thanks to the GTNewHorizons NotEnoughItems contributors for the bookmark and rec
 
 | Nexus 字段 | 建议填写 |
 |---|---|
-| **Archive** | `dist/NotEnoughItems-0.2.24.zip`（从源码树构建后生成） |
-| **Display Name** | `Not Enough Items 0.2.24 (Mono)` |
-| **Version** | `0.2.24` |
+| **Archive** | `dist/NotEnoughItems-0.2.25.zip`（从源码树构建后生成） |
+| **Display Name** | `Not Enough Items 0.2.25 (Mono)` |
+| **Version** | `0.2.25` |
 | **File Category** | `Main Files` |
 | **File Description** | `Extract the NotEnoughItems folder into BepInEx/plugins/. Requires BepInEx 5 (Mono) and CUCoreLib 1.1 or newer.` |
 | **Changelog** | 从[纯文本版更新记录](<CHANGELOG_NEXUS_PLAIN.txt>)复制对应版本的中英文变更正文，每条单独一行；不要粘贴版本标题、语言标题、Markdown、BBCode、列表符号或 `>` 引用前缀。[CHANGELOG_NEXUS.md](<CHANGELOG_NEXUS.md>) 仅作为维护用 Markdown 源文档。 |

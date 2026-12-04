@@ -1,0 +1,339 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace NotEnoughItems;
+
+// Offline bookmark batches are synchronous. Keep the native TryMake/UseItem/SpawnResult
+// rules, but hold destructive changes until the exact output is in the player's inventory.
+internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOnlyDictionary<int, string>? pins,
+    IReadOnlyCollection<string> favorites)
+{
+    private static Harmony? _observer;
+    private static NativeCraftBatch? _pending;
+    private readonly Dictionary<Item, ItemState> _inputs = new();
+    private readonly List<Placement> _detached = new();
+    private readonly HashSet<Item> _equippedOutputs = new();
+    private readonly Dictionary<BatteryItem, float> _batteries = new();
+    private readonly List<GameObject> _created = new();
+    private readonly Dictionary<WaterContainerItem, (Item Item, ItemState? Restore, float Before)> _filled = new();
+    private bool _selectionChecked, _rejected, _spawning, _committed, _wearablesChanged;
+
+    internal enum Result { InputsChanged, NotDelivered, Delivered }
+
+    internal Result Run(PlayerCamera camera)
+    {
+        _pending = this;
+        try { recipe.TryMake(); }
+        catch (NotDeliveredException) { }
+        catch (Exception error) { Debug.LogWarning("NEI offline craft: " + error.GetBaseException().Message); }
+        finally
+        {
+            _pending = null;
+            try { if (!_committed) Rollback(); }
+            finally { Plugin.Instance?.QueueInventoryRefresh(camera); }
+        }
+        if (_wearablesChanged)
+        {
+            try { camera.UpdateWearables(); }
+            catch (Exception error) { Debug.LogWarning("NEI wearable refresh: " + error.GetBaseException().Message); }
+        }
+        return _committed ? Result.Delivered : _rejected ? Result.InputsChanged : Result.NotDelivered;
+    }
+
+    internal static bool EnsureObserver()
+    {
+        if (_observer != null) return true;
+        var harmony = new Harmony(Plugin.Guid + ".bookmarkcrafting");
+        try
+        {
+            Patch(typeof(global::Recipe), nameof(global::Recipe.TryMake), Type.EmptyTypes, nameof(WrapMake));
+            Patch(typeof(RecipeItem), nameof(RecipeItem.UseItem), [typeof(Item)], nameof(WrapUse));
+            Patch(typeof(RecipeResult), nameof(RecipeResult.SpawnResult), [typeof(int)], nameof(WrapSpawn));
+            _observer = harmony;
+            return true;
+        }
+        catch (Exception error)
+        {
+            harmony.UnpatchSelf();
+            Debug.LogWarning("NEI bookmark observer: " + error.GetBaseException().Message);
+            return false;
+        }
+
+        void Patch(Type type, string name, Type[] args, string hook) =>
+            harmony.Patch(NativeMethod(type, name, args), transpiler: Hook(hook));
+    }
+
+    internal static void Release() { _pending = null; _observer?.UnpatchSelf(); _observer = null; }
+
+    private static HarmonyMethod Hook(string name) => new(Method(name)) { priority = Priority.Last };
+    private static MethodInfo Method(string name) => typeof(NativeCraftBatch).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static MethodInfo NativeMethod(Type type, string name, Type[] args) => type.GetMethod(name, args)
+        ?? throw new MissingMethodException(type.FullName, name);
+
+    private static List<Item>? SelectInputs(global::Recipe native)
+    {
+        if (_pending is not { _selectionChecked: false } batch || !ReferenceEquals(batch.Recipe, native))
+            return native.GetItemsForRecipe();
+        // Only replace the selection consumed by this TryMake. Native previews and Together still
+        // see their normal stock; a pinned selection never falls back to an alternate ingredient.
+        var selected = NativeCraftSelection.Find(native, batch.Body, batch.Pins, batch.Favorites);
+        batch._selectionChecked = true;
+        batch._rejected = selected == null;
+        if (selected != null)
+            foreach (var item in selected)
+                if (!batch._inputs.ContainsKey(item)) batch._inputs.Add(item, new ItemState(item));
+        return selected;
+    }
+
+    private Body Body => body;
+    private global::Recipe Recipe => recipe;
+    private IReadOnlyDictionary<int, string>? Pins => pins;
+    private IReadOnlyCollection<string> Favorites => favorites;
+
+    private static IEnumerable<CodeInstruction> WrapMake(IEnumerable<CodeInstruction> source)
+    {
+        var code = source.ToList();
+        Replace(code, typeof(global::Recipe), nameof(global::Recipe.GetItemsForRecipe), Type.EmptyTypes, nameof(SelectInputs), 1);
+        Replace(code, typeof(RecipeResult), nameof(RecipeResult.SpawnResult), [typeof(int)], nameof(SpawnAndCommit), 1);
+        return code;
+    }
+
+    private static IEnumerable<CodeInstruction> WrapUse(IEnumerable<CodeInstruction> source)
+    {
+        var code = source.ToList();
+        Replace(code, typeof(Body), nameof(Body.DropItem), [typeof(Item)], nameof(DropInput), 1);
+        Replace(code, typeof(Object), nameof(Object.Destroy), [typeof(Object)], nameof(DestroyInput), 1);
+        Replace(code, typeof(BatteryItem), nameof(BatteryItem.UnloadBattery), [typeof(bool)], nameof(UnloadInputBattery), 1);
+        return code;
+    }
+
+    private static IEnumerable<CodeInstruction> WrapSpawn(IEnumerable<CodeInstruction> source)
+    {
+        var code = source.ToList();
+        Replace(code, typeof(Utils), nameof(Utils.Create), [typeof(string), typeof(Vector2), typeof(float)], nameof(CreateOutput), 2);
+        Replace(code, typeof(Body), nameof(Body.AutoPickUpItem), [typeof(Item)], nameof(PickUpOutput), 2);
+        Replace(code, typeof(WaterContainerItem), nameof(WaterContainerItem.AddLiquid), [typeof(string), typeof(float)], nameof(FillOutput), 2);
+        Replace(code, typeof(Container), nameof(Container.UnloadItem), [typeof(Item), typeof(Body)], nameof(UnloadOutput), 1);
+        return code;
+    }
+
+    private static void Replace(List<CodeInstruction> code, Type type, string name, Type[] args, string hook, int expected)
+    {
+        var target = NativeMethod(type, name, args);
+        var calls = code.Where(i => Equals(i.operand, target) && (i.opcode == OpCodes.Call || i.opcode == OpCodes.Callvirt)).ToArray();
+        if (calls.Length != expected) throw new InvalidOperationException($"Unexpected native craft call count for {type.Name}.{name}.");
+        foreach (var call in calls) { call.opcode = OpCodes.Call; call.operand = Method(hook); }
+    }
+
+    private static void DropInput(Body owner, Item item)
+    {
+        if (_pending is { _spawning: false, _committed: false } batch && owner == batch.Body && batch._inputs.ContainsKey(item))
+        {
+            var transform = item.transform;
+            if (transform.parent is { } parent && parent)
+            {
+                batch._detached.Add(new Placement(transform, parent));
+                // Free the original slot/weight without dropping or destroying the input.
+                // No game frame runs between detach and commit/rollback.
+                transform.SetParent(null, worldPositionStays: true);
+            }
+            return;
+        }
+        owner.DropItem(item);
+    }
+
+    private static void DestroyInput(Object target)
+    {
+        if (_pending is { _spawning: false, _committed: false } batch && target is GameObject obj &&
+            obj.TryGetComponent<Item>(out var item) && batch._inputs.TryGetValue(item, out var state))
+            state.Consumed = true;
+        else Object.Destroy(target);
+    }
+
+    private static void UnloadInputBattery(BatteryItem battery, bool skipSpawn)
+    {
+        if (_pending is { _spawning: false, _committed: false } batch && battery.TryGetComponent<Item>(out var item) &&
+            batch._inputs.ContainsKey(item)) batch._batteries[battery] = item.condition;
+        else battery.UnloadBattery(skipSpawn);
+    }
+
+    private static void SpawnAndCommit(RecipeResult result, int intelligence)
+    {
+        if (_pending is not { } batch || !ReferenceEquals(batch.Recipe.result, result))
+        {
+            result.SpawnResult(intelligence);
+            return;
+        }
+        if (!batch._selectionChecked || batch._rejected || batch._committed || batch._spawning) throw new NotDeliveredException();
+        batch._spawning = true;
+        try { result.SpawnResult(intelligence); }
+        finally { batch._spawning = false; }
+        if (!batch.Delivered(result)) throw new NotDeliveredException(); // Do not reach TryMake's success/XP code.
+        batch.Commit();
+    }
+
+    private static GameObject CreateOutput(string id, Vector2 position, float rotation)
+    {
+        var obj = Utils.Create(id, position, rotation);
+        if (_pending is { _spawning: true } batch && obj) batch._created.Add(obj);
+        return obj;
+    }
+
+    private static void PickUpOutput(Body owner, Item item)
+    {
+        if (_pending is not { _spawning: true } batch) { owner.AutoPickUpItem(item); return; }
+        if (!item || item.Stats == null) throw new NotDeliveredException();
+        // A new liquid bottle should be stowed after it has its final weight.
+        if (batch.Recipe.result.isLiquid) return;
+        StowOutput(owner, item);
+    }
+
+    private static void StowOutput(Body owner, Item item)
+    {
+        // Don't replace existing equipment just to get a batch into the inventory.
+        if (item.Stats.wearable)
+        {
+            if (!owner.GetWearableBySlotID(item.Stats.wearSlotId))
+            {
+                _pending!._equippedOutputs.Add(item);
+                _pending._wearablesChanged = true;
+                owner.WearWearable(item);
+            }
+        }
+        else owner.AutoPickUpItem(item);
+        if (!owner.GetAllItemsThorough().Contains(item) && !NeiActions.TryStow(owner, item)) throw new NotDeliveredException();
+    }
+
+    private static float FillOutput(WaterContainerItem vessel, string id, float amount)
+    {
+        if (_pending is not { _spawning: true } batch) return vessel.AddLiquid(id, amount);
+        var item = vessel.GetComponent<Item>();
+        bool created = batch._created.Contains(item.gameObject);
+        if (!batch._filled.ContainsKey(vessel)) batch._filled.Add(vessel, (item, created ? null : new ItemState(item), vessel.AmountOf(id)));
+        float added = vessel.AddLiquid(id, amount);
+        if (created) StowOutput(batch.Body, item);
+        return added;
+    }
+
+    private static void UnloadOutput(Container container, Item item, Body owner)
+    {
+        // Native liquid output can overflow the carrying weight and eject an existing vessel.
+        if (_pending is { _spawning: true }) throw new NotDeliveredException();
+        container.UnloadItem(item, owner);
+    }
+
+    private bool Delivered(RecipeResult result)
+    {
+        var carried = new HashSet<Item>(body.GetAllItemsThorough());
+        // Membership, not parented-to-body alone or a nearby collider, proves native stock can see it.
+        foreach (var obj in _created)
+            if (!obj || !obj.activeInHierarchy || !obj.TryGetComponent<Item>(out var item) || !carried.Contains(item) ||
+                item.Stats == null || (item.Stats.destroyAtZeroCondition && !(item.condition > 0f)) ||
+                (item.TryGetParentContainer(out var container) && (container.AboveHoldingWeight() || item.totalWeight > container.maxWeightPerItem)) ||
+                (!result.isLiquid && item.id != result.id)) return false;
+        if (!result.isLiquid) return CompleteDelivery(result, _created.Count, 0);
+        if (_filled.Values.Any(change => !change.Item || !change.Item.gameObject.activeInHierarchy || !carried.Contains(change.Item))) return false;
+        double volume = _filled.Sum(change => (double)change.Key.AmountOf(result.id) - change.Value.Before);
+        return CompleteDelivery(result, _created.Count, volume);
+    }
+
+    private static bool CompleteDelivery(RecipeResult result, int solidCount, double volume)
+    {
+        if (result.amount <= 0) return false;
+        if (!result.isLiquid) return solidCount == result.amount;
+        // Native output can return after topping up one vessel, so the guaranteed yield is
+        // one delivery (the same unit the chain planner uses), not amount × volume.
+        double expected = result.resultCondition;
+        return expected > 0 && double.IsFinite(expected) && volume > 0 && double.IsFinite(volume) &&
+            volume >= expected - Math.Min(0.0001, expected * 0.000001);
+    }
+
+    private void Commit()
+    {
+        _committed = true;
+        foreach (var input in _inputs)
+        {
+            var item = input.Key;
+            if (!input.Value.Consumed || !item) continue;
+            _wearablesChanged |= item.Stats.wearable;
+            try
+            {
+                if (item.TryGetComponent<Wearable>(out var wearable)) wearable.ClearSprites();
+                if (item.battery && _batteries.TryGetValue(item.battery, out float condition))
+                {
+                    item.condition = condition;
+                    item.battery.UnloadBattery();
+                }
+            }
+            catch (Exception error) { Debug.LogWarning("NEI input cleanup: " + error.GetBaseException().Message); }
+            finally { item.gameObject.SetActive(false); Object.Destroy(item.gameObject); }
+        }
+    }
+
+    private void Rollback()
+    {
+        // Free occupied slots before putting back the original inputs. No recreated items are needed.
+        foreach (var obj in _created)
+        {
+            if (!obj) continue;
+            try
+            {
+                if (obj.TryGetComponent<Item>(out var item) && _equippedOutputs.Contains(item) &&
+                    obj.TryGetComponent<Wearable>(out var wearable)) wearable.ClearSprites();
+            }
+            catch (Exception error) { Debug.LogWarning("NEI output visual cleanup: " + error.GetBaseException().Message); }
+            finally
+            {
+                obj.transform.SetParent(null);
+                obj.SetActive(false);
+                Object.Destroy(obj);
+            }
+        }
+        foreach (var change in _filled.Values) change.Restore?.Restore(change.Item);
+        for (int i = _detached.Count - 1; i >= 0; i--) _detached[i].Restore();
+        foreach (var input in _inputs) input.Value.Restore(input.Key);
+    }
+
+    private sealed class Placement(Transform item, Transform parent)
+    {
+        private readonly int _index = item.GetSiblingIndex();
+        private readonly Vector3 _position = item.localPosition, _scale = item.localScale;
+        private readonly Quaternion _rotation = item.localRotation;
+
+        internal void Restore()
+        {
+            if (!item || !parent) throw new InvalidOperationException("Original ingredient or inventory slot disappeared.");
+            item.SetParent(parent, worldPositionStays: false);
+            item.localPosition = _position;
+            item.localRotation = _rotation;
+            item.localScale = _scale;
+            item.SetSiblingIndex(_index);
+        }
+    }
+
+    private sealed class ItemState(Item item)
+    {
+        private readonly float _condition = item.condition;
+        private readonly List<LiquidStack>? _stack = item.TryGetComponent<WaterContainerItem>(out var vessel) && vessel.stack != null
+            ? CopyLiquidStack(vessel.stack) : null;
+        internal bool Consumed;
+
+        internal void Restore(Item target)
+        {
+            if (!target) throw new InvalidOperationException("Original ingredient or liquid vessel disappeared.");
+            if (_stack != null && target.TryGetComponent<WaterContainerItem>(out var vessel)) vessel.stack = _stack;
+            target.condition = _condition;
+        }
+    }
+
+    private static List<LiquidStack> CopyLiquidStack(List<LiquidStack> source) =>
+        source.Select(s => new LiquidStack(s.liquidId, s.amount)).ToList();
+
+    private sealed class NotDeliveredException : Exception;
+}

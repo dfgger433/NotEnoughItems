@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -15,8 +14,6 @@ internal static class BookmarkCrafting
     private const float HostProbeWaitSeconds = 4f;
     private const float IngredientSyncWaitSeconds = 5f;
     private const float TogetherPollInterval = .2f;
-    private static Harmony? _observer;
-    private static Receipt? _pending;
 
     internal static IEnumerator Execute(BookmarkChainBalanceResult plan, Action<string> completed, Func<bool> contextValid,
         IReadOnlyList<BookmarkChainBalanceEntry> route, bool backpack, IReadOnlyCollection<string>? favorites = null)
@@ -37,7 +34,7 @@ internal static class BookmarkCrafting
         var together = session.Offline ? null : TogetherCrafting.Resolve(session);
         if (!session.Offline && together == null)
         {
-            completed(L("bookmark.craft.session_unsupported"));
+            completed(L("bookmark.craft.session_unverified"));
             yield break;
         }
         if (plan.Steps.Any(step => !step.Recipe.IsNative || step.Recipe.NativeRecipe is not { } native ||
@@ -48,9 +45,9 @@ internal static class BookmarkCrafting
         }
         // Together chooses its own synchronized inputs and cannot enforce NEI's pins.
         // Fail the whole order before spending anything rather than use a different item.
-        if (together != null && plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0))
+        if (BlocksPinnedOrder(session.Offline, together != null, plan, route))
         {
-            completed(L("bookmark.craft.together_pins_unsupported"));
+            completed(L("bookmark.craft.together_lobby_pins"));
             yield break;
         }
         // Confirm support before the first backpack batch. A missing reply never triggers crafting.
@@ -134,29 +131,18 @@ internal static class BookmarkCrafting
                     yield return null;
                     continue;
                 }
-                if (NativeCraftSelection.Find(native, camera.body, pins, preferred) == null)
-                { reason = L("bookmark.craft.missing_inputs", step.Recipe.Name); break; }
-                if (!EnsureObserver()) { reason = L("bookmark.craft.verification_unavailable"); break; }
+                if (!NativeCraftBatch.EnsureObserver()) { reason = L("bookmark.craft.verification_unavailable"); break; }
 
                 if (!backpack) camera.SelectRecipe(native.index);
-                var receipt = new Receipt(native, camera.body, pins, preferred);
-                _pending = receipt;
-                try
+                if (!ValidSession()) { reason = ContextChanged(); break; }
+                attempts++;
+                var outcome = new NativeCraftBatch(camera.body, native, pins, preferred).Run(camera);
+                if (!backpack) camera.RefreshRecipeList();
+                if (outcome != NativeCraftBatch.Result.Delivered)
                 {
-                    attempts++;
-                    if (backpack) native.TryMake();
-                    else camera.TryCraft();
-                }
-                finally
-                {
-                    _pending = null;
-                    // Destroy is deferred by Unity; refresh against the settled stock next frame.
-                    Plugin.Instance?.QueueInventoryRefresh(camera);
-                }
-                if (!receipt.Produced)
-                {
-                    reason = receipt.Rejected ? L("bookmark.craft.inputs_changed") :
-                        L("bookmark.craft.result_unconfirmed");
+                    reason = outcome == NativeCraftBatch.Result.InputsChanged
+                        ? L(pins?.Count > 0 ? "bookmark.craft.missing_pinned_inputs" : "bookmark.craft.missing_inputs", step.Recipe.Name)
+                        : L("bookmark.craft.delivery_rolled_back", step.Recipe.Name);
                     break;
                 }
                 made++;
@@ -201,84 +187,9 @@ internal static class BookmarkCrafting
         };
     }
 
-    // TryMake resolves ingredients again immediately before UseItem. Validate THAT selection,
-    // not a preview, and allow the original missing-material branch to handle a mismatch.
-    private static void CheckSelection(global::Recipe __instance, ref List<Item>? __result)
-    {
-        if (_pending is not { } r || r.ResultStarted || !ReferenceEquals(r.Recipe, __instance)) return;
-        __result = NativeCraftSelection.Find(__instance, r.Body, r.Pins, r.Favorites);
-        r.Rejected = __result == null;
-    }
+    private static bool BlocksPinnedOrder(bool offline, bool together, BookmarkChainBalanceResult plan,
+        IReadOnlyList<BookmarkChainBalanceEntry> route) => !offline && together &&
+        plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0);
 
-    private static bool EnsureObserver()
-    {
-        if (_observer != null) return true;
-        var harmony = new Harmony(Plugin.Guid + ".bookmarkcrafting");
-        try
-        {
-            harmony.Patch(AccessTools.Method(typeof(global::Recipe), nameof(global::Recipe.GetItemsForRecipe)),
-                postfix: new HarmonyMethod(typeof(BookmarkCrafting), nameof(CheckSelection)) { priority = Priority.Last });
-            harmony.Patch(AccessTools.Method(typeof(RecipeResult), nameof(RecipeResult.SpawnResult), new[] { typeof(int) }),
-                prefix: new HarmonyMethod(typeof(BookmarkCrafting), nameof(BeforeResult)), postfix: new HarmonyMethod(typeof(BookmarkCrafting), nameof(AfterResult)));
-            _observer = harmony;
-            return true;
-        }
-        catch (Exception error) { harmony.UnpatchSelf(); Debug.LogWarning("NEI bookmark observer: " + error.Message); return false; }
-    }
-
-    internal static void Release() { _pending = null; _observer?.UnpatchSelf(); _observer = null; TogetherCrafting.Release(); }
-
-    private static void BeforeResult(RecipeResult __instance)
-    {
-        if (_pending is { } r && ReferenceEquals(r.Recipe.result, __instance))
-        {
-            r.ResultStarted = true;
-            r.Measure(before: true);
-        }
-    }
-    private static void AfterResult(RecipeResult __instance)
-    {
-        if (_pending is { } r && ReferenceEquals(r.Recipe.result, __instance)) r.Measure(before: false);
-    }
-
-    private sealed class Receipt(global::Recipe recipe, Body body, IReadOnlyDictionary<int, string>? pins, IReadOnlyCollection<string> favorites)
-    {
-        internal readonly global::Recipe Recipe = recipe;
-        internal Body Body => body;
-        internal readonly IReadOnlyDictionary<int, string>? Pins = pins;
-        internal readonly IReadOnlyCollection<string> Favorites = favorites;
-        internal bool Produced, Rejected, ResultStarted;
-        private bool _measured;
-        private readonly HashSet<int> _itemIds = new();
-        private double _liquidBefore;
-
-        internal void Measure(bool before)
-        {
-            try
-            {
-                if (!before && !_measured) return;
-                var stock = new HashSet<Item>(body.GetAllItemsThorough());
-                foreach (var hit in Physics2D.OverlapCircleAll(body.transform.position, 10f, LayerMask.GetMask("Item")))
-                    if (hit && hit.TryGetComponent<Item>(out var item)) stock.Add(item);
-                double volume = 0;
-                foreach (var item in stock)
-                {
-                    if (!item) continue;
-                    if (Recipe.result.isLiquid)
-                    {
-                        if (item.TryGetComponent<WaterContainerItem>(out var vessel) && vessel.stack != null)
-                            foreach (var s in vessel.stack) if (s != null && s.liquidId == Recipe.result.id) volume += s.amount;
-                    }
-                    else if (item.id == Recipe.result.id)
-                    {
-                        if (before) _itemIds.Add(item.GetInstanceID());
-                        else if (!_itemIds.Contains(item.GetInstanceID())) Produced = true;
-                    }
-                }
-                if (before) { _liquidBefore = volume; _measured = true; }
-                else if (Recipe.result.isLiquid && volume > _liquidBefore + 0.0001) Produced = true;
-            }
-            catch (Exception error) { _measured = Produced = false; Debug.LogWarning("NEI could not confirm craft: " + error.Message); }
-        }
-    }
+    internal static void Release() { NativeCraftBatch.Release(); TogetherCrafting.Release(); }
 }

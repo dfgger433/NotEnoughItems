@@ -26,10 +26,11 @@ internal static class TooltipSmoke
     internal static void BookmarkNativeEndpoints()
     {
         const BindingFlags methods = BindingFlags.Static | BindingFlags.NonPublic;
-        var craft = typeof(Catalog).Assembly.GetType("NotEnoughItems.BookmarkCrafting", true)!;
-        var check = craft.GetMethod("CheckSelection", methods)!.GetParameters();
+        var craft = typeof(Catalog).Assembly.GetType("NotEnoughItems.NativeCraftBatch", true)!;
+        var check = craft.GetMethod("SelectInputs", methods)!;
         if (typeof(global::Recipe).GetMethod("GetItemsForRecipe", Type.EmptyTypes)?.ReturnType != typeof(List<Item>) ||
-            check[0].ParameterType != typeof(global::Recipe) || check[1].ParameterType != typeof(List<Item>).MakeByRefType() ||
+            check.GetParameters() is not [{ ParameterType: var argument }] || argument != typeof(global::Recipe) ||
+            check.ReturnType != typeof(List<Item>) ||
             typeof(RecipeResult).GetMethod("SpawnResult", [typeof(int)])?.ReturnType != typeof(void) ||
             typeof(PlayerCamera).GetMethod("TryCraft", Type.EmptyTypes)?.ReturnType != typeof(void) ||
             typeof(Body).GetMethod("PickUpItem", [typeof(Item), typeof(int), typeof(bool)]) == null)

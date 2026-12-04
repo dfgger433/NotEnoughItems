@@ -1,2 +1,2 @@
-Alt+left-click any grouped bookmark to dissolve the entire group without deleting its bookmarks. Alt+left drag no longer removes a single bookmark from the group. Bracket controls are unchanged.
-Alt＋左键单击组内任一书签即可解散整组，保留所有书签；不再使用拖动移出单条。括号操作不变。
+Offline bookmark chains count only batches that fully reach the inventory and return materials if a batch won't fit. Offline crafting honors pinned ingredients; Together's pin restriction only applies in an active multiplayer lobby.
+单人书签合成链只计入完整入库的批次，背包装不下时撤销当前批次并退回材料。离线制作按书签锁定的材料选料，联机锁料限制只适用于已开启的 Together 大厅。

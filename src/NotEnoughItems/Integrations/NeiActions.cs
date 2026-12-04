@@ -383,7 +383,7 @@ internal static class NeiActions
         return item.transform.IsChildOf(body.transform);
     }
 
-    private static bool TryStow(Body body, Item item)
+    internal static bool TryStow(Body body, Item item)
     {
         var stats = item.Stats;
         if (stats.HasTag("noautopickup")) return false;

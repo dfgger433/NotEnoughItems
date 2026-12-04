@@ -4,6 +4,16 @@
 
 ---
 
+## 0.2.25
+
+### English
+- Offline bookmark chains continue only after the full batch has reached the inventory. If an item or liquid output won't fit, only that batch is undone and its materials are returned.
+- Offline crafting honors pinned ingredients and shows a local missing-material message. The Together pin restriction applies only to an active multiplayer lobby, even when the host is alone.
+
+### 中文
+- 单人书签合成链仅在整批物品或液体实际入库后继续。背包装不下完整产物时，只撤销当前批次并恢复材料。
+- 离线制作按书签锁定的材料选料，缺料时显示单人提示。只有已开启的 Together 大厅（即使只有房主自己）才显示联机锁料限制。
+
 ## 0.2.24
 
 ### English

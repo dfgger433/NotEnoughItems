@@ -43,7 +43,7 @@ internal readonly struct NativePlaySession(bool offline, Assembly? together = nu
         if (transportProperty == null) return default;
         object? currentTransport = transportProperty.GetValue(null);
         bool? running = ReadBool(net, "IsRunning");
-        if (running == false && currentTransport == null) return new(offline: true);
+        if (IsOfflineTogether(running, currentTransport != null)) return new(offline: true);
         if (running != true || currentTransport == null || ReadBool(net, "IsConnected") != true) return default;
         var playerType = mod?.GetType("Together.ScavPlayer");
         var localPlayer = playerType?.GetField("LocalPlayer", PublicStatic)?.GetValue(null);
@@ -52,6 +52,10 @@ internal readonly struct NativePlaySession(bool offline, Assembly? together = nu
             localBody != body) return default;
         return new(offline: false, mod, currentTransport, player);
     }
+
+    // Match Together's native crafting switch. An open lobby with zero remote players
+    // still uses the network backend; a transport without a running session is transitional.
+    internal static bool IsOfflineTogether(bool? running, bool hasTransport) => running == false && !hasTransport;
 
     internal static bool? ReadBool(Type? type, string property) => type?.GetProperty(property, PublicStatic)?.GetValue(null) as bool?;
 }
