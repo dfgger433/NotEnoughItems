@@ -1,2 +1,2 @@
-Click the top-right close button to hide NEI without closing the inventory or Inventory Terminal. Press O by default to show it again. The recipe Back arrow still navigates back.
-点击右上角关闭按钮可隐藏整个 NEI，不关闭背包或库存终端。默认按 O 恢复显示，配方页的返回箭头行为不变。
+Alt+left-click any grouped bookmark to dissolve the entire group without deleting its bookmarks. Alt+left drag no longer removes a single bookmark from the group. Bracket controls are unchanged.
+Alt＋左键单击组内任一书签即可解散整组，保留所有书签；不再使用拖动移出单条。括号操作不变。

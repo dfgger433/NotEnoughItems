@@ -56,9 +56,9 @@ static int RunTests()
             {
                 bool alt = BookmarkKeys.AltHeld(false, held => held == key);
                 Check(BookmarkClicks.Bracket(0, alt, false, false) == BookmarkBracketClick.Ungroup &&
-                    BookmarkClicks.SlotGesture(alt, shift: false, grouped: true) == BookmarkGesture.DetachSlot &&
+                    BookmarkClicks.Slot(0, alt, false, true, false, false) == BookmarkSlotClick.Ungroup &&
                     BookmarkClicks.Slot(0, alt, true, true, false, true) == BookmarkSlotClick.ToggleRecipeCollapse,
-                    $"{key} must supply the modifier for bracket clicks, detach drags and recipe clicks.");
+                    $"{key} must supply the modifier for bracket, grouped slot and recipe clicks.");
             }
             Check(BookmarkKeys.AltHeld(true, _ => false) && !BookmarkKeys.AltHeld(false, key => key == KeyCode.LeftControl),
                 "The event flag also counts as Alt. Other keys do not.");
@@ -73,19 +73,20 @@ static int RunTests()
                 BookmarkClicks.Bracket(0, false, false, true) == BookmarkBracketClick.None,
                 "Group clicks must not alias toggles or drag modifiers.");
         }),
-        ("Alt-left detaches grouped bookmarks only on a drag, without overriding Shift", () =>
+        ("Alt-left ungroups a grouped slot on click only, without overriding Shift", () =>
         {
-            Check(BookmarkClicks.SlotGesture(alt: true, shift: false, grouped: true) == BookmarkGesture.DetachSlot &&
+            Check(BookmarkClicks.SlotGesture(alt: true, shift: false, grouped: true) == BookmarkGesture.ClickSlot &&
                 BookmarkClicks.SlotGesture(alt: false, shift: false, grouped: true) == BookmarkGesture.Slot &&
                 BookmarkClicks.SlotGesture(alt: true, shift: false, grouped: false) == BookmarkGesture.Slot &&
                 BookmarkClicks.SlotGesture(alt: true, shift: true, grouped: true) == BookmarkGesture.SortSlot,
-                "Only an Alt-left drag without Shift starts a detach from a group.");
-            Check(BookmarkClicks.Slot(0, true, false, true, false, true) == BookmarkSlotClick.None &&
-                BookmarkClicks.Slot(0, true, false, true, true, false) == BookmarkSlotClick.None &&
+                "Alt-left on a grouped slot is click-only; ordinary and Shift reorders remain available.");
+            Check(BookmarkClicks.Slot(0, true, false, true, false, true) == BookmarkSlotClick.Ungroup &&
+                BookmarkClicks.Slot(0, true, false, true, true, false) == BookmarkSlotClick.Ungroup &&
                 BookmarkClicks.Slot(0, true, false, false, true, true) == BookmarkSlotClick.ExpandLane &&
+                BookmarkClicks.Slot(0, true, false, false, false, true) == BookmarkSlotClick.ToggleRecipeCollapse &&
                 BookmarkClicks.Slot(0, true, true, true, false, true) == BookmarkSlotClick.ToggleRecipeCollapse &&
                 BookmarkClicks.Slot(0, true, true, true, false, false) == BookmarkSlotClick.None,
-                "A plain Alt-left click on a grouped slot does nothing; recipe and lane fold controls still work.");
+                "Alt-left dissolves either an open or a folded group; recipe and ungrouped-lane fold controls still work.");
         }),
         ("craft, top-up, clipboard and native menu shortcuts never alias", () =>
         {
@@ -595,9 +596,9 @@ static void BookmarkShortcutHelp()
         string craftRows = BookmarkHelp.SlotRows(true, true, true, true, false, false, chinese, "Q", grouped: false);
         var craft = Keys(craftRows);
         string groupedRows = BookmarkHelp.SlotRows(true, true, true, true, false, false, chinese, "Q", grouped: true);
-        string detach = chinese ? "Alt＋左键拖动：只将当前书签移出组" : "Alt+left drag: move this bookmark out of its group";
-        Check(groupedRows.Split('\n').Contains(detach) && !craftRows.Contains(detach),
-            "Only grouped slots show the detach drag, in both languages.");
+        string ungroup = chinese ? "Alt＋左键：解散分组，保留书签" : "Alt+left click: ungroup without deleting";
+        Check(groupedRows.Split('\n').Contains(ungroup) && !craftRows.Contains(ungroup),
+            "Only grouped slots show the ungroup shortcut, in both languages.");
         Check(craft.SequenceEqual(new[] { "Shift+C", "Ctrl+Shift+C", "Shift+S", "Ctrl+C", "Ctrl+L", "Ctrl+Shift+L", "Q", "Ctrl+V" }),
             "Craftable slots show the same production, native selection and clipboard chords in both languages.");
         var browse = Keys(BookmarkHelp.SlotRows(false, false, false, true, false, true, chinese, "Q", grouped: false));

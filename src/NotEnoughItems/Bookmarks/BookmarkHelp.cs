@@ -73,7 +73,7 @@ internal static class BookmarkHelp
         if (canOpenNative) Add("bookmark.help.open_native");
         if (!crafting) lines.Add(PullRows(chinese));
         if (!crafting && spawnMissingEnabled) Add("bookmark.help.spawn_missing");
-        if (grouped) Add("bookmark.help.slot.detach");
+        if (grouped) Add("bookmark.help.group.ungroup_alt");
         Add("bookmark.help.slot.copy");
         Add("bookmark.help.slot.share_item");
         Add("bookmark.help.slot.share_bookmark");

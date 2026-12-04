@@ -67,7 +67,7 @@
 [*] [b]Ctrl + F[/b] — 聚焦搜索栏 / Focus search; right-click the field to clear it.
 [*] [b]A or middle-click / Shift + A[/b] — 收藏物品／配方 / Toggle an item bookmark or save the current recipe.
 [*] [b]Shift + click tooltip ID[/b] — 复制物品 ID 或来源 / Copy the item ID or mod name from its tooltip.
-[*] [b]Drag the left margin / Alt + left-click[/b] — 建组／解组 / Group bookmarks by dragging; Alt-click a bracket to ungroup.
+[*] [b]Drag the left margin / Alt + left-click[/b] — 建组／解散整组（保留书签） / Group bookmarks by dragging; Alt-left-click any grouped bookmark or its bracket to ungroup without deleting bookmarks.
 [*] [b]Right-click a bracket[/b] — 开启合成链 / Toggle crafting-chain planning for the group. Hold Shift over a green bracket to pin the tooltip and see the steps.
 [*] [b]Shift + C / Ctrl + Shift + C[/b] — 在原生制作菜单制作书签链／补齐差额 / In the native crafting menu, craft the bookmarked target or top it up.
 [*] [b]Ctrl + click wrench[/b] — 切换配方和作弊模式 / Toggle recipe and cheat modes. Single-player cheats require opt-in; multiplayer permissions come from the host.

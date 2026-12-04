@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.24
+
+### English
+- Alt+left-click any grouped bookmark to dissolve the entire group without deleting its bookmarks. Alt+left drag no longer removes a single bookmark from the group. Bracket controls are unchanged.
+
+### 中文
+- Alt＋左键单击组内任一书签即可解散整组，保留所有书签；不再使用拖动移出单条。括号操作不变。
+
 ## 0.2.23
 
 ### English

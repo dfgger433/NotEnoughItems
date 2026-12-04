@@ -360,8 +360,7 @@ internal sealed class BookmarkBook
     // A normal drop joins the target group (creating one if needed). A separate drop inserts outside its entire bracket.
     internal bool Move(Entry source, Entry target, bool reorderOnly, bool before = false, bool separate = false)
     {
-        if (source.Page != target.Page || !Entries.Contains(source) || !Entries.Contains(target) ||
-            (source == target && (!separate || source.Group.Length == 0))) return false;
+        if (source == target || source.Page != target.Page || !Entries.Contains(source) || !Entries.Contains(target)) return false;
         string page = source.Page, previousGroup = source.Group;
         bool create = !separate && !reorderOnly && target.Group.Length == 0;
         if (create)
@@ -369,12 +368,11 @@ internal sealed class BookmarkBook
             target.Group = NewGroup();
             _groups.Add((page, target.Group), GroupState(page, target.Group));
         }
-        // Resolve the bracket edge while the source still belongs to its group, including a drop on its own slot.
-        int previousIndex = Entries.IndexOf(source);
-        int insert = (separate ? GroupAnchor(target, before) : Entries.IndexOf(target)) + (before ? 0 : 1);
         source.Group = separate ? "" : target.Group;
+        int previousIndex = Entries.IndexOf(source);
         Entries.RemoveAt(previousIndex);
-        if (previousIndex < insert) insert--;
+        int index = separate ? GroupAnchor(target, before) : Entries.IndexOf(target);
+        int insert = index + (before ? 0 : 1);
         Entries.Insert(insert, source);
         PruneGroup(page, previousGroup);
         return create || previousIndex != insert || previousGroup != source.Group;

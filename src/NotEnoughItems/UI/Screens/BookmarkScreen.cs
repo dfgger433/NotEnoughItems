@@ -38,7 +38,7 @@ internal sealed partial class NeiWindow
     }
 
     private static bool CanDropAtEnd(BookmarkGesture gesture) =>
-        gesture is BookmarkGesture.SortSlot or BookmarkGesture.DetachSlot or BookmarkGesture.Group;
+        gesture is BookmarkGesture.SortSlot or BookmarkGesture.Group;
 
     private sealed class BookmarkDrag(BookmarkGesture gesture, BookmarkCell cell, Vector2 start, bool fromStart,
         int button = 0, bool alt = false, bool control = false, bool shift = false,
@@ -210,7 +210,6 @@ internal sealed partial class NeiWindow
         int pageEnd = Math.Min(first + rows, layout.Count);
         BookmarkCell? hovered = null;
         BookmarkCell? rowEdge = null;
-        BookmarkRow? targetRow = null;
         string? header = null;
         Rect dropRect = default;
         Rect lastSlot = default;
@@ -219,8 +218,7 @@ internal sealed partial class NeiWindow
         bool repaint = e.type == EventType.Repaint;
         var drag = _bookmarkDrag;
         bool moving = drag?.IsMoving(e.mousePosition, e.type == EventType.MouseDrag) == true;
-        bool detaching = moving && drag is { Gesture: BookmarkGesture.DetachSlot };
-        Rect detachBefore = default, detachAfter = default;
+        bool canDrop = moving && drag is { Gesture: not BookmarkGesture.ClickSlot };
         int dragRow = moving && drag!.OriginRow is { } origin && drag.Gesture is BookmarkGesture.Range or BookmarkGesture.Grow or BookmarkGesture.Shrink
             ? layout.IndexOf(origin) : -1;
         int mouseRow = first + (int)Mathf.Floor((e.mousePosition.y - rect.y) / cell);
@@ -231,12 +229,6 @@ internal sealed partial class NeiWindow
             var bracket = new Rect(rect.x, y, gutter, cell);
             bool firstRow = i == 0 || layout[i - 1].Group != line.Group;
             bool lastRow = i + 1 == layout.Count || layout[i + 1].Group != line.Group;
-            if (detaching && mouseRow >= first && mouseRow < pageEnd &&
-                line.Group.Length > 0 && line.Group == layout[mouseRow].Group)
-            {
-                if (firstRow || i == first) detachBefore = new Rect(rect.x + gutter, y, rect.width - gutter, 2);
-                if (lastRow || i == pageEnd - 1) detachAfter = new Rect(rect.x + gutter, y + cell - 2, rect.width - gutter, 2);
-            }
             bool onRow = rect.Contains(e.mousePosition) && mouseRow == i;
             bool onBracket = onRow && bracket.Contains(e.mousePosition);
             if (dragRow >= 0 && i >= Math.Min(dragRow, mouseRow) && i <= Math.Max(dragRow, mouseRow))
@@ -249,7 +241,6 @@ internal sealed partial class NeiWindow
             if (onRow)
             {
                 before = e.mousePosition.y < y + cell * .5f;
-                targetRow = line;
                 rowEdge = before ? line.Cells[0] : line.Cells[^1];
                 gutterHit = onBracket;
                 dropRect = new Rect(rect.x + gutter, before ? y : y + cell - 2, rect.width - gutter, 2);
@@ -343,8 +334,7 @@ internal sealed partial class NeiWindow
                 dropRect = new Rect(insertBefore ? lastSlot.x : lastSlot.xMax - 2, lastSlot.y, 2, lastSlot.height);
             }
         }
-        if (detaching && targetRow is { Group.Length: > 0 }) dropRect = before ? detachBefore : detachAfter;
-        if (moving && (gridTail != null || rowEdge != null)) NeiSkin.BookmarkTint(dropRect, new Color32(218, 217, 226, 230));
+        if (canDrop && (gridTail != null || rowEdge != null)) NeiSkin.BookmarkTint(dropRect, new Color32(218, 217, 226, 230));
 
         if (e.type == EventType.ScrollWheel && rect.Contains(e.mousePosition) && e.delta.y != 0)
         {
@@ -377,7 +367,7 @@ internal sealed partial class NeiWindow
             {
                 if (_book.Move(active.Cell.Entry, tail.Entry, reorderOnly: true, before: beforeTail, separate: tailCollapsed)) SaveBookmarks();
             }
-            else if (moving && (hovered ?? rowEdge) is { } target)
+            else if (canDrop && (hovered ?? rowEdge) is { } target)
             {
                 var source = active.Cell.Entry;
                 var targetEntry = target.Entry;
@@ -387,7 +377,6 @@ internal sealed partial class NeiWindow
                     BookmarkGesture.Range => _book.GroupRange(source, targetEntry),
                     BookmarkGesture.Grow => _book.ResizeGroup(_group, source.Group, targetEntry, active.FromStart),
                     BookmarkGesture.Shrink => _book.ResizeGroup(_group, source.Group, targetEntry, active.FromStart, remove: true),
-                    BookmarkGesture.DetachSlot => _book.Move(source, targetEntry, reorderOnly: true, before: before, separate: true),
                     BookmarkGesture.SortSlot when source == targetEntry => ReorderBookmarkIngredients(active.Cell, target, before),
                     BookmarkGesture.SortSlot => _book.Move(source, targetEntry, true, before, separate: gutterHit),
                     _ => _book.Move(source, targetEntry, false, before)
@@ -420,6 +409,7 @@ internal sealed partial class NeiWindow
                     active.Cell.Ingredient < 0 && entry.IsRecipe && _book.IsChainEnabled(_group, entry.Group));
                 bool changed = click switch
                 {
+                    BookmarkSlotClick.Ungroup => _book.Ungroup(entry.Page, entry.Group),
                     BookmarkSlotClick.ExpandLane => _book.ToggleCollapsed(_group, entry.Group),
                     BookmarkSlotClick.ToggleRecipeCollapse => _book.ToggleRecipeCollapsed(entry),
                     _ => false

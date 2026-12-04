@@ -16,7 +16,6 @@ internal static class BookmarkParityTests
         Action[] checks =
         [
             GroupDropsRespectBrackets,
-            DetachDragsKeepOriginalBracketAndRecipeState,
             ReturningToEarlierGridUsesItsLastSlot,
             ReturningToDefaultPageAppendsAndPersists,
             RangeAndResizePreserveBoundaries,
@@ -108,47 +107,6 @@ internal static class BookmarkParityTests
         PageOrder(book, "other", otherPage);
     }
 
-    private static void DetachDragsKeepOriginalBracketAndRecipeState()
-    {
-        const string page = "0", group = "chain", targetGroup = "other";
-        foreach (bool before in new[] { true, false })
-        {
-            var book = new BookmarkBook();
-            var a = Add(book, page, "item:a", group);
-            var recipe = Add(book, page, "recipe/api/output", group);
-            var b = Add(book, page, "item:b", group);
-            var c = Add(book, page, "item:c", targetGroup);
-            var d = Add(book, page, "item:d", targetGroup);
-            Check(book.ToggleChain(page, group) && book.ToggleCompact(page, group) && book.ToggleCollapsed(page, group) &&
-                book.SetQuantity(recipe, 4) && book.SetVariant(recipe, 0, "item:input"), "Set up a group and a customized recipe bookmark.");
-
-            Check(book.Move(recipe, c, reorderOnly: true, before: before, separate: true),
-                "An Alt drag onto another group inserts outside its bracket instead of joining it.");
-            PageOrder(book, page, before ? new[] { a, b, recipe, c, d } : new[] { a, b, c, d, recipe });
-            var restored = new BookmarkBook();
-            Check(restored.Load(book.Serialize()) && restored.Find(page, recipe.Id, "") is { Quantity: 4 } saved &&
-                saved.Variant(0) == "item:input" && restored.Page(page).Where(entry => entry.Group == group).Select(entry => entry.Id)
-                    .SequenceEqual(new[] { a.Id, b.Id }) && c.Group == targetGroup && d.Group == targetGroup &&
-                restored.IsChainEnabled(page, group) && restored.IsCompact(page, group) && restored.IsCollapsed(page, group),
-                "The detached recipe and the remaining bracket's order and settings survive a reload.");
-        }
-
-        var ownGroup = new BookmarkBook();
-        var first = Add(ownGroup, page, "item:first", group);
-        var middle = Add(ownGroup, page, "item:middle", group);
-        var last = Add(ownGroup, page, "item:last", group);
-        Check(ownGroup.Move(middle, middle, reorderOnly: true, before: true, separate: true) && middle.Group == "",
-            "A real drag released on the source's own slot still detaches at the bracket edge.");
-        PageOrder(ownGroup, page, middle, first, last);
-        Check(ownGroup.DropAtEnd(first, page, entireGroup: false) && first.Group == "" && last.Group == group,
-            "An empty-space drop detaches only the dragged entry.");
-        PageOrder(ownGroup, page, middle, last, first);
-        Check(ownGroup.ToggleChain(page, group) && ownGroup.DropAtEnd(last, "second", entireGroup: false) &&
-            last.Page == "second" && last.Group == "" && !ownGroup.IsChainEnabled(page, group),
-            "A named-page drop transfers only the dragged entry and prunes its now-empty source group.");
-        PageOrder(ownGroup, "second", last);
-    }
-
     private static void ReturningToEarlierGridUsesItsLastSlot()
     {
         foreach (bool fullTail in new[] { false, true })
@@ -226,14 +184,21 @@ internal static class BookmarkParityTests
         var book = new BookmarkBook();
         var item = Add(book, "page", "item:shared", "group");
         var recipe = Add(book, "page", "recipe/api/shared", "group");
+        var neighbor = Add(book, "page", "item:neighbor", "neighbor");
         var other = Add(book, "other", "item:shared", "group");
-        Check(book.SetQuantity(item, 6) && book.ToggleChain("page", "group") && book.ToggleCollapsed("page", "group"),
+        Check(book.SetQuantity(item, 6) && book.SetVariant(recipe, 0, "item:input") &&
+            book.ToggleChain("page", "group") && book.ToggleCollapsed("page", "group"),
             "Prepare a folded group with a quantity and a saved recipe.");
-        Check(book.Ungroup("page", "group") && item.Group == "" && recipe.Group == "" && other.Group == "group",
-            "Ungroup changes only the selected bracket, including its recipe.");
-        Check(item.Quantity == 6 && recipe.IsRecipe && !book.IsChainEnabled("page", "group") && !book.IsCollapsed("page", "group"),
-            "Ungroup retains entry data and removes stale bracket state.");
-        PageOrder(book, "page", item, recipe);
+        Check(book.Ungroup(recipe.Page, recipe.Group) && item.Group == "" && recipe.Group == "" &&
+            neighbor.Group == "neighbor" && other.Group == "group",
+            "Ungroup releases every member of the selected group and leaves other brackets intact.");
+        Check(!book.IsChainEnabled("page", "group") && !book.IsCollapsed("page", "group"),
+            "Ungroup removes stale bracket state.");
+        PageOrder(book, "page", item, recipe, neighbor);
+        var restored = new BookmarkBook();
+        Check(restored.Load(book.Serialize()) && restored.Find("page", item.Id, "")?.Quantity == 6 &&
+            restored.Find("page", recipe.Id, "") is { IsRecipe: true } saved && saved.Variant(0) == "item:input",
+            "Ungrouped members retain their bookmark data after reload.");
     }
 
     private static void DisplayStateIsScoped()

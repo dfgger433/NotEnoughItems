@@ -102,7 +102,6 @@
   "bookmark.help.pull": "V: show pull list",
   "bookmark.help.pull_missing": "Shift+V: show pull list after carried stock",
   "bookmark.help.slot.copy": "Ctrl+C: copy bookmark",
-  "bookmark.help.slot.detach": "Alt+left drag: move this bookmark out of its group",
   "bookmark.help.slot.share_item": "Ctrl+L: share item to clipboard",
   "bookmark.help.slot.share_bookmark": "Ctrl+Shift+L: share bookmark with recipe, if saved",
   "bookmark.help.slot.remove": "{0}: remove bookmark",

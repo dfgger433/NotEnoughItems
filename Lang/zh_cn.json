@@ -102,7 +102,6 @@
   "bookmark.help.pull": "V：查看取料清单",
   "bookmark.help.pull_missing": "Shift＋V：查看扣除随身库存后的取料清单",
   "bookmark.help.slot.copy": "Ctrl＋C：复制书签",
-  "bookmark.help.slot.detach": "Alt＋左键拖动：只将当前书签移出组",
   "bookmark.help.slot.share_item": "Ctrl＋L：分享物品到剪贴板",
   "bookmark.help.slot.share_bookmark": "Ctrl＋Shift＋L：分享书签（含已保存的配方）",
   "bookmark.help.slot.remove": "{0}：移除书签",

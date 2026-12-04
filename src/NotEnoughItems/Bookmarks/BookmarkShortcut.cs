@@ -5,8 +5,8 @@ namespace NotEnoughItems;
 
 internal enum BookmarkShortcut { None, Tree, OrderTree, OrderFavorite, Pull, PullMissing, Craft, CraftMissing, SpawnMissing, Share, ShareRecipe, Copy, Paste, OpenNative }
 internal enum BookmarkBracketClick { None, ToggleLayout, ToggleChain, ToggleCollapse, Ungroup }
-internal enum BookmarkSlotClick { None, Default, ExpandLane, ToggleRecipeCollapse }
-internal enum BookmarkGesture { Slot, SortSlot, DetachSlot, Range, Group, Grow, Shrink }
+internal enum BookmarkSlotClick { None, Default, ExpandLane, ToggleRecipeCollapse, Ungroup }
+internal enum BookmarkGesture { Slot, SortSlot, ClickSlot, Range, Group, Grow, Shrink }
 
 internal static class BookmarkClicks
 {
@@ -24,13 +24,13 @@ internal static class BookmarkClicks
     };
 
     internal static BookmarkGesture SlotGesture(bool alt, bool shift, bool grouped) => shift ? BookmarkGesture.SortSlot :
-        alt && grouped ? BookmarkGesture.DetachSlot : BookmarkGesture.Slot;
+        alt && grouped ? BookmarkGesture.ClickSlot : BookmarkGesture.Slot;
 
     internal static BookmarkSlotClick Slot(int button, bool alt, bool shift, bool grouped, bool laneCollapsed, bool canFoldRecipe)
     {
         if (!alt) return BookmarkSlotClick.Default;
         if (button != 0) return BookmarkSlotClick.None;
-        if (grouped && !shift) return BookmarkSlotClick.None;
+        if (grouped && !shift) return BookmarkSlotClick.Ungroup;
         if (!grouped && laneCollapsed) return BookmarkSlotClick.ExpandLane;
         return canFoldRecipe ? BookmarkSlotClick.ToggleRecipeCollapse : BookmarkSlotClick.None;
     }
