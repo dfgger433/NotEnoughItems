@@ -583,7 +583,8 @@ internal sealed partial class NeiWindow
     internal bool OrderAndInspectAt(Vector2 pointer)
     {
         if (!_open || _options) return false;
-        var recipe = _recipeTargets.Find(target => target.Heart.Contains(pointer / _scale)).Recipe;
+        pointer /= Mathf.Max(.01f, _scale);
+        var recipe = _recipeTargets.Find(target => target.Actions.CanOrderAt(pointer)).Recipe;
         if (recipe == null) return false;
         BookmarkOrder(recipe, 1, FavoriteProduct(recipe), inspect: true);
         return true;

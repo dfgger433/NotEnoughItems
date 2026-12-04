@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.19
+
+### English
+- Moved the crafting order and dependency shortcuts and their tooltips from the heart to the plus button. The heart only manages favorites. Clicking the plus still opens the native crafting menu when available.
+
+### 中文
+- 将添加配方到订单及查看依赖的快捷键和提示从爱心移到 `+` 按钮；爱心只管理收藏。点击 `+` 仍可在可用时打开原版制作菜单。
+
 ## 0.2.18
 
 ### English

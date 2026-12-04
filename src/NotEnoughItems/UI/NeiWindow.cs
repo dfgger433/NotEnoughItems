@@ -370,8 +370,10 @@ internal sealed partial class NeiWindow
         var hit = _recipeTargets.Find(target => target.Row.Contains(pointer));
         if (_open && hit.Recipe is { } recipe)
         {
-            if (shift && hit.Heart.Contains(pointer))
+            if (hit.Actions.Favorite.Contains(pointer)) return false;
+            if (hit.Actions.Plus.Contains(pointer))
             {
+                if (!shift || !hit.Actions.CanOrderAt(pointer)) return false;
                 BookmarkOrder(recipe, control ? BookmarkQuantity : 1, FavoriteProduct(recipe));
                 return true;
             }

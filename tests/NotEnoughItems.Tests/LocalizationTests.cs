@@ -15,6 +15,19 @@ internal static class LocalizationTests
         Check(catalog.Resolve(category, chinese: false) == "Show category in item tooltips" &&
             catalog.Resolve(category, chinese: true) == "在物品悬浮框中显示类别",
             "The option must describe where the category appears in both shipped languages.");
+        foreach (bool isChinese in new[] { false, true })
+        {
+            string favorite = catalog.Resolve("recipe.favorite_hint", isChinese);
+            string multiOutputFavorite = catalog.Resolve("recipe.favorite_switch_output", isChinese);
+            string order = catalog.Resolve("recipe.order_shortcuts", isChinese, "Q");
+            Check(favorite.Contains(isChinese ? "收藏" : "favorite") && multiOutputFavorite.StartsWith(favorite) &&
+                !multiOutputFavorite.Contains("Shift") && !multiOutputFavorite.Contains(isChinese ? "订单" : "order"),
+                "The heart tooltip must only describe favoriting, including the output choice on multi-output recipes.");
+            string shift = isChinese ? "Shift＋Q" : "Shift+Q";
+            string control = isChinese ? "Ctrl＋" : "Ctrl+";
+            Check(order.StartsWith(shift) && order.Contains("\n" + control + shift),
+                "The plus tooltip must show the rebound order shortcuts, including the quantity modifier.");
+        }
         foreach (var (key, text) in english)
         {
             var en = CompositeFormat.Parse(text);
