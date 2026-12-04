@@ -370,7 +370,8 @@ internal sealed partial class NeiWindow
         {
             bool favorite = ReferenceEquals(FavoriteForProduct(product), recipe);
             if (DrawFavorite(heart, product, favorite, hover,
-                L("recipe.favorite_hint", _plugin.BookmarkKey), clip)) ToggleFavorite(product, RecipeKey(recipe));
+                hover ? BookmarkHelp.FavoriteRows(_plugin.Chinese, BookmarkBinding, recipe.Outputs.Count > 1) : string.Empty,
+                clip)) ToggleFavorite(product, RecipeKey(recipe));
         }
         // The host has no ingredient-fill API on this surface. Its native crafting opener is the transfer equivalent.
         Rect add = grid.Transfer;
