@@ -314,9 +314,9 @@ internal sealed partial class NeiWindow
                     }
                 }
                 if (repaint) _bookmarkCells.Add((slot, current));
-                var details = repaint && hovered == current ? current.Details : null;
-                if (repaint && hovered == current && e.shift && current.Amount > 0)
-                    details = string.Join("\n", new[] { details, BookmarkAmountBreakdown(current) }.Where(s => !string.IsNullOrEmpty(s)));
+                string? details = null;
+                if (repaint && hovered == current)
+                    details = BookmarkSlotHint(current, e, moving);
                 var ingredient = current.Ingredient >= 0 && BookmarkedRecipe(current.Entry.Id) is { } bookmarkedRecipe &&
                     current.Ingredient < bookmarkedRecipe.Inputs.Count ? bookmarkedRecipe.Inputs[current.Ingredient] : null;
                 bool liquidId = current.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase);
@@ -435,6 +435,43 @@ internal sealed partial class NeiWindow
         }
     }
 
+    private string? BookmarkSlotHint(BookmarkCell cell, Event e, bool moving)
+    {
+        string? details = cell.Details;
+        void Add(string? line)
+        {
+            if (!string.IsNullOrEmpty(line)) details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
+        }
+
+        if (e.shift && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
+        if (moving || _options || _layoutEditing || _plugin.NativePointerActive) return details;
+        bool crafting = _plugin.IsCrafting;
+        bool chain = _book.IsChainEnabled(_group, cell.Entry.Group);
+        bool collapsed = _book.IsCollapsed(_group, cell.Entry.Group);
+        var recipe = cell.Entry.IsRecipe ? BookmarkedRecipe(cell.Entry.Id) : null;
+        bool canOpenNative = recipe?.NativeRecipe is { } native && _plugin.CanOpenCrafting(native);
+        bool canCraft = collapsed ? chain : cell.Ingredient < 0 && cell.Entry.IsRecipe ? recipe != null :
+            HasBookmarkProducer(cell, recipe);
+        if (BookmarkHelpHeld(e))
+            Add(BookmarkHelp.SlotRows(crafting, canCraft, canOpenNative, chain && ShowSpawnMissingHelp,
+                collapsed && chain, cell.Ingredient >= 0, _plugin.Chinese, BookmarkBinding));
+        else
+        {
+            if (canCraft) Add(BookmarkCraftHint(page: false));
+            if (canOpenNative) Add(L("bookmark.help.open_native"));
+            Add(BookmarkHelpPrompt);
+        }
+        return details;
+    }
+
+    private bool HasBookmarkProducer(BookmarkCell cell, Recipe? consumer)
+    {
+        var input = cell.Ingredient >= 0 && consumer != null ? consumer.Inputs[cell.Ingredient] : null;
+        return _book.Page(_group).Any(entry => entry.Group == cell.Entry.Group && entry.IsRecipe &&
+            BookmarkedRecipe(entry.Id)?.Outputs.Any(output => SameId(output.BrowseId, cell.Id) &&
+                (input == null || OutputMatches(input, output))) == true);
+    }
+
     private static float BookmarkNavigationButtonWidth(Rect row) => Mathf.Min(row.height, row.width / 4f);
 
     private void DrawBookmarkNavigation(Rect rect, int pages, bool hasEntries)
@@ -470,10 +507,11 @@ internal sealed partial class NeiWindow
         if (!onPageNumber) return;
         string title = L("bookmark.page.title");
         bool chain = _book.IsChainEnabled(_group);
-        if (ShowBookmarkHelp(title, page: true, hasEntries, chain)) return;
+        bool hasUngroupedEntries = hasEntries && _book.Page(_group).Any(entry => entry.Group.Length == 0);
+        if (ShowBookmarkHelp(title, page: true, hasEntries, chain, hasUngroupedEntries)) return;
         if (hasEntries && e.control && PageChainEnabled()) BookmarkPageChainTip(SelectionShiftHeld, middle);
-        else if (hasEntries && chain)
-            BookmarkChainTip(L("bookmark.ungrouped"), new[] { "" }, SelectionShiftHeld, middle);
+        else if (hasUngroupedEntries && chain)
+            BookmarkChainTip(L("bookmark.ungrouped"), new[] { "" }, SelectionShiftHeld, middle, craftPage: true);
         else Tip(title, BookmarkHelpPrompt);
     }
 

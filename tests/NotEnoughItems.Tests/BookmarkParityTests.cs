@@ -611,7 +611,7 @@ internal static class BookmarkParityTests
         })
         {
             language.Value = choice;
-            var tip = buildTip.Invoke(window, ["key", "Chain", new[] { "chain" }, false])!;
+            var tip = buildTip.Invoke(window, ["key", "Chain", new[] { "chain" }, false, null])!;
             var blocks = (IEnumerable)tip.GetType().GetField("Blocks", instance)!.GetValue(tip)!;
             var notes = blocks.Cast<ITuple>().Select(row => (string)row[0]!).ToArray();
             Check(notes.Contains(expected) && !notes.Contains(other), "The chain tooltip must only show the selected language.");

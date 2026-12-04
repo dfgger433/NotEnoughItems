@@ -1,2 +1,2 @@
-Sort items and liquids within each source group by source, name, or category without changing the group order. Item tooltips no longer show raw formatting codes, and NEI and the vanilla inventory can show item categories. ExtraNeeds variants and directly registered liquids remain supported.
-可按来源、名称或类别排列各来源组内的物品和液体，组序不变。物品悬浮框不再显示原始格式代码，NEI 和原版背包都可显示物品类别。保留 ExtraNeeds 变体和直接登记到游戏的液体支持。
+Bookmark and crafting chain tooltips now show relevant crafting, top-up, and recipe selection shortcuts. Hold Alt for more shortcuts, including pull lists and sharing.
+书签和合成链悬浮提示补齐制作、补齐目标和选中原版配方的快捷键。按住 Alt 可查看取料清单、分享等更多快捷键。

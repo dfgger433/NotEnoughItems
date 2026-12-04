@@ -130,7 +130,8 @@ internal sealed partial class NeiWindow
             var help = new Rect(x, viewport.yMax + 1, w, 18);
             NeiSkin.Label(help, BookmarkHelpPrompt, muted: true);
             if (expanded && panel.Contains(Event.current.mousePosition))
-                _bookmarkHelp = (L("chain.tree.help_title"), L("chain.tree.help_rows"));
+                _bookmarkHelp = (L("chain.tree.help_title"), BookmarkHelp.TreeRows(_plugin.Chinese,
+                    ShowLeft && ShowSpawnMissingHelp, BoundKey(_plugin.RecipeKey), BoundKey(_plugin.UsageKey)));
         }
         if (_treeFiltered.Count == 0)
         {

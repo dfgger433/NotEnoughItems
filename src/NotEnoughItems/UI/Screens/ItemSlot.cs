@@ -51,6 +51,8 @@ internal sealed partial class NeiWindow
             {
                 if (amount is { Liquid: true } volume)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("item.volume", volume.FullText);
+                if (catalogSlot && !_options && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
+                    details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("bookmark.help.order_favorite");
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
                     requirementIngredient, amount?.LiquidVolume);
             }

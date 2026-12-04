@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.19
+
+### English
+- Bookmark and chain tooltips now explain Shift+C, Ctrl+Shift+C, and Shift+S on the relevant targets. Hold Alt for more shortcuts, including pull lists and sharing. Page controls distinguish whole-page actions from ungrouped actions, and shortage spawning is only listed when available.
+
+### 中文
+- 书签和合成链会在对应目标上提示 Shift+C、Ctrl+Shift+C 和 Shift+S。按住 Alt 可查看取料清单、分享等更多快捷键。页码区分整页和未分组操作，刷取缺料仅在可用时列出。
+
 ## 0.2.18
 
 ### English
