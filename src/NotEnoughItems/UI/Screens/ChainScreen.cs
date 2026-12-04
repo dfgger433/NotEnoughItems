@@ -21,7 +21,7 @@ internal sealed partial class NeiWindow
     }
 
     private ChainTip? _bookmarkTip, _cachedChainTip, _pinnedChainTip;
-    private static bool BookmarkHelpHeld(Event e) => e.alt || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+    private static bool BookmarkHelpHeld(Event e) => AltHeld(e);
     private string BookmarkHelpPrompt => L("bookmark.help.prompt");
     private (string Title, string Rows)? _bookmarkHelp;
     private Rect _chainTipSource, _chainTipDrawnSource, _chainTipBox;
@@ -317,7 +317,7 @@ internal sealed partial class NeiWindow
     {
         var e = Event.current;
         if (_pinnedChainTip != null || SupportedItemsHit(e.mousePosition)) return;
-        if (e.type == EventType.ScrollWheel && !e.control && !e.alt && source.Equals(_chainTipDrawnSource) && _chainTipMaxOffset > 0)
+        if (e.type == EventType.ScrollWheel && !e.control && !AltHeld(e) && source.Equals(_chainTipDrawnSource) && _chainTipMaxOffset > 0)
         {
             ScrollChainTip(e.delta.y);
             e.Use();
@@ -419,7 +419,7 @@ internal sealed partial class NeiWindow
         if (_pinnedChainTip == null) return;
         if (!CanPinChainTip) { ClearChainTip(); return; }
         bool inside = ChainTipHit(e.mousePosition);
-        if (e.type == EventType.ScrollWheel && (inside || _chainTipMaxOffset > 0 && _chainTipSource.Contains(e.mousePosition) && !e.control && !e.alt))
+        if (e.type == EventType.ScrollWheel && (inside || _chainTipMaxOffset > 0 && _chainTipSource.Contains(e.mousePosition) && !e.control && !AltHeld(e)))
         {
             ScrollChainTip(e.delta.y);
             e.Use();

@@ -49,6 +49,19 @@ static int RunTests()
             Check(book.DropAtEnd(a, "B", false) && a.Group == "" && book.Page("B").Last() == a, "An empty-space drop removes just the selected entry from the bracket.");
         }),
         ("bookmark groups, saved recipe routes and crafting targets", BookmarkParityTests.Run),
+        ("either physical Alt key works when the mouse event omits Alt", () =>
+        {
+            foreach (var key in new[] { KeyCode.LeftAlt, KeyCode.RightAlt })
+            {
+                bool alt = BookmarkKeys.AltHeld(false, held => held == key);
+                Check(BookmarkClicks.Bracket(0, alt, false, false) == BookmarkBracketClick.Ungroup &&
+                    BookmarkClicks.Slot(0, alt, false, true, false, true) == BookmarkSlotClick.Split &&
+                    BookmarkClicks.Slot(0, alt, true, true, false, true) == BookmarkSlotClick.ToggleRecipeCollapse,
+                    $"{key} must supply the modifier for group, slot and recipe clicks.");
+            }
+            Check(BookmarkKeys.AltHeld(true, _ => false) && !BookmarkKeys.AltHeld(false, key => key == KeyCode.LeftControl),
+                "The event flag also counts as Alt. Other keys do not.");
+        }),
         ("legacy Alt-click dissolves a bracket without changing the other bracket clicks", () =>
         {
             Check(BookmarkClicks.Bracket(0, true, false, false) == BookmarkBracketClick.Ungroup &&

@@ -57,9 +57,10 @@ internal sealed partial class NeiWindow
         }
         if (!hover || !interactive) return;
         if (e.type != EventType.MouseDown || (PlayerCamera.main && PlayerCamera.main.dragItem)) return;
-        if (e.button == 2 || e.alt) ToggleBookmark(id);
+        bool alt = AltHeld(e);
+        if (e.button == 2 || alt) ToggleBookmark(id);
         else if (e.button == 0 && requirement >= 0) _expandedRequirement = expanded ? -1 : requirement;
-        else if (CanGiveSlot(catalogSlot, id, item, e.button, e.shift, e.alt)) GiveSlot(item!, e.button);
+        else if (CanGiveSlot(catalogSlot, id, item, e.button, e.shift, alt)) GiveSlot(item!, e.button);
         else if (e.button == 0 || e.button == 1) Lookup(id, e.button == 1);
         e.Use();
     }

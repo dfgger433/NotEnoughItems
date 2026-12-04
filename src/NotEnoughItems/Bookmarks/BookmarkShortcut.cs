@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -33,6 +34,10 @@ internal static class BookmarkClicks
 
 internal static class BookmarkKeys
 {
+    // IMGUI mouse events can omit Alt while the physical key is held.
+    internal static bool AltHeld(bool eventAlt, Func<KeyCode, bool> keyHeld) =>
+        eventAlt || keyHeld(KeyCode.LeftAlt) || keyHeld(KeyCode.RightAlt);
+
     // Keep destructive actions distinct from similarly modified clipboard and navigation shortcuts.
     internal static BookmarkShortcut Resolve(KeyCode key, bool control, bool shift) => (key, control, shift) switch
     {

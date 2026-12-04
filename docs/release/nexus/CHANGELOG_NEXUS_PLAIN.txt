@@ -1,2 +1,2 @@
-Sort items and liquids within each source group by source, name, or category without changing the group order. Item tooltips no longer show raw formatting codes, and NEI and the vanilla inventory can show item categories. ExtraNeeds variants and directly registered liquids remain supported.
-可按来源、名称或类别排列各来源组内的物品和液体，组序不变。物品悬浮框不再显示原始格式代码，NEI 和原版背包都可显示物品类别。保留 ExtraNeeds 变体和直接登记到游戏的液体支持。
+Fixed Alt mouse shortcuts. Alt-left-click a bookmark bracket to dissolve the group, or click a member to move it out. Both actions keep the bookmarks.
+修复 Alt 鼠标组合键。Alt＋左键点击书签括号可以解散分组，点击组内书签可以移出该条目，两种操作都保留书签。

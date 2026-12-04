@@ -268,7 +268,7 @@ internal sealed partial class NeiWindow
                 {
                     BookmarkGesture gesture;
                     if (line.Group.Length == 0) gesture = BookmarkGesture.Range;
-                    else if (e.button == 1 || e.alt && Input.GetKey(KeyCode.RightAlt)) gesture = BookmarkGesture.Shrink;
+                    else if (e.button == 1 || Input.GetKey(KeyCode.RightAlt)) gesture = BookmarkGesture.Shrink;
                     else if (e.shift) gesture = BookmarkGesture.Group;
                     else gesture = BookmarkGesture.Grow;
                     bool fromStart = firstRow && (!lastRow || before);
@@ -279,7 +279,7 @@ internal sealed partial class NeiWindow
                         while (end + 1 < layout.Count && layout[end + 1].Group == line.Group) end++;
                         fromStart = i - start <= end - i;
                     }
-                    _bookmarkDrag = new BookmarkDrag(gesture, rowEdge!, e.mousePosition, fromStart, e.button, e.alt, e.control, e.shift, line);
+                    _bookmarkDrag = new BookmarkDrag(gesture, rowEdge!, e.mousePosition, fromStart, e.button, AltHeld(e), e.control, e.shift, line);
                     e.Use();
                 }
             }
@@ -299,12 +299,12 @@ internal sealed partial class NeiWindow
                     if (e.type == EventType.MouseDown && e.button == 0)
                     {
                         _bookmarkDrag = new BookmarkDrag(e.shift ? BookmarkGesture.SortSlot : BookmarkGesture.Slot,
-                            current, e.mousePosition, before, alt: e.alt, startPage: _bookmarkPage);
+                            current, e.mousePosition, before, alt: AltHeld(e), startPage: _bookmarkPage);
                         e.Use();
                     }
                     else if (e.type == EventType.MouseDown && e.button == 1)
                     {
-                        ClickBookmark(current, 1, e.shift, e.alt);
+                        ClickBookmark(current, 1, e.shift, AltHeld(e));
                         e.Use();
                     }
                     else if (e.type == EventType.MouseDown && e.button == 2)
@@ -362,7 +362,7 @@ internal sealed partial class NeiWindow
             }
             else if (e.control && !moving && (hovered != null || header != null))
             {
-                int delta = direction * (e.alt ? BookmarkQuantity : 1);
+                int delta = direction * (AltHeld(e) ? BookmarkQuantity : 1);
                 bool changed = hovered == null || _book.IsCollapsed(_group, hovered.Entry.Group)
                     ? AdjustBookmarkGroup(hovered?.Entry.Group ?? header!, delta)
                     : AdjustBookmark(hovered.Entry, delta);
@@ -404,7 +404,7 @@ internal sealed partial class NeiWindow
             else if (!moving && header == active.Cell.Entry.Group && !string.IsNullOrEmpty(header) &&
                 active.Gesture is BookmarkGesture.Group or BookmarkGesture.Grow or BookmarkGesture.Shrink)
             {
-                bool changed = BookmarkClicks.Bracket(active.Button, active.Alt, active.Control, active.Gesture == BookmarkGesture.Group) switch
+                bool changed = BookmarkClicks.Bracket(active.Button, active.Alt, active.Control, active.Shift) switch
                 {
                     BookmarkBracketClick.Ungroup => _book.Ungroup(_group, header),
                     BookmarkBracketClick.ToggleChain => _book.ToggleChain(_group, header),
@@ -448,7 +448,7 @@ internal sealed partial class NeiWindow
         bool onPageNumber = middle.Contains(e.mousePosition);
         if (onPageNumber && hasEntries)
         {
-            if (e.type == EventType.MouseDown && (e.button == 1 || e.button == 0 && e.alt))
+            if (e.type == EventType.MouseDown && (e.button == 1 || e.button == 0 && AltHeld(e)))
             {
                 bool changed = e.button == 0 ? _book.ToggleCollapsed(_group) :
                     e.control ? _book.ToggleAllChains(_group) : _book.ToggleChain(_group);
@@ -458,7 +458,7 @@ internal sealed partial class NeiWindow
             else if (e.type == EventType.ScrollWheel && e.control && e.delta.y != 0 && _bookmarkDrag == null)
             {
                 int direction = e.delta.y < 0 ? 1 : -1;
-                if (AdjustBookmarkGroup("", direction * (e.alt ? BookmarkQuantity : 1))) SaveBookmarks();
+                if (AdjustBookmarkGroup("", direction * (AltHeld(e) ? BookmarkQuantity : 1))) SaveBookmarks();
                 e.Use();
             }
         }
