@@ -1,2 +1,2 @@
-Fixed unpickable loose items in single-player with Together 5.5.6 installed, and refreshed backpack rows and crafting-chain stock after spawning, crafting, or dragging items out, even when the container count is unchanged.
-修复安装 Together 5.5.6 时单人游戏落地物品不可交互的问题；刷取、合成扣料或拖出物品后及时更新背包格子与合成链库存，即使容器总件数不变也能识别换入的物品。
+Custom bookmark pages can now be deleted after confirmation. Recipe order and dependency shortcuts moved from the heart to the plus button. Bookmark help now covers vanilla inventory crafting, and either Alt key reliably ungroups bookmarks without deleting them.
+自建书签页可确认删除；配方订单和依赖树快捷键从爱心移至加号；书签提示补齐原版背包制作操作；按住任一侧 Alt 左键点击可可靠地解组或移出条目，不删除书签。

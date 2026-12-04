@@ -31,7 +31,7 @@ internal sealed partial class NeiWindow
     private bool _bookmarksVisible = true;
     private float _scale = 1f, _optionsZoom = 1f;
     private float _width, _height;
-    private string _query = string.Empty, _group = "0", _editGroup = string.Empty;
+    private string _query = string.Empty, _group = BookmarkBook.DefaultPage, _editGroup = string.Empty;
     private string? _selectedRecipeBookmark;
     private int _selectedRecipeIngredient = -1;
     private int _page, _bookmarkPage;
@@ -155,6 +155,7 @@ internal sealed partial class NeiWindow
         ClearChainTip();
         ClearBookmarkHits();
         _bookmarkDrag = null;
+        _confirmBookmarkPageDelete = false;
         StopLayoutEditing();
     }
 
@@ -163,6 +164,7 @@ internal sealed partial class NeiWindow
         ClearItemTooltipInput();
         _productionContext++;
         _bookmarksVisible = !_bookmarksVisible;
+        _confirmBookmarkPageDelete = false;
         ClearBookmarkHits();
         _bookmarkDrag = null;
     }
@@ -172,7 +174,7 @@ internal sealed partial class NeiWindow
         ClearItemTooltipInput();
         ClearChainTip();
         _productionContext++;
-        _open = _treeOpen = _returnToTree = _options = _groups = _searchFocused = false;
+        _open = _treeOpen = _returnToTree = _options = _groups = _searchFocused = _confirmBookmarkPageDelete = false;
         _propertyQuery = null;
         _propertyPage = 0;
         StopLayoutEditing();
@@ -226,6 +228,7 @@ internal sealed partial class NeiWindow
     }
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or GroupControl;
+    private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
     internal string? ItemAt(Vector2 pointer) => ItemTargetAt(pointer).Id;
 
     private (string? Id, RecipeIngredient? Property) ItemTargetAt(Vector2 pointer)
@@ -370,8 +373,10 @@ internal sealed partial class NeiWindow
         var hit = _recipeTargets.Find(target => target.Row.Contains(pointer));
         if (_open && hit.Recipe is { } recipe)
         {
-            if (shift && hit.Heart.Contains(pointer))
+            if (hit.Actions.Favorite.Contains(pointer)) return false;
+            if (hit.Actions.Plus.Contains(pointer))
             {
+                if (!shift || !hit.Actions.CanOrderAt(pointer)) return false;
                 BookmarkOrder(recipe, control ? BookmarkQuantity : 1, FavoriteProduct(recipe));
                 return true;
             }

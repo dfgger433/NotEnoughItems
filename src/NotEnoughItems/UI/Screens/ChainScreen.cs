@@ -22,7 +22,7 @@ internal sealed partial class NeiWindow
     }
 
     private ChainTip? _bookmarkTip, _cachedChainTip, _pinnedChainTip;
-    private static bool BookmarkHelpHeld(Event e) => e.alt || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+    private static bool BookmarkHelpHeld(Event e) => AltHeld(e);
     private string BookmarkHelpPrompt => L("bookmark.help.prompt");
     private (string Title, string Rows)? _bookmarkHelp;
     private Rect _chainTipSource, _chainTipDrawnSource, _chainTipBox;
@@ -305,21 +305,25 @@ internal sealed partial class NeiWindow
     private bool ShowSpawnMissingHelp => _plugin.DebugSpawnMissingMaterials && !_producing && !_layoutEditing &&
         !_plugin.IsCrafting && !_plugin.NativePointerActive && _bookmarkDrag == null && NeiActions.CanGive;
 
+    private bool BookmarkCraftInputAvailable => ShowLeft && !ModalOpen && _bookmarkDrag == null && !_plugin.NativePointerActive;
+    private bool BookmarkCraftSurfaceAvailable => _plugin.IsCrafting || _plugin.IsNativeInventory;
+
     private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true)
     {
         var e = Event.current;
         if (e.type != EventType.Repaint || !BookmarkHelpHeld(e)) return false;
         _bookmarkHelp = (title, BookmarkHelp.Rows(page, hasEntries, chain, _plugin.IsCrafting, _plugin.Chinese,
-            BookmarkBinding, !page && chain && ShowSpawnMissingHelp, hasUngroupedEntries));
+            BookmarkBinding, !page && chain && ShowSpawnMissingHelp, hasUngroupedEntries,
+            showCraft: BookmarkCraftInputAvailable && BookmarkCraftSurfaceAvailable));
         return true;
     }
 
-    private string ChainHelp(ChainTip tip) => tip.CraftPage is bool page
+    private string ChainHelp(ChainTip tip) => tip.CraftPage is bool page && BookmarkCraftInputAvailable
         ? BookmarkCraftHint(page) + "\n" + BookmarkHelpPrompt
         : BookmarkHelpPrompt;
 
     private string BookmarkCraftHint(bool page) => BookmarkHelp.CraftRows(page, _plugin.Chinese) +
-        (_plugin.IsCrafting || _plugin.IsNativeInventory ? string.Empty : "\n" + L("bookmark.help.craft_in_menu"));
+        (BookmarkCraftSurfaceAvailable ? string.Empty : "\n" + L("bookmark.help.craft_in_menu"));
 
     private void BookmarkPageChainTip(bool details, Rect source) => BookmarkChainTip(L("chain.page_title"),
         _book.Page(_group).Select(entry => entry.Group).Distinct().Where(group => _book.IsChainEnabled(_group, group)), details, source);
@@ -328,7 +332,7 @@ internal sealed partial class NeiWindow
     {
         var e = Event.current;
         if (_pinnedChainTip != null || SupportedItemsHit(e.mousePosition)) return;
-        if (e.type == EventType.ScrollWheel && !e.control && !e.alt && source.Equals(_chainTipDrawnSource) && _chainTipMaxOffset > 0)
+        if (e.type == EventType.ScrollWheel && !e.control && !AltHeld(e) && source.Equals(_chainTipDrawnSource) && _chainTipMaxOffset > 0)
         {
             ScrollChainTip(e.delta.y);
             e.Use();
@@ -430,7 +434,7 @@ internal sealed partial class NeiWindow
         if (_pinnedChainTip == null) return;
         if (!CanPinChainTip) { ClearChainTip(); return; }
         bool inside = ChainTipHit(e.mousePosition);
-        if (e.type == EventType.ScrollWheel && (inside || _chainTipMaxOffset > 0 && _chainTipSource.Contains(e.mousePosition) && !e.control && !e.alt))
+        if (e.type == EventType.ScrollWheel && (inside || _chainTipMaxOffset > 0 && _chainTipSource.Contains(e.mousePosition) && !e.control && !AltHeld(e)))
         {
             ScrollChainTip(e.delta.y);
             e.Use();
@@ -597,7 +601,8 @@ internal sealed partial class NeiWindow
     internal bool OrderAndInspectAt(Vector2 pointer)
     {
         if (!_open || _options) return false;
-        var recipe = _recipeTargets.Find(target => target.Heart.Contains(pointer / _scale)).Recipe;
+        pointer /= Mathf.Max(.01f, _scale);
+        var recipe = _recipeTargets.Find(target => target.Actions.CanOrderAt(pointer)).Recipe;
         if (recipe == null) return false;
         BookmarkOrder(recipe, 1, FavoriteProduct(recipe), inspect: true);
         return true;

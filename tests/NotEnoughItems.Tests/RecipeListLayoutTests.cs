@@ -95,6 +95,7 @@ internal static class RecipeListLayoutTests
         var hit = RecipeListLayout.VisibleHit(new Rect(140, 119, 23, 22), viewport, offset);
         Check(hit.Contains(new Vector2(160, 105)) && !hit.Contains(new Vector2(160, 99)) && hit.height == 11);
         Check(RecipeListLayout.VisibleHit(new Rect(30, 0, 23, 22), viewport, offset).height == 0);
+        RecipeActionTargets(viewport);
         Check(Enumerable.Range(0, 6).Select(step => RecipeGridLayout.CandidateIndex(step, 5))
             .SequenceEqual(new[] { 0, 1, 2, 3, 4, 0 }));
         Check(RecipeGridLayout.CandidateIndex(int.MaxValue, 1) == 0);
@@ -133,6 +134,24 @@ internal static class RecipeListLayoutTests
                 Check(grid.VisibleOutputs(grid.Plate, outputs) == (0, Math.Max(1, outputs)));
             }
         }
+    }
+
+    private static void RecipeActionTargets(Rect viewport)
+    {
+        var grid = new RecipeGridLayout(new Rect(0, 0, viewport.width, 0), 9, 2);
+        var offset = viewport.position;
+        var hits = new RecipeActionHits(grid, viewport, offset, hasOutputs: true);
+        Check(hits.Favorite.Contains(grid.Favorite.center + offset) && !hits.CanOrderAt(grid.Favorite.center + offset) &&
+            hits.CanOrderAt(grid.Transfer.center + offset) && !hits.CanOrderAt(grid.Output(0).center + offset),
+            "Only the plus button accepts recipe orders; the favorite and item slot have their own actions.");
+
+        offset.y -= grid.Transfer.center.y;
+        hits = new RecipeActionHits(grid, viewport, offset, hasOutputs: true);
+        var edge = grid.Transfer.center + offset;
+        Check(hits.Favorite.height == 0 && hits.CanOrderAt(edge) && !hits.CanOrderAt(edge - Vector2.up),
+            "A scrolled plus button remains usable only within its visible area.");
+        hits = new RecipeActionHits(grid, viewport, offset, hasOutputs: false);
+        Check(hits.Plus.Contains(edge) && !hits.CanOrderAt(edge), "A recipe with no output cannot be ordered.");
     }
 
     private static bool Near(float a, float b) => Mathf.Abs(a - b) < .01f;

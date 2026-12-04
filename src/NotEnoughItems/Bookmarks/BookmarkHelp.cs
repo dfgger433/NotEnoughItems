@@ -6,7 +6,7 @@ namespace NotEnoughItems;
 internal static class BookmarkHelp
 {
     internal static string Rows(bool page, bool hasEntries, bool chain, bool crafting, bool chinese, string? bookmarkKey,
-        bool spawnMissingEnabled = false, bool hasUngroupedEntries = true)
+        bool spawnMissingEnabled = false, bool hasUngroupedEntries = true, bool showCraft = false)
     {
         var lines = new List<string>();
         void Add(string key, params object[] args) => lines.Add(NeiText.Get(key, chinese, args));
@@ -36,8 +36,8 @@ internal static class BookmarkHelp
             {
                 if (chain)
                 {
-                    if (crafting) lines.Add(CraftRows(page, chinese));
-                    else
+                    if (showCraft) lines.Add(CraftRows(page, chinese));
+                    if (!crafting)
                     {
                         Add(page ? "bookmark.help.page.inspect_ungrouped" : "bookmark.help.group.inspect_tree");
                         Add("bookmark.help.pin_totals");
@@ -63,13 +63,13 @@ internal static class BookmarkHelp
         page ? "bookmark.help.page.craft_targets" : "bookmark.help.craft_targets",
         page ? "bookmark.help.page.craft_missing_targets" : "bookmark.help.craft_missing_targets");
 
-    internal static string SlotRows(bool crafting, bool canCraft, bool canOpenNative, bool spawnMissingEnabled,
+    internal static string SlotRows(bool crafting, bool showCraft, bool canOpenNative, bool spawnMissingEnabled,
         bool removeGroup, bool ingredient, bool chinese, string? bookmarkKey)
     {
         var lines = new List<string>();
         void Add(string key, params object[] args) => lines.Add(NeiText.Get(key, chinese, args));
 
-        if (crafting && canCraft) lines.Add(CraftRows(page: false, chinese));
+        if (showCraft) lines.Add(CraftRows(page: false, chinese));
         if (canOpenNative) Add("bookmark.help.open_native");
         if (!crafting) lines.Add(PullRows(chinese));
         if (!crafting && spawnMissingEnabled) Add("bookmark.help.spawn_missing");
@@ -92,17 +92,10 @@ internal static class BookmarkHelp
         return string.Join("\n", lines);
     }
 
-    internal static string FavoriteRows(bool chinese, string? bookmarkKey, bool multipleOutputs)
+    internal static string OrderRows(bool chinese, string? bookmarkKey)
     {
-        var lines = new List<string> { NeiText.Get("recipe.favorite_click", chinese) };
-        if (multipleOutputs) lines.Add(NeiText.Get("recipe.favorite_cycle", chinese));
-        if (bookmarkKey != null)
-        {
-            lines.Add(NeiText.Get("recipe.favorite_order", chinese, bookmarkKey));
-            lines.Add(NeiText.Get("recipe.favorite_order_quantity", chinese, bookmarkKey));
-        }
-        lines.Add(NeiText.Get("recipe.favorite_order_tree", chinese));
-        return string.Join("\n", lines);
+        string inspect = NeiText.Get("recipe.order_inspect", chinese);
+        return bookmarkKey is null ? inspect : NeiText.Get("recipe.order_shortcuts", chinese, bookmarkKey) + "\n" + inspect;
     }
 
     private static string PullRows(bool chinese) => Join(chinese, "bookmark.help.pull", "bookmark.help.pull_missing");

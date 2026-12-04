@@ -70,35 +70,19 @@ internal sealed partial class NeiWindow
     private Rect _bookmarkNavigation;
     private int _bookmarkLayoutColumns;
     private List<BookmarkRow>? _bookmarkLayout;
+    private bool _confirmBookmarkPageDelete;
 
     private void DrawBookmarkPanel(Rect panel)
     {
         NeiSkin.Background(panel, "bookmarks");
         float x = panel.x + 3, w = panel.width - 6;
-        const float size = NeiLayout.BookmarkControlSize, gap = 2f;
+        const float size = NeiLayout.BookmarkControlSize;
         var paging = new Rect(x, panel.y + 2, w, size);
         float y = paging.yMax + 3;
-        if (_groups && w >= 85f)
-        {
-            float editorButton = Mathf.Min(size - 4f, (w - 22f) / 3f - gap);
-            float editorActions = 3f * (editorButton + gap);
-            _groupRect = new Rect(x, y, w - editorActions, size);
-            _editGroup = NeiSkin.TextField(_groupRect, _editGroup, GroupControl, 32);
-            float first = _groupRect.xMax + gap;
-            if (NeiSkin.IconButton(new Rect(first, y, editorButton, size), "add", L("bookmark.page.open_named"), !string.IsNullOrWhiteSpace(_editGroup)))
-            {
-                string page = _editGroup.Trim();
-                if (_book.EnsurePage(page)) SaveBookmarks();
-                SelectBookmarkGroup(page); _editGroup = string.Empty; _groups = false; _skipFocusFrame = true;
-            }
-            if (NeiSkin.IconButton(new Rect(first + editorButton + gap, y, editorButton, size), "copy",
-                L("bookmark.page.copy"), backed: true)) CopyBookmark(_book.CopyPage(_group));
-            if (NeiSkin.IconButton(new Rect(x + w - editorButton, y, editorButton, size), "paste",
-                L("bookmark.page.paste"), backed: true)) PasteBookmarks();
-            y += size + 4f;
-        }
         var footer = new Rect(x, panel.yMax - size - 4f, w, size);
         bool showFooter = w >= 72f;
+        if (_groups && showFooter) y = DrawBookmarkPageEditor(new Rect(x, y, w, size));
+        if (!showFooter) _confirmBookmarkPageDelete = false;
         float footerButton = BookmarkNavigationButtonWidth(footer);
         // Process drag destinations before the generic MouseUp in the grid. Page arrows
         // remain normal click controls when no bookmark drag is in progress.
@@ -268,7 +252,7 @@ internal sealed partial class NeiWindow
                 {
                     BookmarkGesture gesture;
                     if (line.Group.Length == 0) gesture = BookmarkGesture.Range;
-                    else if (e.button == 1 || e.alt && Input.GetKey(KeyCode.RightAlt)) gesture = BookmarkGesture.Shrink;
+                    else if (e.button == 1 || Input.GetKey(KeyCode.RightAlt)) gesture = BookmarkGesture.Shrink;
                     else if (e.shift) gesture = BookmarkGesture.Group;
                     else gesture = BookmarkGesture.Grow;
                     bool fromStart = firstRow && (!lastRow || before);
@@ -279,7 +263,7 @@ internal sealed partial class NeiWindow
                         while (end + 1 < layout.Count && layout[end + 1].Group == line.Group) end++;
                         fromStart = i - start <= end - i;
                     }
-                    _bookmarkDrag = new BookmarkDrag(gesture, rowEdge!, e.mousePosition, fromStart, e.button, e.alt, e.control, e.shift, line);
+                    _bookmarkDrag = new BookmarkDrag(gesture, rowEdge!, e.mousePosition, fromStart, e.button, AltHeld(e), e.control, e.shift, line);
                     e.Use();
                 }
             }
@@ -299,12 +283,12 @@ internal sealed partial class NeiWindow
                     if (e.type == EventType.MouseDown && e.button == 0)
                     {
                         _bookmarkDrag = new BookmarkDrag(e.shift ? BookmarkGesture.SortSlot : BookmarkGesture.Slot,
-                            current, e.mousePosition, before, alt: e.alt, startPage: _bookmarkPage);
+                            current, e.mousePosition, before, alt: AltHeld(e), startPage: _bookmarkPage);
                         e.Use();
                     }
                     else if (e.type == EventType.MouseDown && e.button == 1)
                     {
-                        ClickBookmark(current, 1, e.shift, e.alt);
+                        ClickBookmark(current, 1, e.shift, AltHeld(e));
                         e.Use();
                     }
                     else if (e.type == EventType.MouseDown && e.button == 2)
@@ -362,7 +346,7 @@ internal sealed partial class NeiWindow
             }
             else if (e.control && !moving && (hovered != null || header != null))
             {
-                int delta = direction * (e.alt ? BookmarkQuantity : 1);
+                int delta = direction * (AltHeld(e) ? BookmarkQuantity : 1);
                 bool changed = hovered == null || _book.IsCollapsed(_group, hovered.Entry.Group)
                     ? AdjustBookmarkGroup(hovered?.Entry.Group ?? header!, delta)
                     : AdjustBookmark(hovered.Entry, delta);
@@ -404,7 +388,7 @@ internal sealed partial class NeiWindow
             else if (!moving && header == active.Cell.Entry.Group && !string.IsNullOrEmpty(header) &&
                 active.Gesture is BookmarkGesture.Group or BookmarkGesture.Grow or BookmarkGesture.Shrink)
             {
-                bool changed = BookmarkClicks.Bracket(active.Button, active.Alt, active.Control, active.Gesture == BookmarkGesture.Group) switch
+                bool changed = BookmarkClicks.Bracket(active.Button, active.Alt, active.Control, active.Shift) switch
                 {
                     BookmarkBracketClick.Ungroup => _book.Ungroup(_group, header),
                     BookmarkBracketClick.ToggleChain => _book.ToggleChain(_group, header),
@@ -445,19 +429,19 @@ internal sealed partial class NeiWindow
 
         if (e.shift && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
         if (moving || _options || _layoutEditing || _plugin.NativePointerActive) return details;
-        bool crafting = _plugin.IsCrafting;
         bool chain = _book.IsChainEnabled(_group, cell.Entry.Group);
         bool collapsed = _book.IsCollapsed(_group, cell.Entry.Group);
         var recipe = cell.Entry.IsRecipe ? BookmarkedRecipe(cell.Entry.Id) : null;
         bool canOpenNative = recipe?.NativeRecipe is { } native && _plugin.CanOpenCrafting(native);
         bool canCraft = collapsed ? chain : cell.Ingredient < 0 && cell.Entry.IsRecipe ? recipe != null :
             HasBookmarkProducer(cell, recipe);
+        bool canGiveCraftHint = canCraft && BookmarkCraftInputAvailable;
         if (BookmarkHelpHeld(e))
-            Add(BookmarkHelp.SlotRows(crafting, canCraft, canOpenNative, chain && ShowSpawnMissingHelp,
-                collapsed && chain, cell.Ingredient >= 0, _plugin.Chinese, BookmarkBinding));
+            Add(BookmarkHelp.SlotRows(_plugin.IsCrafting, canGiveCraftHint && BookmarkCraftSurfaceAvailable,
+                canOpenNative, chain && ShowSpawnMissingHelp, collapsed && chain, cell.Ingredient >= 0, _plugin.Chinese, BookmarkBinding));
         else
         {
-            if (canCraft) Add(BookmarkCraftHint(page: false));
+            if (canGiveCraftHint) Add(BookmarkCraftHint(page: false));
             if (canOpenNative) Add(L("bookmark.help.open_native"));
             Add(BookmarkHelpPrompt);
         }
@@ -485,7 +469,7 @@ internal sealed partial class NeiWindow
         bool onPageNumber = middle.Contains(e.mousePosition);
         if (onPageNumber && hasEntries)
         {
-            if (e.type == EventType.MouseDown && (e.button == 1 || e.button == 0 && e.alt))
+            if (e.type == EventType.MouseDown && (e.button == 1 || e.button == 0 && AltHeld(e)))
             {
                 bool changed = e.button == 0 ? _book.ToggleCollapsed(_group) :
                     e.control ? _book.ToggleAllChains(_group) : _book.ToggleChain(_group);
@@ -495,7 +479,7 @@ internal sealed partial class NeiWindow
             else if (e.type == EventType.ScrollWheel && e.control && e.delta.y != 0 && _bookmarkDrag == null)
             {
                 int direction = e.delta.y < 0 ? 1 : -1;
-                if (AdjustBookmarkGroup("", direction * (e.alt ? BookmarkQuantity : 1))) SaveBookmarks();
+                if (AdjustBookmarkGroup("", direction * (AltHeld(e) ? BookmarkQuantity : 1))) SaveBookmarks();
                 e.Use();
             }
         }
@@ -534,18 +518,83 @@ internal sealed partial class NeiWindow
         return _book.AdjustGroup(_group, group, delta, legacyBatches, targets);
     }
 
+    private float DrawBookmarkPageEditor(Rect row)
+    {
+        const float gap = 2f, rowGap = 4f;
+        float buttonWidth = Mathf.Min(row.height - 4f, (row.width - 22f) / 3f - gap);
+        _groupRect = new Rect(row.x, row.y, row.width - 3f * (buttonWidth + gap), row.height);
+        _editGroup = NeiSkin.TextField(_groupRect, _editGroup, GroupControl, 32);
+        float first = _groupRect.xMax + gap;
+        if (NeiSkin.IconButton(new Rect(first, row.y, buttonWidth, row.height), "add", L("bookmark.page.open_named"),
+            !string.IsNullOrWhiteSpace(_editGroup)))
+        {
+            string page = _editGroup.Trim();
+            bool created = _book.EnsurePage(page);
+            if (created || page == BookmarkBook.DefaultPage || _book.PageNames.Contains(page))
+            {
+                if (created) SaveBookmarks();
+                SelectBookmarkGroup(page);
+                _editGroup = string.Empty;
+                CloseBookmarkPageEditor();
+            }
+        }
+        if (NeiSkin.IconButton(new Rect(first + buttonWidth + gap, row.y, buttonWidth, row.height), "copy",
+            L("bookmark.page.copy"), backed: true)) CopyBookmark(_book.CopyPage(_group));
+        if (NeiSkin.IconButton(new Rect(row.xMax - buttonWidth, row.y, buttonWidth, row.height), "paste",
+            L("bookmark.page.paste"), backed: true)) PasteBookmarks();
+
+        row.y += row.height + rowGap;
+        if (!_groups || !_book.CanRemovePage(_group)) return row.y;
+        if (!_confirmBookmarkPageDelete)
+        {
+            if (NeiSkin.Button(row, L("bookmark.page.delete")))
+            {
+                _confirmBookmarkPageDelete = true;
+                _skipFocusFrame = true;
+            }
+            return row.yMax + rowGap;
+        }
+
+        // Keep the warning readable even when the sidebar is narrow.
+        string warning = L("bookmark.page.delete_warning");
+        var message = new Rect(row.x, row.y, row.width, NeiSkin.TextHeight(warning, row.width));
+        NeiSkin.Text(message, warning);
+        row.y = message.yMax + gap;
+        if (NeiSkin.Button(row, L("bookmark.page.cancel_delete"))) _confirmBookmarkPageDelete = false;
+        row.y += row.height + gap;
+        if (NeiSkin.Button(row, L("bookmark.page.delete_confirm"))) DeleteCurrentBookmarkPage();
+        return row.yMax + rowGap;
+    }
+
+    private void CloseBookmarkPageEditor()
+    {
+        _groups = _confirmBookmarkPageDelete = false;
+        _skipFocusFrame = true;
+    }
+
+    private void DeleteCurrentBookmarkPage()
+    {
+        if (!_confirmBookmarkPageDelete || !_book.RemovePage(_group)) return;
+        SelectBookmarkGroup(BookmarkBook.DefaultPage);
+        CloseBookmarkPageEditor();
+        SaveBookmarks();
+    }
+
     private void DrawBookmarkPages(Rect row, float button)
     {
         var pages = BookmarkPages();
         int index = Array.IndexOf(pages, _group);
         if (NeiSkin.IconButton(new Rect(row.x, row.y, button, row.height), "previous", L("bookmark.page.previous"), pages.Length > 1)) ChangeBookmarkPage(-1);
-        var name = _group == "0" ? L("bookmark.page.default") : _group;
+        var name = _group == BookmarkBook.DefaultPage ? L("bookmark.page.default") : _group;
         if (NeiSkin.Button(new Rect(row.x + button + 2, row.y, row.width - 2 * button - 4, row.height), $"{name}  {index + 1}/{pages.Length}", selected: _groups))
-        { _groups = !_groups; if (!_groups) _skipFocusFrame = true; }
+        {
+            if (_groups) CloseBookmarkPageEditor();
+            else _groups = true;
+        }
         if (NeiSkin.IconButton(new Rect(row.xMax - button, row.y, button, row.height), "next", L("bookmark.page.next"), pages.Length > 1)) ChangeBookmarkPage(1);
     }
 
-    private string[] BookmarkPages() => new[] { "0" }.Concat(_book.PageNames).Append(_group).Distinct(StringComparer.Ordinal).ToArray();
+    private string[] BookmarkPages() => new[] { BookmarkBook.DefaultPage }.Concat(_book.PageNames).Distinct(StringComparer.Ordinal).ToArray();
     private void ChangeBookmarkPage(int delta)
     {
         var pages = BookmarkPages();
@@ -555,6 +604,7 @@ internal sealed partial class NeiWindow
     private void SelectBookmarkGroup(string group)
     {
         _group = group; _bookmarkPage = 0; _bookmarkDrag = null;
+        _confirmBookmarkPageDelete = false;
         InvalidateBookmarkView();
     }
 

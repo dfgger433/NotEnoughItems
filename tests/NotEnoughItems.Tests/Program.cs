@@ -49,6 +49,19 @@ static int RunTests()
             Check(book.DropAtEnd(a, "B", false) && a.Group == "" && book.Page("B").Last() == a, "An empty-space drop removes just the selected entry from the bracket.");
         }),
         ("bookmark groups, saved recipe routes and crafting targets", BookmarkParityTests.Run),
+        ("either physical Alt key works when the mouse event omits Alt", () =>
+        {
+            foreach (var key in new[] { KeyCode.LeftAlt, KeyCode.RightAlt })
+            {
+                bool alt = BookmarkKeys.AltHeld(false, held => held == key);
+                Check(BookmarkClicks.Bracket(0, alt, false, false) == BookmarkBracketClick.Ungroup &&
+                    BookmarkClicks.Slot(0, alt, false, true, false, true) == BookmarkSlotClick.Split &&
+                    BookmarkClicks.Slot(0, alt, true, true, false, true) == BookmarkSlotClick.ToggleRecipeCollapse,
+                    $"{key} must supply the modifier for group, slot and recipe clicks.");
+            }
+            Check(BookmarkKeys.AltHeld(true, _ => false) && !BookmarkKeys.AltHeld(false, key => key == KeyCode.LeftControl),
+                "The event flag also counts as Alt. Other keys do not.");
+        }),
         ("legacy Alt-click dissolves a bracket without changing the other bracket clicks", () =>
         {
             Check(BookmarkClicks.Bracket(0, true, false, false) == BookmarkBracketClick.Ungroup &&
@@ -523,16 +536,22 @@ static void BookmarkShortcutHelp()
         "Each gesture has a separate display row, even when two gestures do the same thing.");
     Check(active.Contains("Shift+Q: remove group") && !active.Any(line => line.StartsWith("Shift+A:")), "Display the current bookmark binding.");
 
-    var page = BookmarkHelp.Rows(page: true, hasEntries: true, chain: true, crafting: true, chinese: true, bookmarkKey: null).Split('\n');
+    var page = BookmarkHelp.Rows(page: true, hasEntries: true, chain: true, crafting: true, chinese: true,
+        bookmarkKey: null, showCraft: true).Split('\n');
     Check(page.Contains("右键：关闭未分组合成链") && page.Contains("Ctrl＋右键：切换整页合成链") &&
         page.Contains("Ctrl＋C：复制整页"), "Do not confuse ungrouped chain actions with entire-page actions.");
     Check(page.Contains("Shift＋C：制作未分组目标") && page.Contains("Ctrl＋Shift＋C：补齐未分组目标") &&
         !page.Any(line => line.StartsWith("T：") || line.Contains("删除") || line.Contains("刷取缺失原料") || line.Contains("取料")),
         "Page crafting targets only the ungrouped lane; inspection, pulls, unbound actions and spawning are not shown.");
     var groupedOnly = BookmarkHelp.Rows(page: true, hasEntries: true, chain: true, crafting: true, chinese: false,
-        bookmarkKey: "A", hasUngroupedEntries: false);
+        bookmarkKey: "A", hasUngroupedEntries: false, showCraft: true);
     Check(groupedOnly.Contains("Ctrl+C: copy this page") && !groupedOnly.Contains("Shift+C:") && !groupedOnly.Contains("Ctrl+L"),
         "An enabled but empty ungrouped lane must not advertise crafting or sharing for other groups.");
+    var backpack = BookmarkHelp.Rows(page: false, hasEntries: true, chain: true, crafting: false, chinese: false,
+        bookmarkKey: "Q", spawnMissingEnabled: true, showCraft: true).Split('\n');
+    Check(backpack.Any(line => line.StartsWith("Shift+C:")) && backpack.Any(line => line.StartsWith("Ctrl+Shift+C:")) &&
+        backpack.Contains("T: inspect the crafting tree") && backpack.Contains("V: show pull list") &&
+        backpack.Contains("Ctrl+Shift+M: spawn missing materials"), "Backpack craft hints coexist with non-production actions.");
     Check(active.Contains("V: show pull list") && active.Contains("Shift+V: show pull list after carried stock") &&
         active.Contains("Ctrl+L or Ctrl+Shift+L: share group to clipboard") && !active.Any(line => line.StartsWith("Shift+C:")),
         "Use real pull and share shortcuts outside the crafting menu.");
@@ -550,10 +569,13 @@ static void BookmarkShortcutHelp()
         Check(Keys(tree).Intersect(new[] { "Ctrl+F", "I", "Backspace" }).Count() == 3 && !tree.Contains("Ctrl+Shift+M") && !tree.Contains("Ctrl＋Shift＋M"),
             "Tree help uses rebound lookups, with no shortcut for a disabled spawn or unbound lookup.");
         Check(Keys(BookmarkHelp.TreeRows(chinese, true, null, "U")).Contains("Ctrl+Shift+M"), "The enabled spawn shortcut appears in tree help.");
-        var order = Keys(BookmarkHelp.FavoriteRows(chinese, "Q", true));
-        Check(order.TakeLast(3).SequenceEqual(new[] { "Shift+Q", "Ctrl+Shift+Q", "Shift+T" }) &&
-            Keys(BookmarkHelp.FavoriteRows(chinese, null, false)).Length == 2,
-            "Favorite help honors the bookmark binding and still shows the separate Shift+T shortcut when it is unbound.");
+        var backpackSlot = Keys(BookmarkHelp.SlotRows(false, true, true, false, false, false, chinese, "Q"));
+        Check(backpackSlot.Take(5).SequenceEqual(new[] { "Shift+C", "Ctrl+Shift+C", "Shift+S", "V", "Shift+V" }),
+            "Backpack slots show crafting, native selection and pull actions in both languages.");
+        var order = Keys(BookmarkHelp.OrderRows(chinese, "Q"));
+        Check(order.SequenceEqual(new[] { "Shift+Q", "Ctrl+Shift+Q", "Shift+T" }) &&
+            Keys(BookmarkHelp.OrderRows(chinese, null)).SequenceEqual(new[] { "Shift+T" }),
+            "Plus button help honors the bookmark binding and still shows Shift+T when it is unbound.");
     }
     var empty = BookmarkHelp.Rows(page: true, hasEntries: false, chain: true, crafting: false, chinese: false, bookmarkKey: "A");
     Check(empty == "Left click: switch grid / queue\nCtrl+V: paste into this page", "Empty pages still allow paste, but no chain actions.");

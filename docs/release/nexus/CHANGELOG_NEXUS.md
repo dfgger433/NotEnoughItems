@@ -4,6 +4,20 @@
 
 ---
 
+## 0.2.21
+
+### English
+- Delete a custom bookmark page from the page manager. Confirming removes its bookmarks, saves the change, and returns you to the protected Default page.
+- Recipe order and dependency shortcuts now belong to the plus button. Clicking it still opens the native crafting menu when available. The heart only manages preferred recipes or ingredients.
+- Contextual shortcut help now covers crafting in the vanilla inventory, distinguishes page-wide actions from ungrouped actions, and shows shortage spawning only when available.
+- Hold either Alt key and left-click a bookmark bracket to ungroup, or click a grouped entry to remove just that entry from its group. This works even if the mouse event omits Alt, and neither action deletes bookmarks.
+
+### 中文
+- 可在页名管理区确认删除自建书签页及其书签。删除会保存，并返回不可删除的默认页。
+- 配方订单和依赖树快捷键移到加号按钮。点击加号仍可在可用时打开原版制作菜单；爱心只管理首选配方或原料。
+- 快捷键提示补齐原版背包中的制作操作，区分整页与未分组操作，并仅在可用时显示缺料刷取。
+- 即使鼠标事件漏报 Alt，按住任一侧 Alt 左键点击书签括号仍可解组，点击组内条目则只移出该条；两种操作都保留书签。
+
 ## 0.2.20
 
 ### English

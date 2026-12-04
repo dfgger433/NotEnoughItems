@@ -20,7 +20,7 @@ internal sealed partial class NeiWindow
     private Vector2 _recipeScroll;
     private readonly RecipeMethodTabPager _methodTabs = new();
     private IReadOnlyList<Recipe> _pageRows = Array.Empty<Recipe>();
-    private readonly List<(Rect Row, Rect Heart, Recipe Recipe)> _recipeTargets = new();
+    private readonly List<(Rect Row, RecipeActionHits Actions, Recipe Recipe)> _recipeTargets = new();
     private readonly List<RecipeDiagramPlan> _pagePlans = new();
 
     private void DrawInspector(RecipePanelLayout panel)
@@ -152,7 +152,7 @@ internal sealed partial class NeiWindow
                 bool selected = _book.IsFavoriteMaterial(item);
                 bool hover = favorite.Contains(Event.current.mousePosition);
                 if (selected || hover) NeiSkin.FavoriteMark(slot, selected, hover);
-                if (DrawFavorite(favorite, item, selected, hover, L("recipe.favorite_material")) &&
+                if (DrawFavorite(favorite, selected, hover, L("recipe.favorite_material")) &&
                     _book.ToggleFavoriteMaterial(item)) SaveBookmarks();
                 labelY = slot.yMax + gap;
             }
@@ -160,10 +160,10 @@ internal sealed partial class NeiWindow
         NeiSkin.Label(new Rect(viewport.x, labelY, viewport.width, labelHeight), L("recipe.no_matching_recipes"), TextAnchor.MiddleCenter, true);
     }
 
-    private bool DrawFavorite(Rect button, string product, bool selected, bool hovered, string hint, Rect? inputClip = null)
+    private bool DrawFavorite(Rect button, bool selected, bool hovered, string hint, Rect? inputClip = null)
     {
         bool clicked = NeiSkin.IconButton(button, "favorite", string.Empty, selected: selected, backed: true, maxIconSize: 10f, inputClip: inputClip);
-        if (hovered) Tip(NativeTooltip.PlainGameText(Display(product)), hint);
+        if (hovered) Tip(hint);
         return clicked;
     }
 
@@ -347,15 +347,15 @@ internal sealed partial class NeiWindow
 
     private void DrawRecipeActions(Rect row, RecipeGridLayout grid, Recipe recipe, Rect viewport, Vector2 offset)
     {
-        Rect heart = recipe.Outputs.Count > 0 ? grid.Favorite : default;
+        bool hasOutputs = recipe.Outputs.Count > 0;
+        var actions = new RecipeActionHits(grid, viewport, offset, hasOutputs);
         var pointer = Event.current.mousePosition + offset;
-        var heartHit = RecipeListLayout.VisibleHit(heart, viewport, offset);
-        bool hover = heartHit.Contains(pointer);
+        bool hover = actions.Favorite.Contains(pointer);
         string? product = FavoriteProduct(recipe);
         var clip = new Rect(viewport.position - offset, viewport.size);
         if (Event.current.type == EventType.Repaint)
         {
-            _recipeTargets.Add((RecipeListLayout.VisibleHit(row, viewport, offset), heartHit, recipe));
+            _recipeTargets.Add((RecipeListLayout.VisibleHit(row, viewport, offset), actions, recipe));
             var (first, end) = grid.VisibleOutputs(clip, recipe.Outputs.Count);
             for (int i = first; i < Math.Min(end, recipe.Outputs.Count); i++)
             {
@@ -369,19 +369,22 @@ internal sealed partial class NeiWindow
         if (product is not null)
         {
             bool favorite = ReferenceEquals(FavoriteForProduct(product), recipe);
-            if (DrawFavorite(heart, product, favorite, hover,
-                hover ? BookmarkHelp.FavoriteRows(_plugin.Chinese, BookmarkBinding, recipe.Outputs.Count > 1) : string.Empty,
-                clip)) ToggleFavorite(product, RecipeKey(recipe));
+            string hint = hover
+                ? L(recipe.Outputs.Any(output => !SameId(output.BrowseId, product)) ? "recipe.favorite_switch_output" : "recipe.favorite_hint")
+                : string.Empty;
+            if (DrawFavorite(grid.Favorite, favorite, hover, hint, clip)) ToggleFavorite(product, RecipeKey(recipe));
         }
-        // The host has no ingredient-fill API on this surface. Its native crafting opener is the transfer equivalent.
-        Rect add = grid.Transfer;
+        // A click opens native crafting when available. Bookmark orders are independent of that menu.
         var native = recipe.NativeRecipe;
         bool enabled = native is not null && _plugin.CanOpenCrafting(native);
-        if (NeiSkin.IconButton(add, "add", L("recipe.open_crafting_menu"), enabled, inputClip: clip) &&
+        if (NeiSkin.IconButton(grid.Transfer, "add", string.Empty, enabled, inputClip: clip) &&
             native is not null && _plugin.OpenCrafting(native))
             CloseRecipe();
-        if (!enabled && RecipeListLayout.VisibleHit(add, viewport, offset).Contains(pointer))
-            Tip(L("recipe.crafting_unavailable"), null);
+        if (actions.Plus.Contains(pointer))
+        {
+            string? shortcuts = hasOutputs ? BookmarkHelp.OrderRows(_plugin.Chinese, BookmarkBinding) : null;
+            Tip(L(enabled ? "recipe.open_crafting_menu" : "recipe.crafting_unavailable"), shortcuts);
+        }
     }
 
     private string? _favoriteProductRecipe, _favoriteProductChoice;
