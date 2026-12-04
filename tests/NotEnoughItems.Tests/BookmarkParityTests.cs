@@ -29,6 +29,7 @@ internal static class BookmarkParityTests
             ClipboardScopesAndRemapsGroups,
             BadClipboardIsAtomic,
 #if RECIPE_TESTS
+            NamedPageDeletionSavesAndReturnsToDefault,
             OrdinaryAndGroupedToolsFollowCarriedStock,
             GroupBalanceStaysWithinSavedRecipes,
             GroupBalanceReusesProductionAndTools,
@@ -570,6 +571,74 @@ internal static class BookmarkParityTests
         Check(!Property<bool>(inputs[0], "IsLiquid") && Property<bool>(inputs[1], "IsLiquid") &&
             Property<bool>(inputs[2], "IsRequirement") && HasDiagnostic(plan, "RequirementUnresolved"),
             "A chosen item uses quality as a threshold, a liquid uses it as strength, and an unmatched tag remains generic.");
+    }
+
+    private static void NamedPageDeletionSavesAndReturnsToDefault()
+    {
+        const string populated = "制作计划", empty = "Empty", retained = "Keep";
+        const string group = "shared";
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var original = new BookmarkBook();
+        Add(original, BookmarkBook.DefaultPage, "item:default");
+        Add(original, populated, "item:loose");
+        Add(original, populated, "recipe/game/filter", group);
+        Add(original, retained, "item:keep", group);
+        original.EnsurePage(empty);
+        original.ToggleCompact(populated);
+        original.ToggleChain(populated, group);
+        original.ToggleCollapsed(retained, group);
+        original.SetFavoriteRoute("item:filter", "recipe/game/filter");
+
+        string path = System.IO.Path.Combine(AppContext.BaseDirectory, $"nei-delete-page-{Guid.NewGuid():N}.cfg");
+        BepInEx.Configuration.ConfigFile OpenConfig() => new(path, saveOnInit: false);
+        try
+        {
+            var config = OpenConfig();
+            config.Bind("Bookmarks", "Entries", "").Value = original.Serialize();
+            var windowType = PluginType("NeiWindow");
+            object window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+            var select = windowType.GetMethod("SelectBookmarkGroup", instance)!;
+            var delete = windowType.GetMethod("DeleteCurrentBookmarkPage", instance)!;
+            var pages = windowType.GetMethod("BookmarkPages", instance)!;
+            var confirm = windowType.GetField("_confirmBookmarkPageDelete", instance)!;
+            var selected = windowType.GetField("_group", instance)!;
+            var book = windowType.GetField("_book", instance)!.GetValue(window)!;
+            var canRemove = book.GetType().GetMethod("CanRemovePage", instance)!;
+            bool CanRemove(string page) => (bool)canRemove.Invoke(book, [page])!;
+            string[] VisiblePages() => (string[])pages.Invoke(window, null)!;
+            string ReadSaved() => OpenConfig().Bind("Bookmarks", "Entries", "").Value;
+
+            select.Invoke(window, [populated]);
+            delete.Invoke(window, null);
+            Check(VisiblePages().Contains(populated) && ReadSaved() == original.Serialize(),
+                "An unconfirmed delete must not change the page list or save.");
+            confirm.SetValue(window, true);
+            select.Invoke(window, [empty]);
+            Check(!(bool)confirm.GetValue(window)!, "Switching pages cancels the pending deletion.");
+            Check(!CanRemove(BookmarkBook.DefaultPage) && !CanRemove("missing"), "Built-in or missing pages cannot be deleted.");
+
+            foreach (string page in new[] { empty, populated })
+            {
+                select.Invoke(window, [page]);
+                Check(CanRemove(page), "Both empty and populated named pages can be deleted.");
+                confirm.SetValue(window, true);
+                delete.Invoke(window, null);
+                Check((string?)selected.GetValue(window) == BookmarkBook.DefaultPage && !VisiblePages().Contains(page),
+                    "Deleting the current page switches to Default and removes it from navigation.");
+            }
+            confirm.SetValue(window, true);
+            delete.Invoke(window, null);
+
+            Check(!(bool)book.GetType().GetMethod("IsCompact", instance)!.Invoke(book, [populated, ""])! &&
+                !(bool)book.GetType().GetMethod("IsChainEnabled", instance)!.Invoke(book, [populated, group])!,
+                "Deleted page and group flags are also cleared in memory.");
+            var reloaded = new BookmarkBook();
+            Check(reloaded.Load(ReadSaved()) && reloaded.PageNames.SequenceEqual(new[] { BookmarkBook.DefaultPage, retained }) &&
+                reloaded.Entries.Select(entry => entry.Id).SequenceEqual(new[] { "item:default", "item:keep" }) &&
+                reloaded.IsCollapsed(retained, group) && reloaded.FavoriteRoute("item:filter") == "recipe/game/filter",
+                "Reload preserves only the other pages, their entries and flags, and global recipe favorites.");
+        }
+        finally { System.IO.File.Delete(path); }
     }
 
     internal static void ChainNotesFollowInterfaceLanguage()

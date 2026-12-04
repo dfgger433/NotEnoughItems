@@ -31,7 +31,7 @@ internal sealed partial class NeiWindow
     private bool _bookmarksVisible = true;
     private float _scale = 1f, _optionsZoom = 1f;
     private float _width, _height;
-    private string _query = string.Empty, _group = "0", _editGroup = string.Empty;
+    private string _query = string.Empty, _group = BookmarkBook.DefaultPage, _editGroup = string.Empty;
     private string? _selectedRecipeBookmark;
     private int _selectedRecipeIngredient = -1;
     private int _page, _bookmarkPage;
@@ -155,6 +155,7 @@ internal sealed partial class NeiWindow
         ClearChainTip();
         ClearBookmarkHits();
         _bookmarkDrag = null;
+        _confirmBookmarkPageDelete = false;
         StopLayoutEditing();
     }
 
@@ -163,6 +164,7 @@ internal sealed partial class NeiWindow
         ClearItemTooltipInput();
         _productionContext++;
         _bookmarksVisible = !_bookmarksVisible;
+        _confirmBookmarkPageDelete = false;
         ClearBookmarkHits();
         _bookmarkDrag = null;
     }
@@ -172,7 +174,7 @@ internal sealed partial class NeiWindow
         ClearItemTooltipInput();
         ClearChainTip();
         _productionContext++;
-        _open = _treeOpen = _returnToTree = _options = _groups = _searchFocused = false;
+        _open = _treeOpen = _returnToTree = _options = _groups = _searchFocused = _confirmBookmarkPageDelete = false;
         _propertyQuery = null;
         _propertyPage = 0;
         StopLayoutEditing();

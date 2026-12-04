@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.19
+
+### English
+- Custom bookmark pages can now be deleted from the page editor after confirmation. Deletion persists across restarts; the Default page is protected.
+
+### 中文
+- 左侧书签栏的自建页现在可在页名管理区确认删除。删除后回到默认页，重启游戏不会恢复已删除的页；默认页不可删除。
+
 ## 0.2.18
 
 ### English

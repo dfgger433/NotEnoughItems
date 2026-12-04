@@ -9,6 +9,7 @@ namespace NotEnoughItems;
 internal sealed class BookmarkBook
 {
     internal const string Format = "nei3";
+    internal const string DefaultPage = "0";
     internal const int MaximumQuantity = 9999;
     private const string PreviousFormat = "nei2";
     private const string RecipePrefix = "recipe/";
@@ -73,6 +74,17 @@ internal sealed class BookmarkBook
     internal Entry? Find(string page, string id, string group) => Entries.Find(entry => entry.Page == page && entry.Id == id && entry.Group == group);
 
     internal bool EnsurePage(string page) => ValidText(page, NameLimit) && _pages.Count < Limit && _pages.TryAdd(page, default);
+
+    internal bool CanRemovePage(string page) => page != DefaultPage && PageNames.Contains(page);
+
+    internal bool RemovePage(string page)
+    {
+        if (!CanRemovePage(page)) return false;
+        _pages.Remove(page);
+        Entries.RemoveAll(entry => entry.Page == page);
+        foreach (var key in _groups.Keys.Where(key => key.Page == page).ToArray()) _groups.Remove(key);
+        return true;
+    }
 
     internal bool IsFavorite(string recipeKey) => TryRecipeKey(recipeKey, out var key) && _favorites.Contains(key);
 
