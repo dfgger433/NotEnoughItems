@@ -67,9 +67,10 @@ internal sealed class TogetherCrafting
     private static FieldInfo? Field(Type? type, string name, BindingFlags flags, Type fieldType) =>
         type?.GetField(name, flags) is { } field && field.FieldType == fieldType ? field : null;
 
-    internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe) => _batch.Start(() =>
+    internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe, bool backpack) => _batch.Start(() =>
     {
-        camera.SelectRecipe(recipe.index);
+        // Request selects its own recipe. Only the open native menu needs the selection UI.
+        if (!backpack) camera.SelectRecipe(recipe.index);
         return Invoke(camera, recipe);
     });
     internal TogetherCraftReply Poll() => _batch.Poll();

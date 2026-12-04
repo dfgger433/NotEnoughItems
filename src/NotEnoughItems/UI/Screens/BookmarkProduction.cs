@@ -8,7 +8,7 @@ namespace NotEnoughItems;
 
 internal sealed partial class NeiWindow
 {
-    // A request owns a snapshot of a particular page, catalog and native crafting panel.
+    // A request owns a snapshot of a particular page, catalog and game surface.
     // Invalidate it even if the player closes and reopens the same page between batches.
     private int _productionContext;
     private bool _producing;
@@ -27,7 +27,7 @@ internal sealed partial class NeiWindow
     internal bool HandleBookmarkCraft(Vector2 pointer, bool topUp)
     {
         pointer /= _scale;
-        if (!ShowLeft || _options || !_left.Contains(pointer)) return false;
+        if (!ShowLeft || ModalOpen || _bookmarkDrag != null || !_left.Contains(pointer)) return false;
         var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
         string? group = cell?.Entry.Group ?? _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
         if (group == null && _bookmarkNavigation.Contains(pointer)) group = string.Empty;
@@ -39,7 +39,9 @@ internal sealed partial class NeiWindow
             return true;
         }
         var camera = PlayerCamera.main;
-        if (!camera || !camera.craftingPanel || !camera.craftingPanel.activeInHierarchy)
+        if (!camera || !camera.body || !_plugin.OverlayActive) return false;
+        bool backpack = _plugin.IsNativeInventory;
+        if (!backpack && !_plugin.IsCrafting)
         {
             Status(L("bookmark.craft.open_panel_first"));
             return true;
@@ -95,19 +97,22 @@ internal sealed partial class NeiWindow
         int generation = _productionContext;
         string page = _group;
         var body = camera.body;
-        var panel = camera.craftingPanel;
+        var surface = backpack ? camera.radialMenu.gameObject : camera.craftingPanel;
         var world = WorldGeneration.world;
         int revision = _catalog.Revision;
         _producing = true;
         _plugin.StartCoroutine(Run());
         return true;
 
+        bool ContextValid() => generation == _productionContext && _group == page && ShowLeft && !ModalOpen && _bookmarkDrag == null &&
+            camera && PlayerCamera.main == camera && camera.body == body && WorldGeneration.world == world &&
+            _catalog.Revision == revision && _plugin.OverlayActive && !_plugin.NativePointerActive &&
+            (backpack ? _plugin.IsNativeInventory && camera.radialMenu && camera.radialMenu.gameObject == surface :
+                _plugin.IsCrafting && camera.craftingPanel == surface);
+
         IEnumerator Run()
         {
-            var job = BookmarkCrafting.Execute(plan, Status, () => generation == _productionContext && _group == page && ShowLeft &&
-                _plugin.isActiveAndEnabled && _plugin.IsCrafting && !_options && !_plugin.NativePointerActive && camera && PlayerCamera.main == camera &&
-                camera.body == body && camera.craftingPanel == panel && panel && panel.activeInHierarchy && WorldGeneration.world == world &&
-                !PauseHandler.paused && _catalog.Revision == revision, route, PreferredMaterials);
+            var job = BookmarkCrafting.Execute(plan, Status, ContextValid, route, backpack, PreferredMaterials);
             try
             {
                 while (true)

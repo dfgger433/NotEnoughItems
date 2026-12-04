@@ -1,2 +1,2 @@
-Sort items and liquids within each source group by source, name, or category without changing the group order. Item tooltips no longer show raw formatting codes, and NEI and the vanilla inventory can show item categories. ExtraNeeds variants and directly registered liquids remain supported.
-可按来源、名称或类别排列各来源组内的物品和液体，组序不变。物品悬浮框不再显示原始格式代码，NEI 和原版背包都可显示物品类别。保留 ExtraNeeds 变体和直接登记到游戏的液体支持。
+Craft directly from recipe bookmarks and enabled chains in the vanilla inventory. Together requires a compatible version of NEI on the host. If support is unconfirmed, NEI displays a message and leaves materials untouched.
+可在原版背包中用配方书签和已启用的合成链一键合成。Together 房主需安装支持此功能的 NEI。未确认房主支持时会提示，材料不变。

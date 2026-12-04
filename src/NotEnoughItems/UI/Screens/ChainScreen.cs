@@ -12,11 +12,12 @@ internal sealed partial class NeiWindow
     private readonly Dictionary<string, (BookmarkChainBalanceResult Plan, Dictionary<BookmarkBook.Entry, BookmarkChainBalanceStep> Steps)> _bookmarkBalance = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Recipe> _bookmarkRecipes = new(StringComparer.Ordinal);
     private int _bookmarkRecipeRevision = -1;
-    private sealed class ChainTip(string key, bool details, string title, string hint,
+    private sealed class ChainTip(string key, bool details, string title, string hint, bool? craftPage,
         List<(string Title, IReadOnlyList<BookmarkChainBalanceAmount> Items, Color? Tint, BookmarkBook.Entry? Entry)> blocks)
     {
         internal readonly string Key = key, Title = title, Hint = hint;
         internal readonly bool Details = details;
+        internal readonly bool? CraftPage = craftPage;
         internal readonly List<(string Title, IReadOnlyList<BookmarkChainBalanceAmount> Items, Color? Tint, BookmarkBook.Entry? Entry)> Blocks = blocks;
     }
 
@@ -295,25 +296,35 @@ internal sealed partial class NeiWindow
         bool chain = _book.IsChainEnabled(_group, group);
         string title = chain ? L("chain.group_title") : L("bookmark.group.title");
         if (ShowBookmarkHelp(title, page: false, hasEntries: true, chain)) return;
-        if (chain) BookmarkChainTip(title, new[] { group }, details, source);
+        if (chain) BookmarkChainTip(title, new[] { group }, details, source, craftPage: false);
         else Tip(title, BookmarkHelpPrompt);
     }
 
-    private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain)
+    private string? BookmarkBinding => _plugin.BookmarkKeyBound ? _plugin.BookmarkKey : null;
+    private static string? BoundKey(string key) => key == nameof(KeyCode.None) ? null : key;
+    private bool ShowSpawnMissingHelp => _plugin.DebugSpawnMissingMaterials && !_producing && !_layoutEditing &&
+        !_plugin.IsCrafting && !_plugin.NativePointerActive && _bookmarkDrag == null && NeiActions.CanGive;
+
+    private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true)
     {
         var e = Event.current;
         if (e.type != EventType.Repaint || !BookmarkHelpHeld(e)) return false;
         _bookmarkHelp = (title, BookmarkHelp.Rows(page, hasEntries, chain, _plugin.IsCrafting, _plugin.Chinese,
-            _plugin.BookmarkKeyBound ? _plugin.BookmarkKey : null, _plugin.DebugSpawnMissingMaterials));
+            BookmarkBinding, !page && chain && ShowSpawnMissingHelp, hasUngroupedEntries));
         return true;
     }
 
-    private string WithBookmarkHelpPrompt(string hint) => hint + "\n" + BookmarkHelpPrompt;
+    private string ChainHelp(ChainTip tip) => tip.CraftPage is bool page
+        ? BookmarkCraftHint(page) + "\n" + BookmarkHelpPrompt
+        : BookmarkHelpPrompt;
+
+    private string BookmarkCraftHint(bool page) => BookmarkHelp.CraftRows(page, _plugin.Chinese) +
+        (_plugin.IsCrafting || _plugin.IsNativeInventory ? string.Empty : "\n" + L("bookmark.help.craft_in_menu"));
 
     private void BookmarkPageChainTip(bool details, Rect source) => BookmarkChainTip(L("chain.page_title"),
         _book.Page(_group).Select(entry => entry.Group).Distinct().Where(group => _book.IsChainEnabled(_group, group)), details, source);
 
-    private void BookmarkChainTip(string title, IEnumerable<string> groups, bool details, Rect source)
+    private void BookmarkChainTip(string title, IEnumerable<string> groups, bool details, Rect source, bool? craftPage = null)
     {
         var e = Event.current;
         if (_pinnedChainTip != null || SupportedItemsHit(e.mousePosition)) return;
@@ -328,15 +339,15 @@ internal sealed partial class NeiWindow
         string[] selected = groups.ToArray();
         string key = title + "\n" + string.Join("\n", selected);
         var tip = _cachedChainTip;
-        if (tip == null || tip.Key != key || tip.Details != details)
+        if (tip == null || tip.Key != key || tip.Details != details || tip.CraftPage != craftPage)
         {
             _chainTipOffset = _chainTipMaxOffset = 0;
-            _cachedChainTip = tip = BuildChainTip(key, title, selected, details);
+            _cachedChainTip = tip = BuildChainTip(key, title, selected, details, craftPage);
         }
         _chainTipSource = source;
         if (tip.Blocks.Count == 0)
         {
-            Tip(tip.Title, WithBookmarkHelpPrompt(tip.Hint));
+            Tip(tip.Title, tip.Hint + "\n" + ChainHelp(tip));
             return;
         }
         _bookmarkTip = tip;
@@ -348,7 +359,7 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private ChainTip BuildChainTip(string key, string title, string[] selected, bool details)
+    private ChainTip BuildChainTip(string key, string title, string[] selected, bool details, bool? craftPage = null)
     {
         var plans = selected.Select(group => BookmarkBalance(group).Plan).ToArray();
         var blocks = new List<(string Title, IReadOnlyList<BookmarkChainBalanceAmount> Items, Color? Tint, BookmarkBook.Entry? Entry)>();
@@ -383,7 +394,7 @@ internal sealed partial class NeiWindow
         string hint = details ? L("chain.tip.steps_hint") : L("chain.tip.hold_shift_hint");
         if (blocks.Count == 0) hint = L("chain.tip.empty") + (notes.Length == 0 ? "" : "\n" + string.Join("\n", notes));
         else if (notes.Length != 0) blocks.Add((string.Join(" · ", notes), Array.Empty<BookmarkChainBalanceAmount>(), null, null));
-        return new ChainTip(key, details, title, hint, blocks);
+        return new ChainTip(key, details, title, hint, craftPage, blocks);
     }
 
     private bool CanPinChainTip => ShowLeft && !_options && !_plugin.IsCrafting && !_plugin.NativePointerActive &&
@@ -450,17 +461,20 @@ internal sealed partial class NeiWindow
             _chainTipOffset = _chainTipMaxOffset = 0;
             return false;
         }
-        const float heading = 19, rowsTop = 59, pad = 6;
+        const float heading = 19, pad = 6;
+        string help = ChainHelp(tip);
         float slot = 31 * IconScale;
         var viewport = new Rect(pad, pad, _width - 2 * pad, _height - 2 * pad);
-        if (viewport.width < slot + 2 * pad || viewport.height < rowsTop + heading + slot + pad)
-        {
-            ClearChainTip();
-            Tip(tip.Title, WithBookmarkHelpPrompt(tip.Hint));
-            return false;
-        }
         int columns = Math.Min(11, (int)((viewport.width - 2 * pad) / slot));
         float width = columns * slot + 2 * pad;
+        float helpHeight = NeiSkin.TextHeight(help, width - 2 * pad);
+        float rowsTop = 42 + helpHeight;
+        if (columns < 1 || viewport.height < rowsTop + heading + slot + pad)
+        {
+            ClearChainTip();
+            Tip(tip.Title, tip.Hint + "\n" + help);
+            return false;
+        }
         var blocks = tip.Blocks;
         var counts = blocks.Select(block => block.Items.Count).ToArray();
         int rowCount = counts.Sum(count => Math.Max(1, (count + columns - 1) / columns));
@@ -484,7 +498,7 @@ internal sealed partial class NeiWindow
             NeiSkin.Label(new Rect(pad, 4, width - 2 * pad - (showPageMarker ? 81 : 0), 20), tip.Title);
             NeiSkin.Label(new Rect(pad, 22, width - 2 * pad, 18), pinned ?
                 L("chain.tip.pinned_hint") : tip.Hint, muted: true);
-            NeiSkin.Label(new Rect(pad, 39, width - 2 * pad, 17), BookmarkHelpPrompt, muted: true);
+            NeiSkin.Text(new Rect(pad, 39, width - 2 * pad, helpHeight), help);
             float top = rowsTop;
             int previous = -1;
             foreach (var (section, start, count) in BookmarkBoardPaging.Rows(counts, columns).Skip(_chainTipOffset))

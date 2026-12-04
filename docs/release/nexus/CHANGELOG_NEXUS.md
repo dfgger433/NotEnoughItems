@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.19
+
+### English
+- Press Shift+C over a recipe bookmark or an enabled crafting chain in the vanilla inventory to craft it, or Ctrl+Shift+C to top up its quantity. Together requires a compatible version of NEI on the host. If NEI cannot confirm host support, it displays a message and leaves materials untouched.
+
+### 中文
+- 在原版背包中，悬停配方书签或启用的合成链，按 Shift+C 一键合成，或按 Ctrl+Shift+C 补齐目标数量。Together 房主需安装支持此功能的 NEI。未确认房主支持时会提示，材料不变。
+
 ## 0.2.18
 
 ### English

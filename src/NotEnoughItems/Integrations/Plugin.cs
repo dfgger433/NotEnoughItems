@@ -86,7 +86,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
     }
 
-    private bool OverlayActive => isActiveAndEnabled && _enabled.Value && _surface.IsCurrent(_active, _host);
+    internal bool OverlayActive => isActiveAndEnabled && _enabled.Value && _surface.IsCurrent(_active, _host);
     internal bool NativePointerActive => _nativePressFrame == Time.frameCount ||
         (PlayerCamera.main && PlayerCamera.main.dragItem);
     internal bool CanShieldPointer => OverlayActive && !NativePointerActive;
@@ -339,6 +339,7 @@ public sealed class Plugin : BaseUnityPlugin
         // Apply between GUI events, never while a control or scroll view is drawing.
         if (_window != null) NeiSkin.SelectPack(TexturePack);
         if (_harmony is { } harmony) TogetherCheats.Update(harmony, Logger);
+        TogetherCraftCapability.Update(Logger);
         ReadInput();
     }
 
@@ -611,6 +612,7 @@ public sealed class Plugin : BaseUnityPlugin
     private void OnDisable()
     {
         TogetherCheats.Suspend();
+        TogetherCraftCapability.Suspend();
         _surface?.SetInputShield(transform, false);
         _window?.ResetView();
         _window?.Hide();

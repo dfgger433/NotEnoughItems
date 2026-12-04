@@ -7,18 +7,19 @@ using UnityEngine;
 
 namespace NotEnoughItems;
 
-/// <summary>Runs bookmark batches through the open native crafting panel. Never spawns or consumes items directly.</summary>
+/// <summary>Runs bookmark batches through the game's recipe or Together's normal crafting flow.</summary>
 internal static class BookmarkCrafting
 {
     private const int OrderLimit = 10000;
     private const float ReceiptWaitSeconds = 20f;
+    private const float HostProbeWaitSeconds = 4f;
     private const float IngredientSyncWaitSeconds = 5f;
     private const float TogetherPollInterval = .2f;
     private static Harmony? _observer;
     private static Receipt? _pending;
 
     internal static IEnumerator Execute(BookmarkChainBalanceResult plan, Action<string> completed, Func<bool> contextValid,
-        IReadOnlyList<BookmarkChainBalanceEntry> route, IReadOnlyCollection<string>? favorites = null)
+        IReadOnlyList<BookmarkChainBalanceEntry> route, bool backpack, IReadOnlyCollection<string>? favorites = null)
     {
         string L(string key, params object[] args) => NeiText.Get(key, Plugin.Instance?.Chinese == true, args);
         if (plan.Diagnostics.Any(d => d.Code is BookmarkChainDiagnosticCode.Cycle or BookmarkChainDiagnosticCode.InvalidRecipe or BookmarkChainDiagnosticCode.MissingRecipe))
@@ -52,6 +53,37 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.together_pins_unsupported"));
             yield break;
         }
+        // Confirm support before the first backpack batch. A missing reply never triggers crafting.
+        if (backpack && together != null && !TogetherCraftCapability.IsHost(session))
+        {
+            var probe = TogetherCraftCapability.Begin(session);
+            if (probe == null)
+            {
+                completed(L("bookmark.craft.backpack_host_unconfirmed"));
+                yield break;
+            }
+            try
+            {
+                completed(L("bookmark.craft.backpack_checking_host"));
+                var deadline = Time.realtimeSinceStartup + HostProbeWaitSeconds;
+                while (!probe.Confirmed && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    if (!ValidSession())
+                    {
+                        completed(ContextChanged());
+                        yield break;
+                    }
+                }
+                if (!probe.Confirmed)
+                {
+                    completed(L("bookmark.craft.backpack_host_unconfirmed"));
+                    yield break;
+                }
+                completed(L("bookmark.craft.order_running"));
+            }
+            finally { TogetherCraftCapability.End(probe); }
+        }
         var preferred = favorites ?? Array.Empty<string>();
         int made = 0, attempts = 0;
         string reason = "";
@@ -81,7 +113,7 @@ internal static class BookmarkCrafting
                         if (reason.Length != 0) break;
                     }
                     attempts++;
-                    var reply = together.Submit(camera, native);
+                    var reply = together.Submit(camera, native, backpack);
                     if (reply.Status == TogetherCraftStatus.Pending)
                     {
                         var receiptDeadline = Time.realtimeSinceStartup + ReceiptWaitSeconds;
@@ -106,10 +138,15 @@ internal static class BookmarkCrafting
                 { reason = L("bookmark.craft.missing_inputs", step.Recipe.Name); break; }
                 if (!EnsureObserver()) { reason = L("bookmark.craft.verification_unavailable"); break; }
 
-                camera.SelectRecipe(native.index);
+                if (!backpack) camera.SelectRecipe(native.index);
                 var receipt = new Receipt(native, camera.body, pins, preferred);
                 _pending = receipt;
-                try { attempts++; camera.TryCraft(); }
+                try
+                {
+                    attempts++;
+                    if (backpack) native.TryMake();
+                    else camera.TryCraft();
+                }
                 finally { _pending = null; }
                 if (!receipt.Produced)
                 {
@@ -125,7 +162,8 @@ internal static class BookmarkCrafting
         completed(L("bookmark.craft.produced", made, reason));
 
         bool ValidContext() => contextValid() && camera && camera.body && camera.body.alive && camera.body.conscious && !camera.dragItem &&
-            camera.craftingPanel && camera.craftingPanel.activeInHierarchy && WorldGeneration.world && !WorldGeneration.world.cutsceneActive;
+            (backpack ? camera.radialOpen : camera.craftingPanel && camera.craftingPanel.activeInHierarchy) &&
+            WorldGeneration.world && !WorldGeneration.world.cutsceneActive && !WorldGeneration.world.generatingWorld;
 
         bool ValidSession()
         {

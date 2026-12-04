@@ -103,6 +103,7 @@ static int RunTests()
 #if RECIPE_TESTS
         ("NEI exposes only recipe and cheat modes", NeiModeContract),
         ("the installed Together binds the directional NEI cheat callbacks and native console input hook", TogetherCheatSmoke.Run),
+        ("backpack crafting requires a matching current-session host reply and binds Together callbacks", TogetherCraftCapabilitySmoke.Run),
         ("the installed JUC dictionary provides catalog pinyin", () =>
         {
             string provider = Path.Combine(AppContext.BaseDirectory, "JustUnknownCharacters.dll");
@@ -523,9 +524,35 @@ static void BookmarkShortcutHelp()
     var page = BookmarkHelp.Rows(page: true, hasEntries: true, chain: true, crafting: true, chinese: true, bookmarkKey: null).Split('\n');
     Check(page.Contains("右键：关闭未分组合成链") && page.Contains("Ctrl＋右键：切换整页合成链") &&
         page.Contains("Ctrl＋C：复制整页"), "Do not confuse ungrouped chain actions with entire-page actions.");
-    Check(page.Contains("Shift＋C：制作目标") && page.Contains("Ctrl＋Shift＋C：补齐目标数量") &&
-        !page.Any(line => line.StartsWith("T：") || line.Contains("删除") || line.Contains("刷取缺失原料")),
-        "Crafting uses production shortcuts; unbound actions are hidden and spawning stays out of page and crafting help.");
+    Check(page.Contains("Shift＋C：制作未分组目标") && page.Contains("Ctrl＋Shift＋C：补齐未分组目标") &&
+        !page.Any(line => line.StartsWith("T：") || line.Contains("删除") || line.Contains("刷取缺失原料") || line.Contains("取料")),
+        "Page crafting targets only the ungrouped lane; inspection, pulls, unbound actions and spawning are not shown.");
+    var groupedOnly = BookmarkHelp.Rows(page: true, hasEntries: true, chain: true, crafting: true, chinese: false,
+        bookmarkKey: "A", hasUngroupedEntries: false);
+    Check(groupedOnly.Contains("Ctrl+C: copy this page") && !groupedOnly.Contains("Shift+C:") && !groupedOnly.Contains("Ctrl+L"),
+        "An enabled but empty ungrouped lane must not advertise crafting or sharing for other groups.");
+    Check(active.Contains("V: show pull list") && active.Contains("Shift+V: show pull list after carried stock") &&
+        active.Contains("Ctrl+L or Ctrl+Shift+L: share group to clipboard") && !active.Any(line => line.StartsWith("Shift+C:")),
+        "Use real pull and share shortcuts outside the crafting menu.");
+
+    foreach (bool chinese in new[] { false, true })
+    {
+        static string[] Keys(string rows) => rows.Replace('＋', '+').Split('\n').Select(line => line.Split(':', '：')[0]).ToArray();
+        var craft = Keys(BookmarkHelp.SlotRows(true, true, true, true, false, false, chinese, "Q"));
+        Check(craft.SequenceEqual(new[] { "Shift+C", "Ctrl+Shift+C", "Shift+S", "Ctrl+C", "Ctrl+L", "Ctrl+Shift+L", "Q", "Ctrl+V" }),
+            "Craftable slots show the same production, native selection and clipboard chords in both languages.");
+        var browse = Keys(BookmarkHelp.SlotRows(false, false, false, true, false, true, chinese, "Q"));
+        Check(browse.SequenceEqual(new[] { "V", "Shift+V", "Ctrl+Shift+M", "Ctrl+C", "Ctrl+L", "Ctrl+Shift+L", "Shift+Q", "Ctrl+V" }),
+            "Ingredient slots outside crafting show pulls and never invent a plain bookmark removal or native selection action.");
+        string tree = BookmarkHelp.TreeRows(chinese, false, "I", null);
+        Check(Keys(tree).Intersect(new[] { "Ctrl+F", "I", "Backspace" }).Count() == 3 && !tree.Contains("Ctrl+Shift+M") && !tree.Contains("Ctrl＋Shift＋M"),
+            "Tree help uses rebound lookups, with no shortcut for a disabled spawn or unbound lookup.");
+        Check(Keys(BookmarkHelp.TreeRows(chinese, true, null, "U")).Contains("Ctrl+Shift+M"), "The enabled spawn shortcut appears in tree help.");
+        var order = Keys(BookmarkHelp.FavoriteRows(chinese, "Q", true));
+        Check(order.TakeLast(3).SequenceEqual(new[] { "Shift+Q", "Ctrl+Shift+Q", "Shift+T" }) &&
+            Keys(BookmarkHelp.FavoriteRows(chinese, null, false)).Length == 2,
+            "Favorite help honors the bookmark binding and still shows the separate Shift+T shortcut when it is unbound.");
+    }
     var empty = BookmarkHelp.Rows(page: true, hasEntries: false, chain: true, crafting: false, chinese: false, bookmarkKey: "A");
     Check(empty == "Left click: switch grid / queue\nCtrl+V: paste into this page", "Empty pages still allow paste, but no chain actions.");
 }
