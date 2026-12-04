@@ -368,7 +368,7 @@ internal sealed class GameSurface
         Patch(harmony, log, typeof(PlayerCamera), "HandleDragging", nameof(FilterNativeDrag), priority: Priority.First);
         Patch(harmony, log, typeof(PlayerCamera), "HandleStartDragging", nameof(SkipPointer), nameof(RecordNativeDrag));
         Patch(harmony, log, typeof(PlayerCamera), "HandleWhileDragging", nameof(SkipWhileDragging));
-        Patch(harmony, log, typeof(PlayerCamera), "TryPerformWorldActions", nameof(SkipWorldDropThroughOverlay));
+        Patch(harmony, log, typeof(PlayerCamera), "TryPerformWorldActions", nameof(SkipWorldDropThroughOverlay), nameof(RefreshAfterWorldDrop));
         Patch(harmony, log, typeof(PlayerCamera), "HandleMouseOver", nameof(SkipHover));
         var darkMethod = AccessTools.Method(typeof(GlobalDark), nameof(GlobalDark.HandleTooltip));
         if (darkMethod != null)
@@ -510,8 +510,54 @@ internal sealed class GameSurface
 
     // Some real slots only accept certain items. If the native handler rejects a
     // slot below NEI, it must not turn that rejection into a world drop instead.
-    private static bool SkipWorldDropThroughOverlay(PlayerCamera __instance) =>
-        __instance != PlayerCamera.main || Plugin.Instance?.PointerOverOverlay != true;
+    private static bool SkipWorldDropThroughOverlay(PlayerCamera __instance, out (Item? Item, Transform? Parent) __state)
+    {
+        __state = default;
+        if (__instance != PlayerCamera.main) return true;
+        if (Plugin.Instance?.PointerOverOverlay == true) return false;
+        if (__instance.dragItem) __state = (__instance.dragItem, __instance.dragItem.transform.parent);
+        return true;
+    }
+
+    private static void RefreshAfterWorldDrop(PlayerCamera __instance, (Item? Item, Transform? Parent) __state)
+    {
+        var (item, parent) = __state;
+        if (parent && (!item || item!.transform.parent != parent))
+            Plugin.Instance?.QueueInventoryRefresh(__instance);
+    }
+
+    internal static void RefreshContainerRows(PlayerCamera camera)
+    {
+        // Vanilla only compares childCount, so a replacement can leave the same number
+        // of children but different item references in the visible container buttons.
+        var box = camera.currentContainer;
+        if (!box || !camera.containerMenu || !camera.containerMenu.activeInHierarchy) return;
+        if (!ContainerRowsMatch(ListedItems(), Contents())) camera.RepopulateContainer();
+
+        IEnumerable<int> ListedItems()
+        {
+            foreach (var row in camera.containerUnloadButtons)
+                yield return row && row.TryGetComponent<InvButton>(out var button) && button.refItem
+                    ? button.refItem.GetInstanceID() : 0;
+        }
+
+        IEnumerable<int> Contents()
+        {
+            // Include inactive children: Together may put items in a bag to sleep.
+            foreach (Transform child in box.transform)
+                if (child.TryGetComponent<Item>(out var item) && item) yield return item.GetInstanceID();
+        }
+    }
+
+    internal static bool ContainerRowsMatch(IEnumerable<int> listed, IEnumerable<int> contents)
+    {
+        var items = new HashSet<int>();
+        foreach (int id in listed)
+            if (id == 0 || !items.Add(id)) return false;
+        foreach (int id in contents)
+            if (!items.Remove(id)) return false;
+        return items.Count == 0;
+    }
 
     internal static void ClearNativeDrag(PlayerCamera camera)
     {

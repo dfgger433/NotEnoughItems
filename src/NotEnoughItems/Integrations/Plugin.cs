@@ -67,6 +67,9 @@ public sealed class Plugin : BaseUnityPlugin
     private float _nextRefresh;
     private int _updatedFrame = -1;
     private int _bindingFrame = -1;
+    private int _inventoryRefreshFrame = -1;
+    private PlayerCamera? _inventoryRefreshCamera;
+    private Body? _inventoryRefreshBody;
     internal IReadOnlyList<(ConfigEntry<KeyCode> Entry, string LabelKey)> ShortcutBindings { get; private set; } = null!;
 
     internal bool SuppressNativeTooltip
@@ -191,7 +194,31 @@ public sealed class Plugin : BaseUnityPlugin
     /// <summary>Retries the catalog scan from the settings diagnostics page.</summary>
     internal void RetryCatalogRefresh() => _window.RetryCatalogRefresh(Logger);
 
-    internal void RefreshBookmarkStock() => _window.RefreshBookmarkStock();
+    internal void QueueInventoryRefresh(PlayerCamera camera)
+    {
+        _inventoryRefreshCamera = camera;
+        _inventoryRefreshBody = camera.body;
+        _inventoryRefreshFrame = Time.frameCount;
+    }
+
+    private void RefreshChangedInventory()
+    {
+        if (_inventoryRefreshFrame < 0 || _inventoryRefreshFrame == Time.frameCount) return;
+        var camera = _inventoryRefreshCamera;
+        var body = _inventoryRefreshBody;
+        if (camera && camera == PlayerCamera.main && body && camera.body == body && camera.dragItem) return;
+        _inventoryRefreshFrame = -1;
+        _inventoryRefreshCamera = null;
+        _inventoryRefreshBody = null;
+        if (!camera || camera != PlayerCamera.main || !body || camera.body != body) return;
+
+        try
+        {
+            GameSurface.RefreshContainerRows(camera!);
+            _window.RefreshBookmarkStock();
+        }
+        catch (Exception error) { Logger.LogWarning("Could not refresh the changed inventory: " + error.Message); }
+    }
 
     internal static ConfigEntry<SpawnMode> BindSpawnMode(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnMode",
         SpawnMode.Nei, "Single-player cheat delivery. Nei stows without replacing gear; SpawnToPlayer uses vanilla automatic pickup.");
@@ -240,6 +267,7 @@ public sealed class Plugin : BaseUnityPlugin
         _enabled.SettingChanged += OnVisibilityChanged;
         MirrorVisibility();
         GameSurface.InstallPatches(_harmony, Logger);
+        TogetherOfflineItemSimulation.Install(_harmony, Logger);
         ConnectCompatibilityContent();
         Logger.LogInfo("Not Enough Items loaded; CUCoreLib settings registered.");
     }
@@ -494,6 +522,8 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_window == null) return;
         if (_enabled.Value) DetectSurface(refresh: true);
+        // Let the native Update finish its count-based refresh and world-item simulation first.
+        RefreshChangedInventory();
         var dragCamera = _observedDragCamera;
         if (!dragCamera || dragCamera != PlayerCamera.main || !GameSurface.NativeDragCleanupAllowed(dragCamera!) ||
             (!dragCamera!.dragItem && (!dragCamera.dragImage || !dragCamera.dragImage.enabled)))

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.2.20
+
+### English
+- Fixed loose items sometimes becoming unpickable after spawning, crafting, or dropping in single-player with Together 5.5.6 installed. Multiplayer item synchronization is unchanged.
+- Refresh backpack rows and crafting-chain stock after spawning, crafting, or dragging items out. Replacements are detected even if the container still holds the same number of items.
+
+### 中文
+- 修复安装 Together 5.5.6 时，单人游戏中刷取、合成或丢出的部分物品落地后不可交互的问题。联机物品同步保持不变。
+- 刷取、合成扣料或拖出物品后更新背包格子与合成链库存，即使容器总件数不变也能识别换入的物品。
+
 ## 0.2.19
 
 ### English

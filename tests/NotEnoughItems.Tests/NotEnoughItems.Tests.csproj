@@ -40,7 +40,7 @@
     <Reference Include="0Harmony" HintPath="$(GameRoot)/BepInEx/core/0Harmony.dll" />
     <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)/UnityEngine.UI.dll" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(ManagedDir)/Unity.TextMeshPro.dll" />
-    <Compile Include="TooltipSmoke.cs;SurfaceSmoke.cs;CatalogQuantityTests.cs;GuiArtworkTests.cs;TogetherCheatSmoke.cs;TogetherCraftCapabilitySmoke.cs;CompatibilityContentTests.cs" />
+    <Compile Include="TooltipSmoke.cs;SurfaceSmoke.cs;CatalogQuantityTests.cs;GuiArtworkTests.cs;TogetherCheatSmoke.cs;TogetherCraftCapabilitySmoke.cs;CompatibilityContentTests.cs;InventoryMutationSmoke.cs" />
     <None Include="$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll;$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll"
       Link="Together/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
       Condition="Exists('$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll') and Exists('$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll')" />

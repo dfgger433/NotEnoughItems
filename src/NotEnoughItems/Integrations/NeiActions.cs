@@ -207,13 +207,8 @@ internal static class NeiActions
                 error = GiveOffline(camera, item, amount, prefabId, custom, out int given, out int left);
                 delivered += given;
                 dropped += left;
-                if (error != null)
-                {
-                    Plugin.Instance?.RefreshBookmarkStock();
-                    return Text("chain.spawn.partial", delivered, dropped, error);
-                }
+                if (error != null) return Text("chain.spawn.partial", delivered, dropped, error);
             }
-            Plugin.Instance?.RefreshBookmarkStock();
             return Text("chain.spawn.complete", delivered, dropped);
         }
         catch (Exception error)
@@ -337,6 +332,11 @@ internal static class NeiActions
             if (instance) UnityEngine.Object.Destroy(instance);
             LogFailure("Give", error);
             return Text("actions.error.partial_give", delivered, amount, itemId);
+        }
+        finally
+        {
+            // Even a partially completed batch may already have changed the inventory.
+            Plugin.Instance?.QueueInventoryRefresh(camera);
         }
     }
 

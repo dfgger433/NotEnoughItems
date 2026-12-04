@@ -147,7 +147,12 @@ internal static class BookmarkCrafting
                     if (backpack) native.TryMake();
                     else camera.TryCraft();
                 }
-                finally { _pending = null; }
+                finally
+                {
+                    _pending = null;
+                    // Destroy is deferred by Unity; refresh against the settled stock next frame.
+                    Plugin.Instance?.QueueInventoryRefresh(camera);
+                }
                 if (!receipt.Produced)
                 {
                     reason = receipt.Rejected ? L("bookmark.craft.inputs_changed") :
