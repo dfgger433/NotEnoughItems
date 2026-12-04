@@ -1,2 +1,2 @@
-Custom bookmark pages can now be deleted after confirmation. Recipe order and dependency shortcuts moved from the heart to the plus button. Bookmark help now covers vanilla inventory crafting, and either Alt key reliably ungroups bookmarks without deleting them.
-自建书签页可确认删除；配方订单和依赖树快捷键从爱心移至加号；书签提示补齐原版背包制作操作；按住任一侧 Alt 左键点击可可靠地解组或移出条目，不删除书签。
+Hold Alt and drag a grouped bookmark with the left mouse button to move only that bookmark out of its group. A click no longer detaches it, and the other bookmarks stay grouped.
+按住 Alt 用左键拖动组内书签，只移出该条目。单击不再移出，原组其余书签保持不变。

@@ -64,7 +64,7 @@ internal static class BookmarkHelp
         page ? "bookmark.help.page.craft_missing_targets" : "bookmark.help.craft_missing_targets");
 
     internal static string SlotRows(bool crafting, bool showCraft, bool canOpenNative, bool spawnMissingEnabled,
-        bool removeGroup, bool ingredient, bool chinese, string? bookmarkKey)
+        bool removeGroup, bool ingredient, bool chinese, string? bookmarkKey, bool grouped)
     {
         var lines = new List<string>();
         void Add(string key, params object[] args) => lines.Add(NeiText.Get(key, chinese, args));
@@ -73,6 +73,7 @@ internal static class BookmarkHelp
         if (canOpenNative) Add("bookmark.help.open_native");
         if (!crafting) lines.Add(PullRows(chinese));
         if (!crafting && spawnMissingEnabled) Add("bookmark.help.spawn_missing");
+        if (grouped) Add("bookmark.help.slot.detach");
         Add("bookmark.help.slot.copy");
         Add("bookmark.help.slot.share_item");
         Add("bookmark.help.slot.share_bookmark");

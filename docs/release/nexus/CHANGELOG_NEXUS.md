@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.22
+
+### English
+- Hold Alt and drag a grouped bookmark with the left mouse button to move only that bookmark out of its group, without joining another group. A click no longer detaches it. The other bookmarks stay grouped, and the shortcut help now describes the drag.
+
+### 中文
+- 按住 Alt 用左键拖动组内书签，只移出该条目，不会并入其他组。单击不再移出，原组其余书签保持不变，快捷键提示已改为拖动操作。
+
 ## 0.2.21
 
 ### English
