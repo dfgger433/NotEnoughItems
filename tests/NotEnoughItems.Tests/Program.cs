@@ -22,6 +22,7 @@ static int RunTests()
         ("minus excludes plain and prefixed terms", ExcludedSearch),
         ("screen rectangles round-trip between bottom-left and top-left", ScreenConversion),
         ("shared overlay regions match the reference pixels and scale with the viewport", OverlayLayout),
+        ("the NEI close button stays in the top-right corner clear of the catalog and its drag handle", CloseOverlayLayout),
         ("inspectors stay in the viewport and the recipe panel is vertically centered", InspectorLayout),
         ("options center on screen regardless of the inventory or terminal anchor", OptionsLayout),
         ("expanded dropdowns always open downward and push overlapping controls down", DropDownMenuLayout),
@@ -406,6 +407,32 @@ static void OverlayLayout()
             Check(!left.Overlaps(tools) && !left.Overlaps(right) && footer.yMin > right.yMax, "Regions must not collide.");
         }
     }
+}
+
+static void CloseOverlayLayout()
+{
+    foreach (var (width, height) in new[] { (2560, 1440), (1280, 720), (640, 480), (360, 640), (3440, 1440) })
+    foreach (float zoom in new[] { .7f, 1f, 1.4f })
+    {
+        float scale = NeiLayout.GuiScale(width, height, zoom, bookmarkWidth: 120, catalogWidth: 120);
+        var viewport = new Vector2(width / scale, height / scale);
+        Rect close = NeiLayout.CloseOverlayButton(viewport.x);
+        Check(close.width == close.height && close.height >= 20f && close.yMin > 0f &&
+            close.yMax < viewport.y && close.xMin > viewport.x / 2f && close.xMax < viewport.x,
+            "The close button stays fully visible in the upper-right of the scaled viewport.");
+        foreach (int y in new[] { -6, 0, 5 })
+        {
+            var (left, catalog, _, footer) = NeiLayout.Overlay(viewport.x, viewport.y, 120, 120, y);
+            var offset = NeiLayout.PanelOffset(catalog, footer, viewport, new Vector2(1000, -1000), right: true, left.width);
+            Rect moved = NeiLayout.Translate(catalog, offset);
+            Check(close.yMax < NeiLayout.MoveHandle(moved).yMin && !close.Overlaps(moved) &&
+                !close.Overlaps(NeiLayout.LayoutDoneHandle(left, moved)),
+                "Even the highest possible catalog drag must keep its handle below Close and leave Done separate.");
+        }
+    }
+
+    Check(ModernityFrames.HasWidgetBackplate("close") && ModernityFrames.Find("close")?.ResourcePath == NeiAssets.StatesAtlas,
+        "The close button must use the existing atlas icon and the shared widget backplate.");
 }
 
 static void InspectorLayout()

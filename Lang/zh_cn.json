@@ -330,6 +330,7 @@
   "options.tab.keys": "按键",
   "options.tab.layout": "布局",
   "options.title": "NEI 选项",
+  "overlay.close": "关闭 NEI",
   "recipe.any_matching_item": "任意匹配物品",
   "recipe.back": "返回 · 退格键",
   "recipe.back_hint": "右键返回",

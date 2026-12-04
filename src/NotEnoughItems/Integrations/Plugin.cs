@@ -80,9 +80,8 @@ public sealed class Plugin : BaseUnityPlugin
                 (ConsoleScript.instance && ConsoleScript.instance.active) || !OverlayActive) return false;
             var mouse = Input.mousePosition;
             var pointer = new Vector2(mouse.x, Screen.height - mouse.y);
-            // The recipe header is an active control strip, not an underlying item slot.
-            // A native tooltip drawn above IMGUI can conceal both its label and buttons.
-            if (_window.RecipeNavigationHit(pointer)) return true;
+            // A native tooltip drawn above IMGUI can conceal the recipe navigation or close button.
+            if (_window.RecipeNavigationHit(pointer) || _window.CloseOverlayHit(pointer)) return true;
             if (!_window.NativeTooltipHit(pointer)) return false;
             bool nativeUiTooltip = !string.IsNullOrEmpty(UIUtil.GetUITooltip(UIUtil.GetEventSystemRaycastResults()).Item1);
             return NativeTooltip.Suppress(overlayActive: true, pointerOverVisibleRegion: true, nativeUiTooltipVisible: nativeUiTooltip);
@@ -109,7 +108,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             if (!OverlayActive) return false;
             var point = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            return _window.OptionsHit(point) || _window.RecipeNavigationHit(point) || _window.CandidatePopupHit(point) ||
+            return _window.CloseOverlayHit(point) || _window.OptionsHit(point) || _window.RecipeNavigationHit(point) || _window.CandidatePopupHit(point) ||
                 _window.ItemTooltipPopupHit(point) || _window.Hit(point) && (_active != GameSurface.Kind.Terminal || !_bounds.Contains(point));
         }
     }
@@ -332,9 +331,9 @@ public sealed class Plugin : BaseUnityPlugin
         }
     }
 
-    private void SetOverlayVisible(bool visible)
+    internal void SetOverlayVisible(bool visible)
     {
-        // Both the native setting and the toggle key share this persistent value.
+        // The native setting, the toggle key and the close button share this persistent value.
         // Never save settings.json to change unrelated game rows.
         _enabled.Value = visible;
     }
@@ -452,7 +451,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
         bool control = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
         bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-        if (_window.ItemTooltipPopupHit(mouse)) return;
+        if (_window.CloseOverlayHit(mouse) || _window.ItemTooltipPopupHit(mouse)) return;
         bool candidatePopup = _window.CandidatePopupHit(mouse);
         if (!candidatePopup && TryBookmarkKey(mouse, control, shift))
         {
@@ -622,7 +621,8 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_active == GameSurface.Kind.Terminal || !Input.GetKeyDown(KeyBinds.GetBind("iteminteract"))) return false;
         var pointer = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-        return !_window.OptionsHit(pointer) && !_window.RecipeNavigationHit(pointer) && !_window.CandidatePopupHit(pointer) &&
+        return !_window.CloseOverlayHit(pointer) && !_window.OptionsHit(pointer) && !_window.RecipeNavigationHit(pointer) &&
+            !_window.CandidatePopupHit(pointer) &&
             !_window.ItemTooltipPopupHit(pointer) && _surface.HoveredItem(_active, forDrag: true) != null;
     }
 

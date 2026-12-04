@@ -26,6 +26,7 @@ internal sealed partial class NeiWindow
     private string[] _lookupContents = Array.Empty<string>();
     private readonly List<(Rect Rect, string? Id, RecipeIngredient? Property)> _itemTargets = new();
     private Rect _left, _right, _catalogControls, _center, _inspector, _optionsBounds, _searchRect, _groupRect;
+    private Rect _closeOverlayButton;
     private NeiLayout.ToolButtons _leftTools;
     private NeiLayout.CatalogPanel _catalogLayout;
     private bool _bookmarksVisible = true;
@@ -104,6 +105,7 @@ internal sealed partial class NeiWindow
         _scale = NeiLayout.GuiScale(Screen.width, Screen.height, scale, _bookmarkWidth.Value, _catalogWidth.Value);
         _width = Screen.width / _scale;
         _height = Screen.height / _scale;
+        _closeOverlayButton = _plugin.IsCrafting ? default : NeiLayout.CloseOverlayButton(_width);
         _center = new Rect(center.position / _scale, center.size / _scale);
         PositionPanels();
     }
@@ -143,7 +145,7 @@ internal sealed partial class NeiWindow
 
     internal void Hide()
     {
-        _left = _right = _catalogControls = _inspector = _optionsBounds = _searchRect = _groupRect = default;
+        _left = _right = _catalogControls = _inspector = _optionsBounds = _searchRect = _groupRect = _closeOverlayButton = default;
         _leftTools = default;
         _catalogLayout = default;
         _recipePanel = default;
@@ -205,7 +207,8 @@ internal sealed partial class NeiWindow
         pointer /= Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(pointer)) return true;
         if (_plugin.IsCrafting) return (ShowLeft && _left.Contains(pointer)) || SupportedItemsHit(pointer);
-        return LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) || (ModalOpen && ActiveInspectorBounds.Contains(pointer)) || (ShowLeft && _left.Contains(pointer)) ||
+        return _closeOverlayButton.Contains(pointer) || LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
+            (ModalOpen && ActiveInspectorBounds.Contains(pointer)) || (ShowLeft && _left.Contains(pointer)) ||
             (ShowRight && (_right.Contains(pointer) || _catalogControls.Contains(pointer))) || _searchRect.Contains(pointer) ||
             _leftTools.Hit(pointer, !HideBookmarksForDrag);
     }
@@ -226,6 +229,7 @@ internal sealed partial class NeiWindow
         return _searchRect.Contains(pointer) || _groupRect.Contains(pointer) ||
             (ShowRight && (_catalogLayout.Search.Contains(pointer) || _catalogLayout.Quantity.Contains(pointer)));
     }
+    internal bool CloseOverlayHit(Vector2 pointer) => _closeOverlayButton.Contains(pointer / Mathf.Max(.01f, _scale));
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
@@ -564,6 +568,16 @@ internal sealed partial class NeiWindow
         {
             // IMGUI's clip stack maps mouse events into the scaled GUI coordinate system.
             if (_scale != 1f) GUIUtility.ScaleAroundPivot(Vector2.one * _scale, Vector2.zero);
+            bool overClose = _closeOverlayButton.Contains(e.mousePosition);
+            string? closeTooltip = _closeOverlayButton.width > 0f ? L("overlay.close") : null;
+            bool canClose = !_plugin.NativePointerActive;
+            // Give the overlay action priority over any pinned tooltip that reaches the corner.
+            if (closeTooltip != null && NeiSkin.IconButton(_closeOverlayButton, "close", closeTooltip, enabled: canClose))
+            {
+                _plugin.SetOverlayVisible(false);
+                return;
+            }
+            if (overClose && e.type is (EventType.MouseDown or EventType.ScrollWheel)) e.Use();
             bool layoutPointer = _layoutEditing && (_layoutDrag.HasValue ||
                 LayoutEditHit(e.mousePosition) && !LayoutEditDone.Contains(e.mousePosition));
             HandleLayoutInput(e);
@@ -600,7 +614,14 @@ internal sealed partial class NeiWindow
                 var guiSize = new Vector2(_width, _height);
                 if (_status != null && Time.unscaledTime < _statusUntil)
                     NeiSkin.Tooltip(new Vector2(Mathf.Max(15, _center.xMin), Mathf.Max(8, _height - 72)), guiSize, _status);
-                if (_bookmarkHelp is { } help && !ChainTipHit(e.mousePosition) && !SupportedItemsHit(e.mousePosition))
+                if (overClose && canClose && closeTooltip != null)
+                {
+                    ClearItemTooltipInput();
+                    ClearChainTip();
+                    ClearSupportedItemsTip();
+                    NeiSkin.Tooltip(e.mousePosition, guiSize, closeTooltip);
+                }
+                else if (_bookmarkHelp is { } help && !ChainTipHit(e.mousePosition) && !SupportedItemsHit(e.mousePosition))
                 {
                     // Hidden popups must not intercept clicks while the shortcut help is displayed.
                     _chainTipBox = _supportedItemsBox = default;

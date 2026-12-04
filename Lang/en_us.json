@@ -330,6 +330,7 @@
   "options.tab.keys": "Keys",
   "options.tab.layout": "Layout",
   "options.title": "NEI options",
+  "overlay.close": "Close NEI",
   "recipe.any_matching_item": "Any matching item",
   "recipe.back": "Back · Backspace",
   "recipe.back_hint": "Right-click to go back",

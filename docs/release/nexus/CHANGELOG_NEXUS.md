@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.23
+
+### English
+- Click the top-right close button to hide NEI without closing the inventory or Inventory Terminal. Press O by default to show it again. The recipe Back arrow still navigates back.
+
+### 中文
+- 点击右上角关闭按钮可隐藏整个 NEI，不关闭背包或库存终端。默认按 O 恢复显示，配方页的返回箭头行为不变。
+
 ## 0.2.22
 
 ### English

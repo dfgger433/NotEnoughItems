@@ -6,7 +6,7 @@ internal static class ButtonVisualTests
     internal static void Input()
     {
         Check(Do(EventType.MouseDown) == ButtonInput.Capture && Do(EventType.MouseUp, owns: true) == ButtonInput.Click,
-            "An ordinary button, including recipe Back, clicks only on its owned left release.");
+            "Ordinary buttons, including recipe Back and overlay Close, click only on their owned left release.");
         Check(Do(EventType.MouseUp) == ButtonInput.None && Do(EventType.MouseDown, button: 1) == ButtonInput.None &&
             Do(EventType.MouseDown, inside: false) == ButtonInput.None && Do(EventType.MouseDown, canCapture: false) == ButtonInput.None &&
             Do(EventType.MouseDown, enabled: false) == ButtonInput.None,

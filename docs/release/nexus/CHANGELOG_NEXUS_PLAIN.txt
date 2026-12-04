@@ -1,2 +1,2 @@
-Hold Alt and drag a grouped bookmark with the left mouse button to move only that bookmark out of its group. A click no longer detaches it, and the other bookmarks stay grouped.
-按住 Alt 用左键拖动组内书签，只移出该条目。单击不再移出，原组其余书签保持不变。
+Click the top-right close button to hide NEI without closing the inventory or Inventory Terminal. Press O by default to show it again. The recipe Back arrow still navigates back.
+点击右上角关闭按钮可隐藏整个 NEI，不关闭背包或库存终端。默认按 O 恢复显示，配方页的返回箭头行为不变。
