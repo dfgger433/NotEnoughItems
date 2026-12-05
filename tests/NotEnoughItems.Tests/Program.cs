@@ -162,6 +162,7 @@ static int RunTests()
         ("multi-digit quantities parse, clamp and survive config reload", CatalogQuantityTests.Run),
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
         ("missing-material spawning is opt-in and the setting persists", MissingSpawnOptIn),
+        ("requiring the crafting panel is opt-in, persists and only blocks backpack crafting", RequireCraftingPanelOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
         ("temporary bottles hold only the selected liquid at native capacity", FullTemporaryBottle),
         ("bookmark chain reports raw requirements and reuses byproducts across targets", BookmarkChainBalances),
@@ -1129,6 +1130,62 @@ static void MissingSpawnOptIn()
         entry = Reload();
         Check(entry.Value, "Reload preserves the opt-in.");
         entry.Value = false;
+        Check(!Reload().Value, "Reload preserves the opt-out.");
+    }
+    finally { File.Delete(path); }
+}
+
+static void RequireCraftingPanelOptIn()
+{
+    string path = Path.Combine(AppContext.BaseDirectory, $"nei-crafting-panel-opt-in-{Guid.NewGuid():N}.cfg");
+    const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    const System.Reflection.BindingFlags staticMethod = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+    var pluginType = typeof(Plugin);
+    var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(pluginType);
+    var bind = pluginType.GetMethod("BindDebugRequireCraftingPanel", staticMethod)!;
+    var configField = pluginType.GetField("_debugRequireCraftingPanel", instance)!;
+    var toggle = pluginType.GetProperty("DebugRequireCraftingPanel", instance)!;
+    var active = pluginType.GetField("_active", instance)!;
+    var windowType = pluginType.Assembly.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
+    var window = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(windowType);
+    windowType.GetField("_plugin", instance)!.SetValue(window, plugin);
+    var canCraft = windowType.GetProperty("BookmarkCraftSurfaceAvailable", instance)!;
+
+    BepInEx.Configuration.ConfigEntry<bool> Reload()
+    {
+        var entry = (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null,
+            [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
+        configField.SetValue(plugin, entry);
+        return entry;
+    }
+
+    void CheckSurfaces(bool backpackAllowed)
+    {
+        foreach (var (surface, expected) in new[]
+        {
+            ("Inventory", backpackAllowed), ("Crafting", true), ("Terminal", false), ("Closed", false)
+        })
+        {
+            active.SetValue(plugin, Enum.Parse(active.FieldType, surface));
+            Check(Equals(canCraft.GetValue(window), expected),
+                $"Expected bookmark crafting on {surface} to be {expected} with backpack crafting allowed: {backpackAllowed}.");
+        }
+    }
+
+    try
+    {
+        var entry = Reload();
+        Check(entry.Definition.Section == "NotEnoughItems" && entry.Definition.Key == "DebugRequireCraftingPanel" && !entry.Value,
+            "The debug option defaults off, leaving backpack crafting enabled.");
+        CheckSurfaces(backpackAllowed: true);
+
+        toggle.SetValue(plugin, true);
+        CheckSurfaces(backpackAllowed: false);
+        Check(Reload().Value, "Reload preserves the requirement to open the crafting panel.");
+        CheckSurfaces(backpackAllowed: false);
+
+        toggle.SetValue(plugin, false);
+        CheckSurfaces(backpackAllowed: true);
         Check(!Reload().Value, "Reload preserves the opt-out.");
     }
     finally { File.Delete(path); }

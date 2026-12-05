@@ -276,6 +276,7 @@
   "options.debug.preview_methods_help": "打开配方或用途查询，测试制作方式切换。预览页签不含实际配方。",
   "options.debug.refresh_failed": "目录刷新失败；请查看日志。",
   "options.debug.refresh_success": "目录刷新完成。",
+  "options.debug.require_crafting_panel": "书签合成须先打开原版制作栏",
   "options.debug.retry_catalog": "重试刷新目录",
   "options.debug.spawn_missing_materials": "允许刷取合成链缺失原料",
   "options.debug.title": "开发调试",

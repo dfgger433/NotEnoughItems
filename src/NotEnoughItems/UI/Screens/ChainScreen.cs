@@ -306,7 +306,6 @@ internal sealed partial class NeiWindow
         !_plugin.IsCrafting && !_plugin.NativePointerActive && _bookmarkDrag == null && NeiActions.CanGive;
 
     private bool BookmarkCraftInputAvailable => ShowLeft && !ModalOpen && _bookmarkDrag == null && !_plugin.NativePointerActive;
-    private bool BookmarkCraftSurfaceAvailable => _plugin.IsCrafting || _plugin.IsNativeInventory;
 
     private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true)
     {

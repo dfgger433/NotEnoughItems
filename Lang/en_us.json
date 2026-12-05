@@ -276,6 +276,7 @@
   "options.debug.preview_methods_help": "Open a recipe or usage lookup to test method switching. Preview tabs contain no real recipes.",
   "options.debug.refresh_failed": "Catalog refresh failed; see the log.",
   "options.debug.refresh_success": "Catalog refresh completed.",
+  "options.debug.require_crafting_panel": "Require crafting menu for bookmarks",
   "options.debug.retry_catalog": "Retry catalog refresh",
   "options.debug.spawn_missing_materials": "Allow spawning missing chain materials",
   "options.debug.title": "Developer diagnostics",

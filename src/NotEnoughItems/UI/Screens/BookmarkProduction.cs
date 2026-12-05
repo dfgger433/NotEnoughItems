@@ -13,6 +13,9 @@ internal sealed partial class NeiWindow
     private int _productionContext;
     private bool _producing;
 
+    private bool BookmarkCraftSurfaceAvailable =>
+        _plugin.IsCrafting || (_plugin.IsNativeInventory && !_plugin.DebugRequireCraftingPanel);
+
     internal bool OpenBookmarkInCrafting(Vector2 pointer)
     {
         pointer /= _scale;
@@ -35,12 +38,12 @@ internal sealed partial class NeiWindow
         if (_book.IsCollapsed(_group, group)) cell = null;
         var camera = PlayerCamera.main;
         if (!camera || !camera.body || !_plugin.OverlayActive) return false;
-        bool backpack = _plugin.IsNativeInventory;
-        if (!backpack && !_plugin.IsCrafting)
+        if (!BookmarkCraftSurfaceAvailable)
         {
             Status(L("bookmark.craft.open_panel_first"));
             return true;
         }
+        bool backpack = _plugin.IsNativeInventory;
         if (_producing)
         {
             Status(L("bookmark.craft.order_running"));

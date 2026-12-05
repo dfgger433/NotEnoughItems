@@ -36,6 +36,7 @@ public sealed class Plugin : BaseUnityPlugin
     private ConfigEntry<bool> _enabled = null!;
     private ConfigEntry<bool> _allowCheats = null!;
     private ConfigEntry<bool> _debugSpawnMissingMaterials = null!;
+    private ConfigEntry<bool> _debugRequireCraftingPanel = null!;
     private ConfigEntry<SpawnMode> _spawnMode = null!;
     private ConfigEntry<float> _scale = null!;
     private ConfigEntry<KeyCode> _toggle = null!;
@@ -154,6 +155,11 @@ public sealed class Plugin : BaseUnityPlugin
         get => _debugSpawnMissingMaterials.Value;
         set => _debugSpawnMissingMaterials.Value = value;
     }
+    internal bool DebugRequireCraftingPanel
+    {
+        get => _debugRequireCraftingPanel.Value;
+        set => _debugRequireCraftingPanel.Value = value;
+    }
     internal SpawnMode ItemSpawnMode
     {
         get => _spawnMode.Value == SpawnMode.SpawnToPlayer ? SpawnMode.SpawnToPlayer : SpawnMode.Nei;
@@ -230,6 +236,10 @@ public sealed class Plugin : BaseUnityPlugin
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,
         "Enable the bookmark-chain missing-material button and shortcut. Still requires Cheat mode and authorized permissions.");
 
+    internal static ConfigEntry<bool> BindDebugRequireCraftingPanel(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "DebugRequireCraftingPanel", false,
+        "For testing, require the vanilla crafting menu to be open before running bookmark crafting shortcuts.");
+
     private void Awake()
     {
         string? directory = System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
@@ -239,6 +249,7 @@ public sealed class Plugin : BaseUnityPlugin
         _enabled = Config.Bind("NotEnoughItems", "Enabled", true, "Show NEI beside inventory and the optional Inventory Terminal. Also changed by Game Settings and the toggle key.");
         _allowCheats = Config.Bind("NotEnoughItems", "AllowLocalCheats", false, "Opt in to cheats in single-player. Multiplayer mode uses the server's Together permissions instead.");
         _debugSpawnMissingMaterials = BindDebugSpawnMissingMaterials(Config);
+        _debugRequireCraftingPanel = BindDebugRequireCraftingPanel(Config);
         _spawnMode = BindSpawnMode(Config);
         _scale = Config.Bind("NotEnoughItems", "Scale", 1f, new ConfigDescription("Sidebar scale multiplier.", new AcceptableValueRange<float>(0.7f, 1.4f)));
         _toggle = Config.Bind("NotEnoughItems", "Toggle", KeyCode.O, "Show or hide the NEI overlay on the open surface.");

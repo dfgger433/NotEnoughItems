@@ -382,6 +382,9 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Checkbox(row, L("options.debug.spawn_missing_materials"), _plugin.DebugSpawnMissingMaterials))
             _plugin.DebugSpawnMissingMaterials = !_plugin.DebugSpawnMissingMaterials;
         row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.debug.require_crafting_panel"), _plugin.DebugRequireCraftingPanel))
+            _plugin.DebugRequireCraftingPanel = !_plugin.DebugRequireCraftingPanel;
+        row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.debug.fill_method_tabs"), _previewMethodTabs))
         {
             _previewMethodTabs = !_previewMethodTabs;
