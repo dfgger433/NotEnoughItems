@@ -302,7 +302,10 @@ internal sealed partial class NeiWindow
                 if (first || _lastError != null)
                     log.LogInfo($"NEI catalog: {_catalog.Items.Count} entries, {_catalog.Recipes.Count} recipes, {_catalog.RecipeCategories.Count} categories.");
             }
+            if (NeiDiagnostics.Enabled && _debugCatalogRevision != revision)
+                _debugCatalogSnapshotRequested = true;
             _lastError = null;
+            WriteDebugCatalogSnapshotIfRequested();
         }
         catch (Exception error)
         {
