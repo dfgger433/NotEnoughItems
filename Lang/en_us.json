@@ -29,6 +29,7 @@
   "bookmark.craft.context_changed": "Inventory, crafting panel, character or connection changed.",
   "bookmark.craft.context_changed_pending": "Inventory, crafting panel, character or connection changed. The submitted batch may still complete.",
   "bookmark.craft.enable_chain_first": "Enable this chain with a right-click first.",
+  "bookmark.craft.cleanup_incomplete": "Could not finish updating the items for {0}. Check your inventory and the game log before trying again.",
   "bookmark.craft.delivery_rolled_back": "Could not put all of {0} into the inventory. This batch was undone; make room and try again.",
   "bookmark.craft.intelligence_too_low": "Intelligence is too low to craft this recipe reliably.",
   "bookmark.craft.missing_inputs": "Missing usable inputs for {0}.",

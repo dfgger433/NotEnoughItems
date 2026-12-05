@@ -2,7 +2,7 @@ using System;
 
 namespace NotEnoughItems;
 
-internal enum TogetherCraftStatus { Pending, Accepted, Rejected, Busy, Interrupted }
+internal enum TogetherCraftStatus { Pending, Accepted, Rejected, Busy, Interrupted, Unavailable }
 
 internal readonly struct TogetherCraftSlot(bool open, bool done, uint session, uint attempt)
 {

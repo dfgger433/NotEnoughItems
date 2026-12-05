@@ -4,6 +4,43 @@ using NotEnoughItems;
 
 internal static class TogetherCraftCapabilitySmoke
 {
+    internal static void RecipeRefreshScope()
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var bridge = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCrafting", throwOnError: true)!;
+        var allow = bridge.GetMethod("BeforeRefresh", flags)!.CreateDelegate<Func<PlayerCamera, bool>>();
+        var run = bridge.GetMethod("WithoutRecipeRefresh", flags)!.MakeGenericMethod(typeof(string))
+            .CreateDelegate<Func<PlayerCamera, Func<string>, string>>();
+        // These objects stand in for two cameras. The guard only compares their managed references.
+        var camera = (PlayerCamera)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PlayerCamera));
+        var other = (PlayerCamera)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PlayerCamera));
+        Check(allow(camera) && allow(other), "Normal refreshes run outside submission.");
+        foreach (string receipt in new[] { "Accepted", "Missing", "Pending", "Accepted" })
+        {
+            string returned = run(camera, () =>
+            {
+                if (allow(camera)) throw new NullReferenceException("Simulated crafting-panel refresh failure");
+                Check(allow(other), "The guard covers only the camera submitting the request.");
+                return receipt;
+            });
+            Check(returned == receipt && allow(camera), "Forward the actual result and restore UI updates for each submission.");
+        }
+
+        var failure = new InvalidOperationException("Simulated request failure after submission");
+        try { run(camera, () => throw failure); }
+        catch (InvalidOperationException error) when (ReferenceEquals(error, failure))
+        {
+            Check(allow(camera), "An unknown request result still releases the UI guard.");
+            return;
+        }
+        throw new InvalidOperationException("Never replace a failed request with an accepted result.");
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
     internal static void Run()
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;

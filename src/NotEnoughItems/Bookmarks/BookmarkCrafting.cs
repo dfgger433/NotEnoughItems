@@ -127,7 +127,7 @@ internal static class BookmarkCrafting
                         if (reason.Length != 0) break;
                     }
                     attempts++;
-                    var reply = together.Submit(camera, native, backpack);
+                    var reply = together.Submit(camera, native);
                     if (reply.Status == TogetherCraftStatus.Pending)
                     {
                         var receiptDeadline = Time.realtimeSinceStartup + ReceiptWaitSeconds;
@@ -144,22 +144,25 @@ internal static class BookmarkCrafting
                     }
                     if (reason.Length != 0) break;
                     if (reply.Status != TogetherCraftStatus.Accepted) { reason = TogetherStop(reply, step.Recipe.Name); break; }
+                    Plugin.Instance?.QueueInventoryRefresh(camera, refreshRecipes: true);
                     made++;
                     yield return null;
                     continue;
                 }
                 if (!NativeCraftBatch.EnsureObserver()) { reason = L("bookmark.craft.verification_unavailable"); break; }
 
-                if (!backpack) camera.SelectRecipe(native.index);
                 if (!ValidSession()) { reason = ContextChanged(); break; }
+                if (!backpack) camera.selectedRecipe = native.index;
                 attempts++;
                 var outcome = new NativeCraftBatch(camera.body, native, pins, favorites).Run(camera);
-                if (!backpack) camera.RefreshRecipeList();
                 if (outcome != NativeCraftBatch.Result.Delivered)
                 {
-                    reason = outcome == NativeCraftBatch.Result.InputsChanged
-                        ? L(pins?.Count > 0 ? "bookmark.craft.missing_pinned_inputs" : "bookmark.craft.missing_inputs", step.Recipe.Name)
-                        : L("bookmark.craft.delivery_rolled_back", step.Recipe.Name);
+                    reason = outcome switch
+                    {
+                        NativeCraftBatch.Result.InputsChanged => L(pins?.Count > 0 ? "bookmark.craft.missing_pinned_inputs" : "bookmark.craft.missing_inputs", step.Recipe.Name),
+                        NativeCraftBatch.Result.CleanupIncomplete => L("bookmark.craft.cleanup_incomplete", step.Recipe.Name),
+                        _ => L("bookmark.craft.delivery_rolled_back", step.Recipe.Name)
+                    };
                     break;
                 }
                 made++;
@@ -197,6 +200,7 @@ internal static class BookmarkCrafting
             TogetherCraftStatus.Busy => L("bookmark.craft.together_busy"),
             TogetherCraftStatus.Pending => L("bookmark.craft.together_timeout"),
             TogetherCraftStatus.Interrupted => L("bookmark.craft.together_interrupted"),
+            TogetherCraftStatus.Unavailable => L("bookmark.craft.verification_unavailable"),
             TogetherCraftStatus.Rejected when reply.Reason == "StillSyncing" => L("bookmark.craft.together_syncing", recipe),
             TogetherCraftStatus.Rejected when reply.Reason is "Missing" or "Taken" or "Unreachable" =>
                 L("bookmark.craft.together_missing_inputs", recipe),

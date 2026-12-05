@@ -42,6 +42,7 @@ internal static class NativeCraftSelection
                     matches.Add((item, liquid, amount, preferred.Contains("liquid:" + liquid)));
                     continue;
                 }
+                if (!NativeCraftStock.IsSolidIngredient(item.id)) continue;
                 string key = "item:" + item.id;
                 if (pin != null && !string.Equals(pin, key, StringComparison.OrdinalIgnoreCase)) continue;
                 single[0] = item;

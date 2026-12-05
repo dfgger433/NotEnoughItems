@@ -28,7 +28,11 @@ internal static class NativeCraftStock
         return stock;
     }
 
-    private static bool UsableSolid(Item item) => item.Stats != null &&
+    // The short-lived liquid output bottle carries liquid stock only. Permanent
+    // vessels (for example canteens) can still be used as solid ingredients.
+    internal static bool IsSolidIngredient(string id) => !string.Equals(id, NeiActions.TemporaryBottleId, StringComparison.OrdinalIgnoreCase);
+
+    private static bool UsableSolid(Item item) => IsSolidIngredient(item.id) && item.Stats != null &&
         (!item.Stats.destroyAtZeroCondition || item.condition > 0f) &&
         (!item.TryGetComponent<Container>(out var storage) || storage.itemCount == 0);
 

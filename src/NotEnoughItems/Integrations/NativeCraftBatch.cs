@@ -22,9 +22,9 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
     private readonly Dictionary<BatteryItem, float> _batteries = new();
     private readonly List<GameObject> _created = new();
     private readonly Dictionary<WaterContainerItem, (Item Item, ItemState? Restore, float Before)> _filled = new();
-    private bool _selectionChecked, _rejected, _spawning, _committed, _wearablesChanged;
+    private bool _selectionChecked, _rejected, _spawning, _committed, _wearablesChanged, _cleanupFailed;
 
-    internal enum Result { InputsChanged, NotDelivered, Delivered }
+    internal enum Result { InputsChanged, NotDelivered, Delivered, CleanupIncomplete }
 
     internal Result Run(PlayerCamera camera)
     {
@@ -36,14 +36,15 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         {
             _pending = null;
             try { if (!_committed) Rollback(); }
-            finally { Plugin.Instance?.QueueInventoryRefresh(camera); }
+            finally { Plugin.Instance?.QueueInventoryRefresh(camera, refreshRecipes: true); }
         }
         if (_wearablesChanged)
         {
             try { camera.UpdateWearables(); }
             catch (Exception error) { Debug.LogWarning("NEI wearable refresh: " + error.GetBaseException().Message); }
         }
-        return _committed ? Result.Delivered : _rejected ? Result.InputsChanged : Result.NotDelivered;
+        return _cleanupFailed ? Result.CleanupIncomplete : _committed ? Result.Delivered :
+            _rejected ? Result.InputsChanged : Result.NotDelivered;
     }
 
     internal static bool EnsureObserver()
@@ -263,24 +264,31 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
 
     private void Commit()
     {
-        _committed = true;
         foreach (var input in _inputs)
         {
             var item = input.Key;
-            if (!input.Value.Consumed || !item) continue;
-            _wearablesChanged |= item.Stats.wearable;
+            if (!input.Value.Consumed) continue;
+            if (!item) continue;
+            var obj = item.gameObject;
             try
             {
-                if (item.TryGetComponent<Wearable>(out var wearable)) wearable.ClearSprites();
+                if (item.TryGetComponent<Wearable>(out var wearable))
+                {
+                    _wearablesChanged = true;
+                    wearable.ClearSprites();
+                }
                 if (item.battery && _batteries.TryGetValue(item.battery, out float condition))
                 {
                     item.condition = condition;
                     item.battery.UnloadBattery();
                 }
             }
-            catch (Exception error) { Debug.LogWarning("NEI input cleanup: " + error.GetBaseException().Message); }
-            finally { item.gameObject.SetActive(false); Object.Destroy(item.gameObject); }
+            catch (Exception error) { CleanupFailed("input cleanup", error); }
+            finally { RemoveSpentObject(obj); }
         }
+        // The output has already been delivered. A cleanup error must be reported and
+        // must never make the caller retry a committed batch.
+        _committed = true;
     }
 
     private void Rollback()
@@ -294,17 +302,36 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
                 if (obj.TryGetComponent<Item>(out var item) && _equippedOutputs.Contains(item) &&
                     obj.TryGetComponent<Wearable>(out var wearable)) wearable.ClearSprites();
             }
-            catch (Exception error) { Debug.LogWarning("NEI output visual cleanup: " + error.GetBaseException().Message); }
-            finally
-            {
-                obj.transform.SetParent(null);
-                obj.SetActive(false);
-                Object.Destroy(obj);
-            }
+            catch (Exception error) { CleanupFailed("output visual cleanup", error); }
+            finally { RemoveSpentObject(obj); }
         }
-        foreach (var change in _filled.Values) change.Restore?.Restore(change.Item);
-        for (int i = _detached.Count - 1; i >= 0; i--) _detached[i].Restore();
-        foreach (var input in _inputs) input.Value.Restore(input.Key);
+        foreach (var change in _filled.Values)
+            try { change.Restore?.Restore(change.Item); }
+            catch (Exception error) { CleanupFailed("liquid rollback", error); }
+        for (int i = _detached.Count - 1; i >= 0; i--)
+            try { _detached[i].Restore(); }
+            catch (Exception error) { CleanupFailed("input placement rollback", error); }
+        foreach (var input in _inputs)
+            try { input.Value.Restore(input.Key); }
+            catch (Exception error) { CleanupFailed("input state rollback", error); }
+    }
+
+    private void RemoveSpentObject(GameObject obj)
+    {
+        if (!obj) return;
+        // Destruction is deferred. Remove the exact instance from slot and physics lookups immediately.
+        try { obj.transform.SetParent(null); }
+        catch (Exception error) { CleanupFailed("item detach", error); }
+        try { obj.SetActive(false); }
+        catch (Exception error) { CleanupFailed("item deactivation", error); }
+        try { Object.Destroy(obj); }
+        catch (Exception error) { CleanupFailed("item destruction", error); }
+    }
+
+    private void CleanupFailed(string operation, Exception error)
+    {
+        _cleanupFailed = true;
+        Debug.LogWarning($"NEI {operation}: {error.GetBaseException().Message}");
     }
 
     private sealed class Placement(Transform item, Transform parent)

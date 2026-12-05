@@ -127,6 +127,7 @@ static int RunTests()
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
         ("backpack crafting requires a matching current-session host reply and binds Together callbacks", TogetherCraftCapabilitySmoke.Run),
+        ("Together request results survive scoped crafting UI refresh deferral", TogetherCraftCapabilitySmoke.RecipeRefreshScope),
         ("the installed JUC dictionary provides catalog pinyin", () =>
         {
             string provider = Path.Combine(AppContext.BaseDirectory, "JustUnknownCharacters.dll");

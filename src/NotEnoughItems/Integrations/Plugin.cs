@@ -71,6 +71,7 @@ public sealed class Plugin : BaseUnityPlugin
     private int _inventoryRefreshFrame = -1;
     private PlayerCamera? _inventoryRefreshCamera;
     private Body? _inventoryRefreshBody;
+    private bool _refreshRecipesAfterCraft;
     internal IReadOnlyList<(ConfigEntry<KeyCode> Entry, string LabelKey)> ShortcutBindings { get; private set; } = null!;
 
     internal bool SuppressNativeTooltip
@@ -199,10 +200,13 @@ public sealed class Plugin : BaseUnityPlugin
     /// <summary>Retries the catalog scan from the settings diagnostics page.</summary>
     internal void RetryCatalogRefresh() => _window.RetryCatalogRefresh(Logger);
 
-    internal void QueueInventoryRefresh(PlayerCamera camera)
+    internal void QueueInventoryRefresh(PlayerCamera camera, bool refreshRecipes = false)
     {
+        var body = camera.body;
+        _refreshRecipesAfterCraft = refreshRecipes ||
+            (_inventoryRefreshCamera == camera && _inventoryRefreshBody == body && _refreshRecipesAfterCraft);
         _inventoryRefreshCamera = camera;
-        _inventoryRefreshBody = camera.body;
+        _inventoryRefreshBody = body;
         _inventoryRefreshFrame = Time.frameCount;
     }
 
@@ -212,17 +216,27 @@ public sealed class Plugin : BaseUnityPlugin
         var camera = _inventoryRefreshCamera;
         var body = _inventoryRefreshBody;
         if (camera && camera == PlayerCamera.main && body && camera.body == body && camera.dragItem) return;
+        bool refreshRecipes = _refreshRecipesAfterCraft;
         _inventoryRefreshFrame = -1;
         _inventoryRefreshCamera = null;
         _inventoryRefreshBody = null;
+        _refreshRecipesAfterCraft = false;
         if (!camera || camera != PlayerCamera.main || !body || camera.body != body) return;
 
         try
         {
             GameSurface.RefreshContainerRows(camera!);
+            if (refreshRecipes) GameSurface.RefreshWearableRows(camera!);
             _window.RefreshBookmarkStock();
         }
         catch (Exception error) { Logger.LogWarning("Could not refresh the changed inventory: " + error.Message); }
+
+        // Native destruction and the transaction's receipt both settle before this UI work.
+        if (refreshRecipes && camera!.craftingPanel && camera.craftingPanel.activeInHierarchy)
+        {
+            try { camera.RefreshRecipeList(); }
+            catch (Exception error) { Logger.LogWarning("Could not refresh the crafting panel: " + error.Message); }
+        }
     }
 
     internal static ConfigEntry<SpawnMode> BindSpawnMode(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnMode",

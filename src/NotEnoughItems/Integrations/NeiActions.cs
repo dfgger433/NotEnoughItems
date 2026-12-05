@@ -21,7 +21,7 @@ internal static class NeiActions
     // Ordinary NEI item counts use 64 per stack. Keep at most one such batch per click:
     // the native spawn loop and NEI's Together channel create one real object per item.
     internal const int MaxGiveAmount = CheatPermission.MaxItems;
-    private const string TemporaryBottleId = "craftingbottle";
+    internal const string TemporaryBottleId = "craftingbottle";
     private const float TemporaryBottleLifetime = 300f; // Same scaled lifetime as the native crafting output.
 
     internal static int ClampGiveAmount(int amount) => Math.Clamp(amount, 1, MaxGiveAmount);

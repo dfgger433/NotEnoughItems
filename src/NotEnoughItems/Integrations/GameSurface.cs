@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
@@ -547,6 +548,15 @@ internal sealed class GameSurface
             foreach (Transform child in box.transform)
                 if (child.TryGetComponent<Item>(out var item) && item) yield return item.GetInstanceID();
         }
+    }
+
+    internal static void RefreshWearableRows(PlayerCamera camera)
+    {
+        if (!camera.radialOpen || !Active(camera.wearPopulate) || camera.unwearButtons == null) return;
+        var listed = camera.unwearButtons.Select(row => row && row.TryGetComponent<InvButton>(out var button) && button.refItem
+            ? button.refItem.GetInstanceID() : 0);
+        var worn = camera.body.GetAllWearables().Where(item => item).Select(item => item.GetInstanceID());
+        if (!ContainerRowsMatch(listed, worn)) camera.UpdateWearables();
     }
 
     internal static bool ContainerRowsMatch(IEnumerable<int> listed, IEnumerable<int> contents)

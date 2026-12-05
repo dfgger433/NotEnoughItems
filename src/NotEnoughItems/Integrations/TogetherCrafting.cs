@@ -1,5 +1,7 @@
 using System;
 using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
 
 namespace NotEnoughItems;
 
@@ -11,6 +13,8 @@ internal sealed class TogetherCrafting
     private const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
     private static TogetherCrafting? _current;
+    private static Harmony? _refreshGuard;
+    [ThreadStatic] private static PlayerCamera? _submittingCamera;
 
     private readonly Assembly _assembly;
     private readonly object _transport;
@@ -67,14 +71,52 @@ internal sealed class TogetherCrafting
     private static FieldInfo? Field(Type? type, string name, BindingFlags flags, Type fieldType) =>
         type?.GetField(name, flags) is { } field && field.FieldType == fieldType ? field : null;
 
-    internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe, bool backpack) => _batch.Start(() =>
+    internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe) => _batch.Start(() =>
     {
-        // Request selects its own recipe. Only the open native menu needs the selection UI.
-        if (!backpack) camera.SelectRecipe(recipe.index);
-        return Invoke(camera, recipe);
+        if (!EnsureRefreshGuard()) return new(TogetherCraftStatus.Unavailable);
+        // Request sets selectedRecipe itself. Its inline UI refresh can throw after
+        // the host committed or before the client records its receipt slot.
+        try { return WithoutRecipeRefresh(camera, () => Invoke(camera, recipe)); }
+        finally { Plugin.Instance?.QueueInventoryRefresh(camera, refreshRecipes: true); }
     });
     internal TogetherCraftReply Poll() => _batch.Poll();
-    internal static void Release() => _current = null;
+
+    private static bool EnsureRefreshGuard()
+    {
+        if (_refreshGuard != null) return true;
+        var harmony = new Harmony(Plugin.Guid + ".togethercraftui");
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(PlayerCamera), nameof(PlayerCamera.RefreshRecipeList)),
+                prefix: new HarmonyMethod(typeof(TogetherCrafting), nameof(BeforeRefresh)) { priority = Priority.First });
+            _refreshGuard = harmony;
+            return true;
+        }
+        catch (Exception error)
+        {
+            harmony.UnpatchSelf();
+            Debug.LogWarning("NEI could not protect Together's crafting UI refresh: " + error.GetBaseException().Message);
+            return false;
+        }
+    }
+
+    private static T WithoutRecipeRefresh<T>(PlayerCamera camera, Func<T> request)
+    {
+        var previous = _submittingCamera;
+        _submittingCamera = camera;
+        try { return request(); }
+        finally { _submittingCamera = previous; }
+    }
+
+    private static bool BeforeRefresh(PlayerCamera __instance) => !ReferenceEquals(_submittingCamera, __instance);
+
+    internal static void Release()
+    {
+        _current = null;
+        _submittingCamera = null;
+        _refreshGuard?.UnpatchSelf();
+        _refreshGuard = null;
+    }
 
     private TogetherCraftSlot ReadSlot() => new((bool)_open.GetValue(null)!, (bool)_done.GetValue(null)!,
         (uint)_session.GetValue(null)!, (uint)_attempt.GetValue(null)!);

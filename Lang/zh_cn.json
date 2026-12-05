@@ -29,6 +29,7 @@
   "bookmark.craft.context_changed": "背包、制作面板、角色状态或联机连接已改变。",
   "bookmark.craft.context_changed_pending": "背包、制作面板、角色状态或联机连接已改变。已提交的批次仍可能完成。",
   "bookmark.craft.enable_chain_first": "请先右键启用这条合成链。",
+  "bookmark.craft.cleanup_incomplete": "「{0}」的物品未能全部处理，请检查背包和游戏日志后再试。",
   "bookmark.craft.delivery_rolled_back": "无法把「{0}」的全部产物放入背包，本批已撤销并退回材料。请腾出空间后重试。",
   "bookmark.craft.intelligence_too_low": "当前智力不足以稳定制作此配方。",
   "bookmark.craft.missing_inputs": "「{0}」缺少可用原料。",

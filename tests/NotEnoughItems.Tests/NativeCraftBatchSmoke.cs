@@ -38,6 +38,12 @@ internal static class NativeCraftBatchSmoke
 
     internal static void Delivery()
     {
+        var stock = Plugin.GetType("NotEnoughItems.NativeCraftStock", throwOnError: true)!;
+        var isSolidIngredient = stock.GetMethod("IsSolidIngredient", Static)!.CreateDelegate<Func<string, bool>>();
+        Check(!isSolidIngredient("craftingbottle") && !isSolidIngredient("CRAFTINGBOTTLE") &&
+            isSolidIngredient("canteen") && isSolidIngredient("rope"),
+            "The temporary bottle shell is excluded without removing permanent containers from solid stock.");
+
         var stowPolicy = Plugin.GetType("NotEnoughItems.NeiActions", throwOnError: true)!.GetMethod("CanTryStow", Static)!;
         bool CanTryStow(ItemInfo stats, bool explicitCraftOutput) => (bool)stowPolicy.Invoke(null, [stats, explicitCraftOutput])!;
         var bulb = new ItemInfo { tags = "noautopickup,material" };
