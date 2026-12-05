@@ -31,6 +31,7 @@ internal static class BookmarkParityTests
 #if RECIPE_TESTS
             NamedPageDeletionSavesAndReturnsToDefault,
             OrdinaryAndGroupedToolsFollowCarriedStock,
+            BookmarkOrderExcludesFavoriteToolRecipes,
             GroupBalanceStaysWithinSavedRecipes,
             GroupBalanceReusesProductionAndTools,
             GroupBalanceUsesCarriedIntermediateStock,
@@ -404,6 +405,44 @@ internal static class BookmarkParityTests
     }
 
 #if RECIPE_TESTS
+    private static void BookmarkOrderExcludesFavoriteToolRecipes()
+    {
+        const string page = BookmarkBook.DefaultPage;
+        var tool = Recipe("order-tool", [], [new RecipeOutput("order-tool")]);
+        var material = Recipe("order-material", [new RecipeIngredient("order-tool", isCatalyst: true)],
+            [new RecipeOutput("order-material")]);
+        var target = Recipe("order-target", [new RecipeIngredient("order-tool", isCatalyst: true), new RecipeIngredient("order-material")],
+            [new RecipeOutput("order-target")]);
+        var catalog = new Catalog();
+        foreach (var recipe in new[] { tool, material, target }) catalog.RegisterRecipe(recipe);
+
+        string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
+        var initial = new BookmarkBook();
+        Check(initial.SetFavoriteRoute(tool.Outputs[0].BrowseId, Key(tool)) &&
+            initial.SetFavoriteRoute(material.Outputs[0].BrowseId, Key(material)), "Set preferred routes for both inputs.");
+        var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+            "nei-order-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
+        var saved = config.Bind("Bookmarks", "Entries", string.Empty);
+        saved.Value = initial.Serialize();
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var windowType = PluginType("NeiWindow");
+        var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+        windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
+
+        // The inspect route exercises the real order save without a Unity status timer.
+        windowType.GetMethod("BookmarkOrder", instance)!.Invoke(window, [target, 3, target.Outputs[0].BrowseId, true]);
+
+        var reloaded = new BookmarkBook();
+        Check(reloaded.Load(saved.Value) && reloaded.FavoriteRoute(tool.Outputs[0].BrowseId) == Key(tool),
+            "Ordering must preserve the tool's favorite route.");
+        var entries = reloaded.Page(page).ToArray();
+        Check(entries.Select(entry => entry.Id).SequenceEqual(new[] { Key(target), Key(material) }),
+            "Save the target and its favorite consumed material but not their favorite retained tool.");
+        string group = entries[0].Group;
+        Check(group.Length > 0 && entries[1].Group == group && reloaded.IsChainEnabled(page, group) &&
+            entries[0].Quantity == 3 && entries[1].Quantity == 1, "Save both recipes in one enabled chain with the requested batch counts.");
+    }
+
     private static void GroupBalanceStaysWithinSavedRecipes()
     {
         var catalog = new Catalog();
