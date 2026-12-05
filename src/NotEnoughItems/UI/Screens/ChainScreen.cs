@@ -618,6 +618,7 @@ internal sealed partial class NeiWindow
         for (int i = 0; i < picked.Count; i++)
             foreach (var input in picked[i].Recipe.Inputs)
             {
+                if (input.IsCatalyst) continue;
                 var producer = favorites.FirstOrDefault(candidate => candidate.Recipe != picked[i].Recipe &&
                     candidate.Recipe!.Outputs.Any(output => SameId(output.BrowseId, candidate.Product) && OutputMatches(input, output)));
                 if (producer.Recipe is { } dependency && seen.Add(dependency))
