@@ -33,11 +33,6 @@ internal sealed partial class NeiWindow
         if (group == null && _bookmarkNavigation.Contains(pointer)) group = string.Empty;
         if (group == null) return false;
         if (_book.IsCollapsed(_group, group)) cell = null;
-        if (cell == null && !_book.IsChainEnabled(_group, group))
-        {
-            Status(L("bookmark.craft.enable_chain_first"));
-            return true;
-        }
         var camera = PlayerCamera.main;
         if (!camera || !camera.body || !_plugin.OverlayActive) return false;
         bool backpack = _plugin.IsNativeInventory;
@@ -87,19 +82,13 @@ internal sealed partial class NeiWindow
             route = new[] { route[selected] };
             target = 0;
         }
-        var plan = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp, NativeCraftStock.Quantities(camera.body),
-            PreferredMaterials, NativeCraftStock.Quantities(camera.body, nearby: true));
-        if (plan.Steps.Count == 0 && plan.Diagnostics.Count == 0)
-        {
-            Status(topUp ? L("bookmark.craft.stock_covers_order") : L("bookmark.craft.no_steps"));
-            return true;
-        }
         int generation = _productionContext;
         string page = _group;
         var body = camera.body;
         var surface = backpack ? camera.radialMenu.gameObject : camera.craftingPanel;
         var world = WorldGeneration.world;
         int revision = _catalog.Revision;
+        var favorites = PreferredMaterials;
         _producing = true;
         _plugin.StartCoroutine(Run());
         return true;
@@ -110,9 +99,24 @@ internal sealed partial class NeiWindow
             (backpack ? _plugin.IsNativeInventory && camera.radialMenu && camera.radialMenu.gameObject == surface :
                 _plugin.IsCrafting && camera.craftingPanel == surface);
 
+        bool OpenPanel(global::Recipe recipe)
+        {
+            if (!ContextValid() || !_plugin.OpenCraftingForOrder(recipe)) return false;
+            // The intentional surface switch resets the view. Bind the same order
+            // to that panel so later user-initiated changes still cancel it.
+            generation = _productionContext;
+            surface = camera.craftingPanel;
+            backpack = false;
+            return ContextValid();
+        }
+
+        BookmarkChainBalanceResult PlanOrder(bool offline) => BookmarkChainBalance.PlanCraft(_catalog,
+            BookmarkCrafting.RouteForSession(route, offline), target, topUp, NativeCraftStock.Quantities(body),
+            offline ? favorites : null, NativeCraftStock.Quantities(body, nearby: true));
+
         IEnumerator Run()
         {
-            var job = BookmarkCrafting.Execute(plan, Status, ContextValid, route, backpack, PreferredMaterials);
+            var job = BookmarkCrafting.Execute(PlanOrder, Status, ContextValid, OpenPanel, route, backpack, topUp, favorites);
             try
             {
                 while (true)

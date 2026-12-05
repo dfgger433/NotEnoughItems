@@ -18,31 +18,40 @@ internal static class NativeCraftBatchSmoke
             "Only a stopped Together backend with no transport is offline; an open lobby is online regardless of peers.");
 
         var craft = Plugin.GetType("NotEnoughItems.BookmarkCrafting", throwOnError: true)!;
-        var block = craft.GetMethod("BlocksPinnedOrder", Static)!;
-        var args = block.GetParameters();
-        var planType = args[2].ParameterType;
-        var entryType = args[3].ParameterType.GenericTypeArguments[0];
-        var planCtor = planType.GetConstructors().Single();
-        var stepType = planCtor.GetParameters()[4].ParameterType.GenericTypeArguments[0];
-        var stepCtor = stepType.GetConstructors().Single();
+        var selectRoute = craft.GetMethod("RouteForSession", Static)!;
+        var entryType = selectRoute.GetParameters()[0].ParameterType.GenericTypeArguments[0];
         var route = Array.CreateInstance(entryType, 2);
-        route.SetValue(Activator.CreateInstance(entryType, ["item:rope", 1, null, false, null]), 0);
-        route.SetValue(Activator.CreateInstance(entryType, ["item:cloth", 1, null, false, new Dictionary<int, string> { [0] = "item:fabric" }]), 1);
-        bool Blocks(bool offline, bool together, params int[] indices)
-        {
-            var steps = Array.CreateInstance(stepType, indices.Length);
-            for (int i = 0; i < indices.Length; i++) steps.SetValue(stepCtor.Invoke([indices[i], null, 1, null, null, false]), i);
-            var plan = planCtor.Invoke([null, null, null, null, steps, null, null, null]);
-            return (bool)block.Invoke(null, [offline, together, plan, route])!;
-        }
-        Check(!Blocks(true, false, 0, 1) && !Blocks(true, true, 0, 1) && !Blocks(false, false, 0, 1),
-            "Offline/idle Together and unverified sessions must not show the active lobby pin warning.");
-        Check(Blocks(false, true, 0, 1) && !Blocks(false, true, 0),
-            "An active Together lobby blocks pins on any scheduled step, not on skipped entries.");
+        var pins = new Dictionary<int, string> { [0] = "item:fabric" };
+        var unpinned = Activator.CreateInstance(entryType, ["item:rope", 1, null, false, null]);
+        var pinned = Activator.CreateInstance(entryType, ["item:cloth", 3, null, true, pins, true]);
+        route.SetValue(unpinned, 0);
+        route.SetValue(pinned, 1);
+
+        Check(ReferenceEquals(selectRoute.Invoke(null, [route, true]), route), "Offline planning uses the saved route and pins.");
+        var online = (Array)selectRoute.Invoke(null, [route, false])!;
+        object? Read(object? entry, string name) => entryType.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(entry);
+        Check(ReferenceEquals(online.GetValue(0), unpinned) && Read(online.GetValue(1), "PreferredIngredients") == null &&
+            Equals(Read(online.GetValue(1), "Quantity"), 3) && Equals(Read(online.GetValue(1), "ShowRecipe"), true) &&
+            Equals(Read(online.GetValue(1), "PreferredRecipe"), true) && ReferenceEquals(Read(route.GetValue(1), "PreferredIngredients"), pins),
+            "Together planning clears pins only in the execution snapshot and preserves order metadata.");
     }
 
     internal static void Delivery()
     {
+        var stowPolicy = Plugin.GetType("NotEnoughItems.NeiActions", throwOnError: true)!.GetMethod("CanTryStow", Static)!;
+        bool CanTryStow(ItemInfo stats, bool explicitCraftOutput) => (bool)stowPolicy.Invoke(null, [stats, explicitCraftOutput])!;
+        var bulb = new ItemInfo { tags = "noautopickup,material" };
+        var ordinary = new ItemInfo { tags = "material" };
+        bulb.SetTags();
+        ordinary.SetTags();
+        Check(!CanTryStow(bulb, false) && CanTryStow(bulb, true) && CanTryStow(ordinary, false),
+            "Explicitly crafted lightbulbs can try normal placement; automatic giving still respects noautopickup.");
+
+        var fits = Batch.GetMethod("FitsAfterPlacement", Static)!;
+        bool Fits(bool overWeight, float weight, float limit) => (bool)fits.Invoke(null, [overWeight, weight, limit])!;
+        Check(Fits(false, .4f, .4f) && !Fits(false, .4f, .3f) && !Fits(true, .4f, 1f) && !Fits(false, float.NaN, 1f),
+            "The completed output must still fit both the container's total and per-item weight limits.");
+
         var complete = Batch.GetMethod("CompleteDelivery", Static)!;
         bool Delivered(RecipeResult result, int solids, double milliliters = 0) =>
             (bool)complete.Invoke(null, [result, solids, milliliters])!;

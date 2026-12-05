@@ -4,6 +4,16 @@
 
 ---
 
+## 0.2.26
+
+### English
+- Bookmark orders no longer expand automatically through retained-tool recipes. Offline crafting can place newly crafted items marked no-autopickup, while preserving full-batch rollback when delivery cannot fit.
+- Crafting chains are usable by default. Together orders fall back to the native crafting menu when the host does not support backpack crafting. Multiplayer ingredient selection remains automatic while saved pins stay available for offline crafting.
+
+### 中文
+- 配方订单不再自动展开可重复使用的工具配方。单机制作会主动收纳带有禁止自动拾取标签的新产物，整批无法入库时仍会完整回滚。
+- 合成链默认可直接用于制作。房主不支持背包合成时，Together 订单会回退到原版制作菜单。联机会自动选料，保存的材料锁定仍可供单机制作使用。
+
 ## 0.2.25
 
 ### English

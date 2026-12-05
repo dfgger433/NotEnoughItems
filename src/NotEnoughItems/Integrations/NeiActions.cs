@@ -383,10 +383,19 @@ internal static class NeiActions
         return item.transform.IsChildOf(body.transform);
     }
 
-    internal static bool TryStow(Body body, Item item)
+    internal static bool TryStow(Body body, Item item) => TryStow(body, item, explicitCraftOutput: false);
+
+    // Crafting was explicitly requested and produced this item just now. The vanilla tag
+    // prevents automatic pickup, not ordinary placement in an eligible slot or container.
+    internal static bool TryStowCraftOutput(Body body, Item item) => TryStow(body, item, explicitCraftOutput: true);
+
+    private static bool CanTryStow(ItemInfo stats, bool explicitCraftOutput) =>
+        explicitCraftOutput || !stats.HasTag("noautopickup");
+
+    private static bool TryStow(Body body, Item item, bool explicitCraftOutput)
     {
         var stats = item.Stats;
-        if (stats.HasTag("noautopickup")) return false;
+        if (!CanTryStow(stats, explicitCraftOutput)) return false;
 
         // Only touch player-owned surface containers; Container.LoadItem checks capacity and tags.
         // Body.AutoPickUpItem can drop an already-equipped item in its wearable branch.

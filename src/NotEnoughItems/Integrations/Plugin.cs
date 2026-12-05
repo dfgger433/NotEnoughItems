@@ -636,6 +636,13 @@ public sealed class Plugin : BaseUnityPlugin
         _capturedHost = _host;
     }
     internal bool OpenCrafting(global::Recipe recipe) => _surface.OpenCrafting(_active, recipe);
+
+    internal bool OpenCraftingForOrder(global::Recipe recipe)
+    {
+        if (!IsNativeInventory || !OpenCrafting(recipe)) return false;
+        DetectSurface(refresh: true);
+        return IsCrafting && OverlayActive;
+    }
     internal bool CanOpenCrafting(global::Recipe recipe) => GameSurface.CanOpenCrafting(recipe);
     internal void LogCraftFailure(Exception error) => Logger.LogError("NEI bookmark crafting stopped: " + error);
 

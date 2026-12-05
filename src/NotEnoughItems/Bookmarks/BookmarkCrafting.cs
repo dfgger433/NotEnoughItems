@@ -15,15 +15,11 @@ internal static class BookmarkCrafting
     private const float IngredientSyncWaitSeconds = 5f;
     private const float TogetherPollInterval = .2f;
 
-    internal static IEnumerator Execute(BookmarkChainBalanceResult plan, Action<string> completed, Func<bool> contextValid,
-        IReadOnlyList<BookmarkChainBalanceEntry> route, bool backpack, IReadOnlyCollection<string>? favorites = null)
+    internal static IEnumerator Execute(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
+        Func<bool> contextValid, Func<global::Recipe, bool> openPanel, IReadOnlyList<BookmarkChainBalanceEntry> route,
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites)
     {
         string L(string key, params object[] args) => NeiText.Get(key, Plugin.Instance?.Chinese == true, args);
-        if (plan.Diagnostics.Any(d => d.Code is BookmarkChainDiagnosticCode.Cycle or BookmarkChainDiagnosticCode.InvalidRecipe or BookmarkChainDiagnosticCode.MissingRecipe))
-        {
-            completed(L("bookmark.craft.plan_incomplete"));
-            yield break;
-        }
         var camera = PlayerCamera.main;
         if (!ValidContext())
         {
@@ -37,58 +33,79 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.session_unverified"));
             yield break;
         }
+        // Only the backpack route needs NEI on the host. Choose the surface before
+        // submitting any request so fallback can never replay an in-flight craft.
+        bool openFallback = false;
+        if (backpack && together != null && !TogetherCraftCapability.IsHost(session))
+        {
+            var probe = TogetherCraftCapability.Begin(session);
+            bool confirmed = false;
+            if (probe != null)
+            {
+                try
+                {
+                    completed(L("bookmark.craft.backpack_checking_host"));
+                    var deadline = Time.realtimeSinceStartup + HostProbeWaitSeconds;
+                    while (!probe.Confirmed && Time.realtimeSinceStartup < deadline)
+                    {
+                        yield return null;
+                        if (!ValidSession())
+                        {
+                            completed(ContextChanged());
+                            yield break;
+                        }
+                    }
+                    confirmed = probe.Confirmed;
+                }
+                finally { TogetherCraftCapability.End(probe); }
+            }
+            openFallback = !confirmed;
+        }
+        if (!ValidSession())
+        {
+            completed(ContextChanged());
+            yield break;
+        }
+        // Together selects from synchronized materials. Keep a session-local route so
+        // fallback to the native panel cannot accidentally apply saved offline pins.
+        var executionRoute = RouteForSession(route, session.Offline);
+        var plan = planOrder(session.Offline);
+        if (plan.Diagnostics.Any(d => d.Code is BookmarkChainDiagnosticCode.Cycle or BookmarkChainDiagnosticCode.InvalidRecipe or BookmarkChainDiagnosticCode.MissingRecipe))
+        {
+            completed(L("bookmark.craft.plan_incomplete"));
+            yield break;
+        }
+        if (plan.Steps.Count == 0)
+        {
+            completed(L(topUp ? "bookmark.craft.stock_covers_order" : "bookmark.craft.no_steps"));
+            yield break;
+        }
         if (plan.Steps.Any(step => !step.Recipe.IsNative || step.Recipe.NativeRecipe is not { } native ||
             !GameSurface.CanOpenCrafting(native) || (together != null && native.index > ushort.MaxValue)))
         {
             completed(L("bookmark.craft.recipe_unavailable_or_locked"));
             yield break;
         }
-        // Together chooses its own synchronized inputs and cannot enforce NEI's pins.
-        // Fail the whole order before spending anything rather than use a different item.
-        if (BlocksPinnedOrder(session.Offline, together != null, plan, route))
+        if (openFallback)
         {
-            completed(L("bookmark.craft.together_lobby_pins"));
-            yield break;
-        }
-        // Confirm support before the first backpack batch. A missing reply never triggers crafting.
-        if (backpack && together != null && !TogetherCraftCapability.IsHost(session))
-        {
-            var probe = TogetherCraftCapability.Begin(session);
-            if (probe == null)
+            if (!openPanel(plan.Steps[0].Recipe.NativeRecipe!))
             {
-                completed(L("bookmark.craft.backpack_host_unconfirmed"));
+                completed(L("bookmark.craft.native_menu_unavailable"));
                 yield break;
             }
-            try
-            {
-                completed(L("bookmark.craft.backpack_checking_host"));
-                var deadline = Time.realtimeSinceStartup + HostProbeWaitSeconds;
-                while (!probe.Confirmed && Time.realtimeSinceStartup < deadline)
-                {
-                    yield return null;
-                    if (!ValidSession())
-                    {
-                        completed(ContextChanged());
-                        yield break;
-                    }
-                }
-                if (!probe.Confirmed)
-                {
-                    completed(L("bookmark.craft.backpack_host_unconfirmed"));
-                    yield break;
-                }
-                completed(L("bookmark.craft.order_running"));
-            }
-            finally { TogetherCraftCapability.End(probe); }
+            backpack = false;
         }
-        var preferred = favorites ?? Array.Empty<string>();
+        string automaticMaterials = together != null && plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0)
+            ? " " + L("bookmark.craft.together_auto_materials") : "";
+        if (openFallback) completed(L("bookmark.craft.backpack_using_panel") + automaticMaterials);
+        else if (automaticMaterials.Length > 0) completed(automaticMaterials.TrimStart());
         int made = 0, attempts = 0;
         string reason = "";
         foreach (var step in plan.Steps)
         {
             var native = step.Recipe.NativeRecipe;
             if (native == null) { reason = L("bookmark.craft.recipe_unavailable"); break; }
-            var pins = route[step.EntryIndex].PreferredIngredients;
+            var pins = executionRoute[step.EntryIndex].PreferredIngredients;
             for (int i = 0; i < step.Batches; i++)
             {
                 if (attempts >= OrderLimit) { reason = L("bookmark.craft.order_limit"); break; }
@@ -136,7 +153,7 @@ internal static class BookmarkCrafting
                 if (!backpack) camera.SelectRecipe(native.index);
                 if (!ValidSession()) { reason = ContextChanged(); break; }
                 attempts++;
-                var outcome = new NativeCraftBatch(camera.body, native, pins, preferred).Run(camera);
+                var outcome = new NativeCraftBatch(camera.body, native, pins, favorites).Run(camera);
                 if (!backpack) camera.RefreshRecipeList();
                 if (outcome != NativeCraftBatch.Result.Delivered)
                 {
@@ -187,9 +204,13 @@ internal static class BookmarkCrafting
         };
     }
 
-    private static bool BlocksPinnedOrder(bool offline, bool together, BookmarkChainBalanceResult plan,
-        IReadOnlyList<BookmarkChainBalanceEntry> route) => !offline && together &&
-        plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0);
+    internal static IReadOnlyList<BookmarkChainBalanceEntry> RouteForSession(IReadOnlyList<BookmarkChainBalanceEntry> route, bool offline)
+    {
+        if (offline || !route.Any(entry => entry.PreferredIngredients?.Count > 0)) return route;
+        return route.Select(entry => entry.PreferredIngredients?.Count > 0
+            ? new BookmarkChainBalanceEntry(entry.Id, entry.Quantity, entry.Recipe, entry.ShowRecipe, null, entry.PreferredRecipe)
+            : entry).ToArray();
+    }
 
     internal static void Release() { NativeCraftBatch.Release(); TogetherCrafting.Release(); }
 }

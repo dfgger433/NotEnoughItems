@@ -191,23 +191,26 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         if (!item || item.Stats == null) throw new NotDeliveredException();
         // A new liquid bottle should be stowed after it has its final weight.
         if (batch.Recipe.result.isLiquid) return;
-        StowOutput(owner, item);
+        batch.StowOutput(owner, item);
     }
 
-    private static void StowOutput(Body owner, Item item)
+    private void StowOutput(Body owner, Item item)
     {
+        // Never opt out of automatic-pickup rules for an item we did not just create.
+        if (owner != Body || !_created.Contains(item.gameObject)) throw new NotDeliveredException();
         // Don't replace existing equipment just to get a batch into the inventory.
         if (item.Stats.wearable)
         {
             if (!owner.GetWearableBySlotID(item.Stats.wearSlotId))
             {
-                _pending!._equippedOutputs.Add(item);
-                _pending._wearablesChanged = true;
+                _equippedOutputs.Add(item);
+                _wearablesChanged = true;
                 owner.WearWearable(item);
             }
         }
         else owner.AutoPickUpItem(item);
-        if (!owner.GetAllItemsThorough().Contains(item) && !NeiActions.TryStow(owner, item)) throw new NotDeliveredException();
+        if (!owner.GetAllItemsThorough().Contains(item) && !NeiActions.TryStowCraftOutput(owner, item))
+            throw new NotDeliveredException();
     }
 
     private static float FillOutput(WaterContainerItem vessel, string id, float amount)
@@ -217,7 +220,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         bool created = batch._created.Contains(item.gameObject);
         if (!batch._filled.ContainsKey(vessel)) batch._filled.Add(vessel, (item, created ? null : new ItemState(item), vessel.AmountOf(id)));
         float added = vessel.AddLiquid(id, amount);
-        if (created) StowOutput(batch.Body, item);
+        if (created) batch.StowOutput(batch.Body, item);
         return added;
     }
 
@@ -235,13 +238,17 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         foreach (var obj in _created)
             if (!obj || !obj.activeInHierarchy || !obj.TryGetComponent<Item>(out var item) || !carried.Contains(item) ||
                 item.Stats == null || (item.Stats.destroyAtZeroCondition && !(item.condition > 0f)) ||
-                (item.TryGetParentContainer(out var container) && (container.AboveHoldingWeight() || item.totalWeight > container.maxWeightPerItem)) ||
+                (item.TryGetParentContainer(out var container) &&
+                    !FitsAfterPlacement(container.AboveHoldingWeight(), item.totalWeight, container.maxWeightPerItem)) ||
                 (!result.isLiquid && item.id != result.id)) return false;
         if (!result.isLiquid) return CompleteDelivery(result, _created.Count, 0);
         if (_filled.Values.Any(change => !change.Item || !change.Item.gameObject.activeInHierarchy || !carried.Contains(change.Item))) return false;
         double volume = _filled.Sum(change => (double)change.Key.AmountOf(result.id) - change.Value.Before);
         return CompleteDelivery(result, _created.Count, volume);
     }
+
+    private static bool FitsAfterPlacement(bool containerOverWeight, float itemWeight, float itemWeightLimit) =>
+        !containerOverWeight && itemWeight <= itemWeightLimit;
 
     private static bool CompleteDelivery(RecipeResult result, int solidCount, double volume)
     {
