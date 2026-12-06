@@ -235,7 +235,7 @@ internal static class NeiDiagnosticsTests
     {
         // The console suite runs sequentially. Isolate relative paths and any accidental fallback to the working directory.
         string previousDirectory = Environment.CurrentDirectory;
-        DirectoryInfo scratch = Directory.CreateTempSubdirectory("nei-debug-test-");
+        DirectoryInfo scratch = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"nei-debug-test-{Guid.NewGuid():N}"));
         try
         {
             Environment.CurrentDirectory = scratch.FullName;
