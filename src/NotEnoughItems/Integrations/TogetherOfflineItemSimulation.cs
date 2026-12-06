@@ -45,7 +45,7 @@ internal static class TogetherOfflineItemSimulation
         var getTransport = net?.GetProperty("Transport", Static)?.GetMethod;
         var target = together.GetType("Together.ItemSimRange")?.GetMethod("Query", Static, null, [typeof(Item)], null);
         if (target?.ReturnType != typeof(bool) || isRunning?.ReturnType != typeof(bool) ||
-            getTransport == null || !getTransport.ReturnType.IsClass) return false;
+            getTransport == null || !(getTransport.ReturnType.IsClass || getTransport.ReturnType.IsInterface)) return false;
 
         running = (Func<bool>)isRunning.CreateDelegate(typeof(Func<bool>));
         transport = (Func<object?>)getTransport.CreateDelegate(typeof(Func<object?>));
