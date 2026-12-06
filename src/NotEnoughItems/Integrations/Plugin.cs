@@ -37,6 +37,10 @@ public sealed class Plugin : BaseUnityPlugin
     private ConfigEntry<bool> _allowCheats = null!;
     private ConfigEntry<bool> _debugSpawnMissingMaterials = null!;
     private ConfigEntry<bool> _debugRequireCraftingPanel = null!;
+    private ConfigEntry<bool> _debugLogging = null!;
+    private string? _modDirectory;
+    private Item? _diagnosticDrag;
+    private DragReleaseTrace? _diagnosticRelease;
     private ConfigEntry<SpawnMode> _spawnMode = null!;
     private ConfigEntry<float> _scale = null!;
     private ConfigEntry<KeyCode> _toggle = null!;
@@ -119,11 +123,67 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (!OverlayActive || !camera.dragItem) return;
         _observedDragCamera = camera;
+        if (NeiDiagnostics.Enabled && !ReferenceEquals(_diagnosticDrag, camera.dragItem))
+        {
+            _diagnosticDrag = camera.dragItem;
+            NeiDiagnostics.Capture("inventory.drag", () => $"start frame={Time.frameCount} surface={_active} pointer={NeiDiagnostics.Value(Input.mousePosition.ToString())} {NeiDiagnostics.Label(camera.dragItem)}");
+        }
         YieldToNativePointer();
     }
 
-    internal void CancelNativeDrag(PlayerCamera camera)
+    private sealed class DragReleaseTrace(PlayerCamera camera, Item item, string reason)
     {
+        internal readonly PlayerCamera Camera = camera;
+        internal readonly Item Item = item;
+        internal readonly int Instance = item.GetInstanceID();
+        internal readonly string Id = item.id;
+        internal readonly int Frame = Time.frameCount;
+        internal readonly Transform? OriginContainer = camera.currentContainer ? camera.currentContainer.transform : null;
+        internal string Reason = reason;
+        internal string Before = "not_captured";
+    }
+
+    internal void ObserveNativeDragRelease(PlayerCamera camera, string reason, bool cancelling = false)
+    {
+        if (!NeiDiagnostics.Enabled || !isActiveAndEnabled) return;
+        var trace = _diagnosticRelease;
+        if (trace != null && ReferenceEquals(trace.Camera, camera) &&
+            (trace.Frame == Time.frameCount || cancelling && trace.Reason == "key_up") &&
+            (ReferenceEquals(trace.Item, camera.dragItem) || cancelling && !camera.dragItem))
+        {
+            // A cancellation can follow a native KeyUp with a stale drag/preview.
+            if (cancelling) trace.Reason = reason;
+            return;
+        }
+        if (!camera.dragItem) return;
+        FlushDebugDragRelease();
+        try
+        {
+            trace = new DragReleaseTrace(camera, camera.dragItem, reason);
+            _diagnosticRelease = trace;
+            trace.Before = NeiDiagnostics.DragState(camera, trace.Item, trace.OriginContainer);
+        }
+        catch (Exception error)
+        {
+            if (_diagnosticRelease is { } pending)
+                pending.Before = "capture_failed error=" + NeiDiagnostics.Value(error.GetBaseException().Message);
+        }
+    }
+
+    private void FlushDebugDragRelease(bool waitForStaleCleanup = false)
+    {
+        if (_diagnosticRelease is not { } trace) return;
+        if (waitForStaleCleanup && trace.Reason == "key_up" && trace.Frame == Time.frameCount &&
+            trace.Camera && (trace.Camera.dragItem || trace.Camera.dragImage && trace.Camera.dragImage.enabled)) return;
+        _diagnosticRelease = null;
+        NeiDiagnostics.CaptureDragRelease(() =>
+            $"instance={trace.Instance} before_frame={trace.Frame} after_frame={Time.frameCount} reason={trace.Reason}" +
+            $" before=[{trace.Before}] after=[{NeiDiagnostics.DragState(trace.Camera, trace.Item, trace.OriginContainer)}] id={NeiDiagnostics.Value(trace.Id)}");
+    }
+
+    internal void CancelNativeDrag(PlayerCamera camera, string reason)
+    {
+        ObserveNativeDragRelease(camera, reason, cancelling: true);
         YieldToNativePointer();
         _nativeCancelFrame = Time.frameCount;
         GameSurface.ClearNativeDrag(camera);
@@ -161,6 +221,36 @@ public sealed class Plugin : BaseUnityPlugin
         get => _debugRequireCraftingPanel.Value;
         set => _debugRequireCraftingPanel.Value = value;
     }
+    internal bool DebugLogging
+    {
+        get => _debugLogging.Value;
+        set => _debugLogging.Value = value;
+    }
+
+    private void ApplyDebugLogging()
+    {
+        if (_debugLogging.Value && isActiveAndEnabled)
+        {
+            NeiDiagnostics.StartFile(_modDirectory, path => Logger.LogInfo($"NEI debug log: {path}"), Logger.LogWarning);
+            _window?.RequestDebugSnapshot();
+        }
+        else
+        {
+            NeiDiagnostics.SetSink(null);
+            _diagnosticRelease = null;
+            _diagnosticDrag = null;
+        }
+    }
+
+    private void OnDebugLoggingChanged(object sender, EventArgs args) => ApplyDebugLogging();
+
+    private void OnAllowCheatsChanged(object sender, EventArgs args)
+    {
+        if (!_allowCheats.Value) NeiActions.DisableOfflineCheats();
+    }
+
+    private void OnLanguageChanged(object sender, EventArgs args) => Catalog.Shared.Invalidate();
+
     internal SpawnMode ItemSpawnMode
     {
         get => _spawnMode.Value == SpawnMode.SpawnToPlayer ? SpawnMode.SpawnToPlayer : SpawnMode.Nei;
@@ -198,7 +288,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal bool TryCycleMode() => NeiActions.TryCycleMode(out _);
 
     /// <summary>Retries the catalog scan from the settings diagnostics page.</summary>
-    internal void RetryCatalogRefresh() => _window.RetryCatalogRefresh(Logger);
+    internal bool RetryCatalogRefresh() => _window.RetryCatalogRefresh(Logger);
 
     internal void QueueInventoryRefresh(PlayerCamera camera, bool refreshRecipes = false)
     {
@@ -235,7 +325,11 @@ public sealed class Plugin : BaseUnityPlugin
         if (refreshRecipes && camera!.craftingPanel && camera.craftingPanel.activeInHierarchy)
         {
             try { camera.RefreshRecipeList(); }
-            catch (Exception error) { Logger.LogWarning("Could not refresh the crafting panel: " + error.Message); }
+            catch (Exception error)
+            {
+                NeiDiagnostics.Capture("craft.refresh", () => $"phase=refresh_failed source=deferred error={error}");
+                Logger.LogWarning("Could not refresh the crafting panel: " + error.Message);
+            }
         }
     }
 
@@ -254,16 +348,23 @@ public sealed class Plugin : BaseUnityPlugin
         "NotEnoughItems", "DebugRequireCraftingPanel", false,
         "For testing, require the vanilla crafting menu to be open before running bookmark crafting shortcuts.");
 
+    internal static ConfigEntry<bool> BindDebugLogging(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "DebugLogging", false,
+        "Write bounded NEI context, inventory, catalog and crafting diagnostics to the mod's debug folder. Files are created only when diagnostics are recorded.");
+
     private void Awake()
     {
-        string? directory = System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
-        NeiText.Initialize(directory, Logger.LogWarning);
-        _resourcePacks = NeiResourcePacks.Discover(directory, Logger.LogWarning);
-        NeiSkin.InitializePacks(directory, _resourcePacks.Default, Logger.LogWarning);
+        _modDirectory = System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
+        NeiText.Initialize(_modDirectory, Logger.LogWarning);
+        _resourcePacks = NeiResourcePacks.Discover(_modDirectory, Logger.LogWarning);
+        NeiSkin.InitializePacks(_modDirectory, _resourcePacks.Default, Logger.LogWarning);
         _enabled = Config.Bind("NotEnoughItems", "Enabled", true, "Show NEI beside inventory and the optional Inventory Terminal. Also changed by Game Settings and the toggle key.");
         _allowCheats = Config.Bind("NotEnoughItems", "AllowLocalCheats", false, "Opt in to cheats in single-player. Multiplayer mode uses the server's Together permissions instead.");
         _debugSpawnMissingMaterials = BindDebugSpawnMissingMaterials(Config);
         _debugRequireCraftingPanel = BindDebugRequireCraftingPanel(Config);
+        _debugLogging = BindDebugLogging(Config);
+        _debugLogging.SettingChanged += OnDebugLoggingChanged;
+        _allowCheats.SettingChanged += OnAllowCheatsChanged;
         _spawnMode = BindSpawnMode(Config);
         _scale = Config.Bind("NotEnoughItems", "Scale", 1f, new ConfigDescription("Sidebar scale multiplier.", new AcceptableValueRange<float>(0.7f, 1.4f)));
         _toggle = Config.Bind("NotEnoughItems", "Toggle", KeyCode.O, "Show or hide the NEI overlay on the open surface.");
@@ -272,6 +373,7 @@ public sealed class Plugin : BaseUnityPlugin
         _bookmark = Config.Bind("NotEnoughItems", "BookmarkKey", KeyCode.A, "Bookmark the hovered item.");
         _toggleBookmarks = Config.Bind("NotEnoughItems", "ToggleBookmarks", KeyCode.B, "Show or hide the bookmark panel.");
         _language = Config.Bind("NotEnoughItems", "Language", "auto", new ConfigDescription("Interface language.", new AcceptableValueList<string>("auto", "en", "zh-CN")));
+        _language.SettingChanged += OnLanguageChanged;
         _texturePack = Config.Bind("NotEnoughItems", "TexturePack", "default", "Selected NEI UI resource pack directory ID.");
         NeiSkin.SelectPack(TexturePack);
         Pinyin = PinyinSearch.Connect(Chainloader.PluginInfos.TryGetValue(PinyinSearch.PluginGuid, out var pinyinPlugin)
@@ -285,6 +387,7 @@ public sealed class Plugin : BaseUnityPlugin
         _surface = new GameSurface(Logger);
         _window = new NeiWindow(this, Config);
         Instance = this;
+        ApplyDebugLogging();
         _harmony = new Harmony(Guid);
         InstallVisibilityPatch(_harmony);
         RegisterOptions();
@@ -392,6 +495,7 @@ public sealed class Plugin : BaseUnityPlugin
         if (_window != null) NeiSkin.SelectPack(TexturePack);
         if (_harmony is { } harmony) TogetherCheats.Update(harmony, Logger);
         TogetherCraftCapability.Update(Logger);
+        if (_window != null) _window.FlushDebugSnapshot();
         ReadInput();
     }
 
@@ -399,6 +503,10 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_window == null || !isActiveAndEnabled || _updatedFrame == Time.frameCount) return;
         _updatedFrame = Time.frameCount;
+        // Sample the release edge before stock or other mods can clear dragItem.
+        var releaseCamera = PlayerCamera.main;
+        if (NeiDiagnostics.Enabled && releaseCamera && releaseCamera.dragItem && Input.GetKeyUp(KeyBinds.GetBind("iteminteract")))
+            ObserveNativeDragRelease(releaseCamera, "key_up");
         _escapeDown = _backspaceDown = false;
         bool togglePressed = Pressed(_toggle) && _toggle.Value != KeyBinds.GetBind("toggleinventory");
         if (!_enabled.Value && !togglePressed) return;
@@ -557,8 +665,9 @@ public sealed class Plugin : BaseUnityPlugin
             var interact = KeyBinds.GetBind("iteminteract");
             // Let native/terminal/multiplayer consumers finish on KeyUp. A remaining
             // preview on a subsequent unheld frame is stale, not a pending drop.
-            if (DragInputPolicy.IsStale(Input.GetKey(interact), Input.GetKeyUp(interact))) CancelNativeDrag(dragCamera);
+            if (DragInputPolicy.IsStale(Input.GetKey(interact), Input.GetKeyUp(interact))) CancelNativeDrag(dragCamera, "stale_release");
         }
+        FlushDebugDragRelease(waitForStaleCleanup: true);
         _surface.SetInputShield(transform, OverlayActive, _window);
         if (_pointerCapture && !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2) &&
             !Input.GetKey(KeyBinds.GetBind("iteminteract"))) _pointerCapture = false;
@@ -671,8 +780,16 @@ public sealed class Plugin : BaseUnityPlugin
     internal bool CanOpenCrafting(global::Recipe recipe) => GameSurface.CanOpenCrafting(recipe);
     internal void LogCraftFailure(Exception error) => Logger.LogError("NEI bookmark crafting stopped: " + error);
 
+    private void OnEnable()
+    {
+        if (_debugLogging != null) ApplyDebugLogging();
+    }
+
     private void OnDisable()
     {
+        FlushDebugDragRelease();
+        NeiDiagnostics.SetSink(null);
+        _diagnosticDrag = null;
         TogetherCheats.Suspend();
         TogetherCraftCapability.Suspend();
         _surface?.SetInputShield(transform, false);
@@ -688,12 +805,16 @@ public sealed class Plugin : BaseUnityPlugin
     private void OnDestroy()
     {
         if (_enabled != null) _enabled.SettingChanged -= OnVisibilityChanged;
+        if (_debugLogging != null) _debugLogging.SettingChanged -= OnDebugLoggingChanged;
+        if (_allowCheats != null) _allowCheats.SettingChanged -= OnAllowCheatsChanged;
+        if (_language != null) _language.SettingChanged -= OnLanguageChanged;
         BookmarkCrafting.Release();
         NativeTooltipPreview.Release();
         TogetherCheats.Release();
         _harmony?.UnpatchSelf();
         NeiSkin.Release();
         NeiActions.Enabled = false;
+        NeiDiagnostics.SetSink(null);
         if (Instance == this)
         {
             Catalog.Shared.AttachCompatibilityContent(null);

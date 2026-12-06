@@ -170,16 +170,31 @@ internal static class NeiActions
 
     internal static string SpawnMissingMaterials(Catalog catalog, Func<Body, BookmarkChainBalanceResult> calculate)
     {
-        if (Plugin.Instance?.DebugSpawnMissingMaterials != true) return Text("chain.spawn.opt_in_required");
+        if (Plugin.Instance?.DebugSpawnMissingMaterials != true)
+        {
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("chain.spawn", "phase=stop reason=opt_in_required");
+            return Text("chain.spawn.opt_in_required");
+        }
         var blocked = GetContext(out var camera, out var session);
-        if (blocked != null) return blocked;
-        if (camera.dragItem) return Text("actions.error.finish_drag");
+        if (blocked != null)
+        {
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("chain.spawn", $"phase=stop reason=context error={NeiDiagnostics.Value(blocked)}");
+            return blocked;
+        }
+        if (camera.dragItem)
+        {
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("chain.spawn", "phase=stop reason=finish_drag");
+            return Text("actions.error.finish_drag");
+        }
 
         try
         {
             bool offline = session.Access == CheatAccess.Offline;
-            var error = MissingMaterialSpawnPolicy.Build(catalog, calculate(camera.body), MaxGiveAmount,
+            var plan = calculate(camera.body);
+            var error = MissingMaterialSpawnPolicy.Build(catalog, plan, MaxGiveAmount,
                 offline ? GetTemporaryBottleCapacity : null, Text, out var batch);
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=plan access={session.Access} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} steps={plan.Steps.Count} batch={batch.Count} error={NeiDiagnostics.Value(error)}");
             if (error != null) return error;
             if (!offline)
             {
@@ -189,6 +204,8 @@ internal static class NeiActions
                     if (row.Item.CompatibilityFactory != null || !TogetherCheats.IsResourceItem(row.Item.Id))
                         return Text("chain.spawn.unsupported_item", row.Item.DisplayName);
                 var submitError = Submit(session, camera.body, packet, out int left, out bool submitted);
+                if (NeiDiagnostics.Enabled)
+                    NeiDiagnostics.CaptureAction("chain.spawn", $"phase=submit batch={batch.Count} amount={batch.Sum(row => row.Amount)} dropped={left} submitted={submitted} error={NeiDiagnostics.Value(submitError)}");
                 return submitError ?? (submitted ? Text("item.give_submitted") : Text("chain.spawn.complete", batch.Sum(row => row.Amount), left));
             }
 
@@ -209,20 +226,24 @@ internal static class NeiActions
                 dropped += left;
                 if (error != null) return Text("chain.spawn.partial", delivered, dropped, error);
             }
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=complete batch={prepared.Count} delivered={delivered} dropped={dropped}");
             return Text("chain.spawn.complete", delivered, dropped);
         }
         catch (Exception error)
         {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=exception type={NeiDiagnostics.Value(error.GetType().FullName)} message={NeiDiagnostics.Value(error.GetBaseException().Message)}");
             LogFailure("Spawn missing materials", error);
             return Text("chain.spawn.failed");
         }
     }
 
-    /// <summary>Gives registered items or full temporary bottles to the local player. Returns null on success.</summary>
-    private static string? Give(CatalogItem entry, int amount, out int dropped, out bool submitted)
+    /// <summary>Gives registered items or containers filled with the selected liquid. Returns null on success.</summary>
+    private static string? Give(CatalogItem entry, int amount, out int dropped, out bool submitted, out bool ivBag)
     {
         dropped = 0;
-        submitted = false;
+        submitted = ivBag = false;
         if (_mode != LocalMode.Cheat)
             return Text("actions.error.cheat_mode_required");
         var blocked = GetContext(out var camera, out var session);
@@ -237,7 +258,13 @@ internal static class NeiActions
         if (session.Access != CheatAccess.Offline)
         {
             if (entry.IsLiquid)
-                return Text("actions.error.together_liquid");
+            {
+                if (!IsRegisteredLiquid(itemId)) return Text("actions.error.liquid_unregistered", itemId);
+                var liquidPacket = CheatPermission.EncodeLiquid(itemId, amount);
+                ivBag = true;
+                return liquidPacket != null ? Submit(session, camera.body, liquidPacket, out dropped, out submitted)
+                    : Text("actions.error.invalid_multiplayer_liquid");
+            }
             var packet = CheatPermission.EncodeGive([(itemId, amount)]);
             if (packet == null) return Text("actions.error.invalid_multiplayer_item");
             if (entry.CompatibilityFactory != null || !TogetherCheats.IsResourceItem(itemId)) return Text("actions.error.together_resource_items");
@@ -248,6 +275,9 @@ internal static class NeiActions
         return GiveOffline(camera, entry, amount, prefabId, custom, out _, out dropped);
     }
 
+    internal static bool IsRegisteredLiquid(string id) =>
+        Liquids.Registry?.TryGetValue(id, out var type) == true && type != null;
+
     private static string? PrepareOfflineGive(CatalogItem entry, out string prefabId, out bool custom)
     {
         bool liquid = entry.IsLiquid;
@@ -257,7 +287,7 @@ internal static class NeiActions
         {
             if (!liquid && entry.CompatibilityFactory != null) return null;
             // The game registries decide what can be spawned, not the catalog alone.
-            if (liquid && (Liquids.Registry == null || !Liquids.Registry.TryGetValue(entry.Id, out var type) || type == null))
+            if (liquid && !IsRegisteredLiquid(entry.Id))
                 return Text("actions.error.liquid_unregistered", entry.Id);
             var prefab = Resources.Load<GameObject>(prefabId);
             custom = !liquid && !prefab && ItemRegistry.TryGetCustomInfo(entry.Id, out _);
@@ -342,13 +372,18 @@ internal static class NeiActions
 
     private static void FillTemporaryBottle(WaterContainerItem bottle, string liquidId)
     {
-        float capacity = bottle.Capacity;
-        if (!float.IsFinite(capacity) || capacity <= 0f)
-            throw new InvalidOperationException("The temporary bottle has no usable capacity.");
-
-        bottle.DrainAll();
-        if (bottle.AddLiquid(liquidId, capacity) != capacity)
+        if (!TryFillLiquidContainer(bottle, liquidId))
             throw new InvalidOperationException("The temporary bottle could not be filled.");
+    }
+
+    internal static bool TryFillLiquidContainer(WaterContainerItem container, string liquidId)
+    {
+        float capacity = container.Capacity;
+        if (!float.IsFinite(capacity) || capacity <= 0f) return false;
+
+        container.DrainAll();
+        return container.AddLiquid(liquidId, capacity) == capacity && container.AmountOf(liquidId) == capacity &&
+            container.CurrentTotal == capacity;
     }
 
     /// <summary>
@@ -357,11 +392,11 @@ internal static class NeiActions
     /// preserving the original lookup gesture instead of silently giving items.
     /// </summary>
     internal static bool TryHandleGiveFromSlot(CatalogItem entry, int button, bool shift, int configuredQuantity,
-        out string? error, out int dropped, out bool submitted)
+        out string? error, out int dropped, out bool submitted, out bool ivBag)
     {
         error = null;
         dropped = 0;
-        submitted = false;
+        submitted = ivBag = false;
         if (button != 0 && button != 1) return false;
         if (shift) return false;
 
@@ -372,7 +407,7 @@ internal static class NeiActions
         }
 
         int amount = SlotGiveAmount(button, configuredQuantity);
-        error = Give(entry, amount, out dropped, out submitted);
+        error = Give(entry, amount, out dropped, out submitted, out ivBag);
         return true;
     }
 

@@ -42,19 +42,36 @@ internal sealed class TogetherCrafting
 
     internal static TogetherCrafting? Resolve(NativePlaySession session)
     {
-        if (session.Together is not { } assembly || session.Transport is not { } transport || !IsPlayable(session)) return null;
-        if (_current is { } current && ReferenceEquals(current._assembly, assembly) && ReferenceEquals(current._transport, transport)) return current;
+        if (session.Together is not { } assembly || session.Transport is not { } transport || !IsPlayable(session))
+        {
+            Log("phase=resolve result=null reason=session_not_playable");
+            return null;
+        }
+        if (_current is { } current && ReferenceEquals(current._assembly, assembly) && ReferenceEquals(current._transport, transport))
+        {
+            Log("phase=resolve result=cached");
+            return current;
+        }
         var craft = assembly.GetType("Together.CraftCommit");
         var request = craft?.GetMethod("Request", PublicStatic, null, [typeof(PlayerCamera), typeof(global::Recipe)], null);
         var reply = request?.ReturnType;
-        if (request == null || reply?.FullName != "Together.CraftCommit+CraftStep" || !reply.IsValueType) return null;
+        if (request == null || reply?.FullName != "Together.CraftCommit+CraftStep" || !reply.IsValueType)
+        {
+            Log("phase=resolve result=null reason=api_shape");
+            return null;
+        }
         if (Field(reply, "Pending", PublicInstance, typeof(bool)) is not { } pending ||
             Field(reply, "Accepted", PublicInstance, typeof(bool)) is not { } accepted ||
             reply.GetField("Reason", PublicInstance) is not { FieldType.IsEnum: true } reason ||
             Field(craft, "_stepOpen", PrivateStatic, typeof(bool)) is not { } open ||
             Field(craft, "_stepDone", PrivateStatic, typeof(bool)) is not { } done ||
             Field(craft, "_session", PrivateStatic, typeof(uint)) is not { } sessionId ||
-            Field(craft, "_stepAttempt", PrivateStatic, typeof(uint)) is not { } attempt) return null;
+            Field(craft, "_stepAttempt", PrivateStatic, typeof(uint)) is not { } attempt)
+        {
+            Log("phase=resolve result=null reason=api_fields");
+            return null;
+        }
+        Log("phase=resolve result=created");
         return _current = new(assembly, transport, request, pending, accepted, reason, open, done, sessionId, attempt);
     }
 
@@ -73,10 +90,20 @@ internal sealed class TogetherCrafting
 
     internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe) => _batch.Start(() =>
     {
-        if (!EnsureRefreshGuard()) return new(TogetherCraftStatus.Unavailable);
+        Log(() => $"phase=submit_enter recipe={recipe.index} selected_before={camera.selectedRecipe}");
+        if (!EnsureRefreshGuard())
+        {
+            Log("phase=submit_stop status=Unavailable reason=refresh_guard");
+            return new(TogetherCraftStatus.Unavailable);
+        }
         // Request sets selectedRecipe itself. Its inline UI refresh can throw after
         // the host committed or before the client records its receipt slot.
-        try { return WithoutRecipeRefresh(camera, () => Invoke(camera, recipe)); }
+        try
+        {
+            var reply = WithoutRecipeRefresh(camera, () => Invoke(camera, recipe));
+            Log(() => $"phase=submit_exit status={reply.Status} reason={NeiDiagnostics.Value(reply.Reason)} selected_after={camera.selectedRecipe}");
+            return reply;
+        }
         finally { Plugin.Instance?.QueueInventoryRefresh(camera, refreshRecipes: true); }
     });
     internal TogetherCraftReply Poll() => _batch.Poll();
@@ -90,11 +117,13 @@ internal sealed class TogetherCrafting
             harmony.Patch(AccessTools.Method(typeof(PlayerCamera), nameof(PlayerCamera.RefreshRecipeList)),
                 prefix: new HarmonyMethod(typeof(TogetherCrafting), nameof(BeforeRefresh)) { priority = Priority.First });
             _refreshGuard = harmony;
+            Log("phase=refresh_guard result=installed");
             return true;
         }
         catch (Exception error)
         {
             harmony.UnpatchSelf();
+            Log(() => $"phase=refresh_guard result=failed error={NeiDiagnostics.Value(error.GetBaseException().Message)}");
             Debug.LogWarning("NEI could not protect Together's crafting UI refresh: " + error.GetBaseException().Message);
             return false;
         }
@@ -123,10 +152,31 @@ internal sealed class TogetherCrafting
 
     private TogetherCraftReply Invoke(PlayerCamera? camera, global::Recipe? recipe)
     {
+        Log(() => $"phase=invoke recipe={(recipe?.index ?? -1)} has_camera={camera != null}");
         object? result = _request.Invoke(null, [camera, recipe]);
-        if (result == null) return new(TogetherCraftStatus.Interrupted);
-        if (_pending.GetValue(result) is true) return new(TogetherCraftStatus.Pending);
-        if (_accepted.GetValue(result) is true) return new(TogetherCraftStatus.Accepted);
-        return new(TogetherCraftStatus.Rejected, _reason.GetValue(result)?.ToString());
+        if (result == null)
+        {
+            Log("phase=invoke_reply status=Interrupted reason=null_result");
+            return new(TogetherCraftStatus.Interrupted);
+        }
+        TogetherCraftReply reply;
+        if (_pending.GetValue(result) is true) reply = new(TogetherCraftStatus.Pending);
+        else if (_accepted.GetValue(result) is true) reply = new(TogetherCraftStatus.Accepted);
+        else reply = new(TogetherCraftStatus.Rejected, _reason.GetValue(result)?.ToString());
+        Log(() => $"phase=invoke_reply status={reply.Status} reason={NeiDiagnostics.Value(reply.Reason)}");
+        return reply;
+    }
+
+    private static string Describe(TogetherCraftSlot slot) =>
+        $"open={slot.Open} done={slot.Done} session={slot.Session} attempt={slot.Attempt}";
+
+    private static void Log(string message)
+    {
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.together", message);
+    }
+
+    private static void Log(Func<string> message)
+    {
+        NeiDiagnostics.TryCapture("craft.together", message);
     }
 }

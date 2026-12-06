@@ -451,7 +451,7 @@ internal sealed class GameSurface
     {
         if (DragInputPolicy.CancelOnClose(__state, __instance.radialOpen) && NativeDragCleanupAllowed(__instance) &&
             Plugin.Instance is { } plugin && plugin.TracksNativeDrag(__instance))
-            plugin.CancelNativeDrag(__instance);
+            plugin.CancelNativeDrag(__instance, "inventory_closed");
     }
 
     private static bool SkipPointer(PlayerCamera __instance) =>
@@ -466,14 +466,16 @@ internal sealed class GameSurface
     {
         if (__instance != PlayerCamera.main || Plugin.Instance is not { } plugin) return true;
         if (plugin.NativeDragCancelledThisFrame) return false;
-        if (!Input.GetKeyUp(KeyBinds.GetBind("iteminteract")) || !plugin.PointerOverOverlay) return true;
+        if (!Input.GetKeyUp(KeyBinds.GetBind("iteminteract"))) return true;
+        plugin.ObserveNativeDragRelease(__instance, "key_up");
+        if (!plugin.PointerOverOverlay) return true;
 
         // Real inventory slots are still valid where the layout overlaps. Over a
         // NEI-only control, do not call native release: it can fall back to dropping.
         bool dragging = __instance.dragItem;
         var release = DragInputPolicy.ReleaseOverOverlay(dragging, plugin.OwnsPointer,
             dragging && HasNativeDropTarget(__instance, uiCasts));
-        if (release == DragInputPolicy.Release.CancelDrag) plugin.CancelNativeDrag(__instance);
+        if (release == DragInputPolicy.Release.CancelDrag) plugin.CancelNativeDrag(__instance, "overlay_release");
         return release == DragInputPolicy.Release.Native;
     }
 

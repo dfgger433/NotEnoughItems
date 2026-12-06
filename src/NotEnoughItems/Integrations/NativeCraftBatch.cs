@@ -28,6 +28,11 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
 
     internal Result Run(PlayerCamera camera)
     {
+        if (NeiDiagnostics.Enabled)
+        {
+            NeiDiagnostics.Write("craft.offline", $"batch_start recipe={recipe.index} frame={Time.frameCount} pins={pins?.Count ?? 0} favorites={favorites.Count}");
+            NeiDiagnostics.Dump("craft.offline.inventory.before", NeiDiagnostics.Inventory(camera));
+        }
         _pending = this;
         try { recipe.TryMake(); }
         catch (NotDeliveredException) { }
@@ -43,8 +48,14 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             try { camera.UpdateWearables(); }
             catch (Exception error) { Debug.LogWarning("NEI wearable refresh: " + error.GetBaseException().Message); }
         }
-        return _cleanupFailed ? Result.CleanupIncomplete : _committed ? Result.Delivered :
+        var outcome = _cleanupFailed ? Result.CleanupIncomplete : _committed ? Result.Delivered :
             _rejected ? Result.InputsChanged : Result.NotDelivered;
+        if (NeiDiagnostics.Enabled)
+        {
+            NeiDiagnostics.Write("craft.offline", $"batch_end recipe={recipe.index} frame={Time.frameCount} result={outcome} selected={_selectionChecked} committed={_committed} inputs={_inputs.Count} outputs={_created.Count} filled={_filled.Count} detached={_detached.Count}");
+            NeiDiagnostics.Dump("craft.offline.inventory", NeiDiagnostics.Inventory(camera));
+        }
+        return outcome;
     }
 
     internal static bool EnsureObserver()
@@ -86,6 +97,8 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         var selected = NativeCraftSelection.Find(native, batch.Body, batch.Pins, batch.Favorites);
         batch._selectionChecked = true;
         batch._rejected = selected == null;
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.Write("craft.offline.selection", $"recipe={native.index} selected={(selected?.Count ?? 0)} rejected={batch._rejected} body={batch.Body.GetInstanceID()}");
         if (selected != null)
             foreach (var item in selected)
                 if (!batch._inputs.ContainsKey(item)) batch._inputs.Add(item, new ItemState(item));
@@ -175,7 +188,14 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         batch._spawning = true;
         try { result.SpawnResult(intelligence); }
         finally { batch._spawning = false; }
-        if (!batch.Delivered(result)) throw new NotDeliveredException(); // Do not reach TryMake's success/XP code.
+        if (!batch.Delivered(result))
+        {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.Write("craft.offline.delivery", $"recipe={result.id} expected={result.amount} created={batch._created.Count} filled={batch._filled.Count} delivered=false");
+            throw new NotDeliveredException(); // Do not reach TryMake's success/XP code.
+        }
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.Write("craft.offline.delivery", $"recipe={result.id} expected={result.amount} created={batch._created.Count} filled={batch._filled.Count} delivered=true");
         batch.Commit();
     }
 
