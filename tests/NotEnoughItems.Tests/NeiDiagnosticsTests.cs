@@ -41,6 +41,28 @@ internal static class NeiDiagnosticsTests
         }
     }
 
+    internal static void ActionBudget()
+    {
+        var lines = new List<string>();
+        NeiDiagnostics.SetSink(lines.Add);
+        try
+        {
+            ExpireWindow();
+            for (int i = 0; i < 120; i++)
+                Check(NeiDiagnostics.CaptureAction("test.action", () => "action"), "Accepted action events use their dedicated quota.");
+            Check(!NeiDiagnostics.CaptureAction("test.action", () => throw new InvalidOperationException("must not format")),
+                "Action events beyond their quota are suppressed before formatting.");
+            Check(lines.Count(line => line.Contains("[test.action] ", StringComparison.Ordinal)) == 120 &&
+                lines.Count(line => line.Contains("[limit] event_limit=120 window_seconds=5 channel=test.action", StringComparison.Ordinal)) == 1,
+                "Action events have an independent bounded limit and one limit warning.");
+        }
+        finally
+        {
+            NeiDiagnostics.SetSink(null);
+            ExpireWindow();
+        }
+    }
+
     internal static void LazyAndGuarded()
     {
         var lines = new List<string>();
