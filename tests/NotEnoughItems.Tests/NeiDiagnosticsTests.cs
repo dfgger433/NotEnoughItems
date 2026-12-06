@@ -1,8 +1,13 @@
+using System.Globalization;
 using System.Reflection;
+using System.Text;
 using NotEnoughItems;
 
 internal static class NeiDiagnosticsTests
 {
+    private const string UtcTimestamp = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     private static readonly (string Area, int Limit, Action<Func<string>> Capture)[] Channels =
     [
         ("inventory.drag.release", 60, NeiDiagnostics.CaptureDragRelease),
@@ -77,7 +82,7 @@ internal static class NeiDiagnosticsTests
 
             NeiDiagnostics.SetSink(null);
             foreach (var channel in Channels) channel.Capture(Describe);
-            Check(descriptions == Channels.Length && lines.Last().EndsWith("[session] disabled", StringComparison.Ordinal),
+            Check(descriptions == Channels.Length && lines.Last().EndsWith("[session] state=stopped", StringComparison.Ordinal),
                 "Toggling off stops both dedicated channels.");
         }
         finally
@@ -85,6 +90,188 @@ internal static class NeiDiagnosticsTests
             NeiDiagnostics.SetSink(null);
             ExpireWindow();
         }
+    }
+
+    internal static void FileSessionIsLazy()
+    {
+        InTemporaryMod(modDirectory =>
+        {
+            string debugDirectory = Path.Combine(modDirectory, "debug");
+            var paths = new List<string>();
+            var warnings = new List<string>();
+
+            Check(!NeiDiagnostics.Enabled && !NeiDiagnostics.Write("test.file", "default off") &&
+                !Directory.Exists(debugDirectory), "File diagnostics are disabled by default.");
+
+            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add);
+            Check(NeiDiagnostics.Enabled && !Directory.Exists(debugDirectory) && paths.Count == 0 && warnings.Count == 0,
+                "Enabling only registers the file sink; it does not create debug or announce a path.");
+
+            NeiDiagnostics.SetSink(null);
+            Check(!NeiDiagnostics.Enabled && !Directory.EnumerateFileSystemEntries(modDirectory).Any() &&
+                paths.Count == 0 && warnings.Count == 0, "Closing without a record creates neither the debug directory nor a log.");
+        });
+    }
+
+    internal static void FileSessionsAreSeparateAndFormatted()
+    {
+        InTemporaryMod(modDirectory =>
+        {
+            string debugDirectory = Path.Combine(modDirectory, "debug");
+            string relativeModDirectory = Path.GetRelativePath(Environment.CurrentDirectory, modDirectory);
+            var paths = new List<string>();
+            var warnings = new List<string>();
+
+            NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add);
+            Check(NeiDiagnostics.Write("test.file", "调试\r单\n行\r\n完成"), "The first real event is accepted.");
+            Check(paths.Count == 1, "The first event announces exactly one path.");
+            string firstPath = paths[0];
+            CheckLogPath(firstPath, debugDirectory);
+            string longRow = new('x', 2048);
+            NeiDiagnostics.Dump("test.dump", ["物品\r甲\n乙\r\n丙", longRow, longRow, longRow, "尾行"]);
+            NeiDiagnostics.SetSink(null);
+
+            string[] firstLines = ReadUtf8Lines(firstPath);
+            Check(firstLines.Length == 11, "Embedded CR/LF must not add physical lines to the event or snapshot rows.");
+            CheckRecord(firstLines[0], 1, "INFO", "[session] state=started");
+            CheckRecord(firstLines[1], 2, "DEBUG", @"[test.file] 调试\r单\n行\r\n完成");
+            CheckRecord(firstLines[2], 3, "DEBUG", "[test.dump] snapshot=1 part=1");
+            Check(firstLines[3] == @"    物品\r甲\n乙\r\n丙" && firstLines[4] == "    " + longRow && firstLines[5] == "    " + longRow,
+                "Each snapshot continuation line uses exactly four spaces; embedded CR/LF remain escaped.");
+            CheckRecord(firstLines[6], 4, "DEBUG", "[test.dump] snapshot=1 part=2");
+            Check(firstLines[7] == "    " + longRow && firstLines[8] == "    尾行", "The next part preserves row order and indentation.");
+            CheckRecord(firstLines[9], 5, "DEBUG", "[test.dump] snapshot=1 rows=5 result=complete");
+            CheckRecord(firstLines[10], 6, "INFO", "[session] state=stopped");
+            Check(paths.Count == 1 && warnings.Count == 0, "Further records and closing do not announce the path again.");
+            byte[] firstBytes = File.ReadAllBytes(firstPath);
+
+            Check(!NeiDiagnostics.Enabled && !NeiDiagnostics.Write("test.file", "after close"), "Closing disables output.");
+            Check(firstBytes.SequenceEqual(File.ReadAllBytes(firstPath)), "A write after closing cannot append to the first file.");
+
+            NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add);
+            Check(paths.Count == 1 && Directory.GetFiles(debugDirectory).Length == 1,
+                "Re-enabling stays lazy even if a previous log exists.");
+            Check(NeiDiagnostics.Write("test.file", "重新开启"), "A new session accepts records.");
+            Check(paths.Count == 2, "The reopened session announces its own path on the first event.");
+            string secondPath = paths[1];
+            CheckLogPath(secondPath, debugDirectory);
+            Check(secondPath != firstPath && Directory.GetFiles(debugDirectory, "*.log").Length == 2,
+                "Reopening creates a distinct log rather than reusing the first path.");
+            NeiDiagnostics.SetSink(null);
+
+            string[] secondLines = ReadUtf8Lines(secondPath);
+            Check(secondLines.Length == 3, "The second session contains only its own start, event and stop.");
+            CheckRecord(secondLines[0], 1, "INFO", "[session] state=started");
+            CheckRecord(secondLines[1], 2, "DEBUG", "[test.file] 重新开启");
+            CheckRecord(secondLines[2], 3, "INFO", "[session] state=stopped");
+            Check(paths.Count == 2 && warnings.Count == 0 && firstBytes.SequenceEqual(File.ReadAllBytes(firstPath)),
+                "Reopening announces only the new path and leaves the first file unchanged.");
+        });
+    }
+
+    internal static void FileWarningsHaveWarnLevel()
+    {
+        InTemporaryMod(modDirectory =>
+        {
+            var paths = new List<string>();
+            var warnings = new List<string>();
+            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add);
+
+            NeiDiagnostics.Capture("test.capture", () => throw new InvalidOperationException("formatter failure"));
+            NeiDiagnostics.Dump("test.dump", FailingRows());
+            // A deterministic fresh quota avoids timing the five-second window across file creation.
+            ExpireWindow();
+            for (int i = 0; i < 61; i++) NeiDiagnostics.CaptureDragRelease(() => "quota probe");
+            NeiDiagnostics.SetSink(null);
+
+            Check(paths.Count == 1 && warnings.Count == 0,
+                "Capture exceptions and limits belong to the log rather than the file I/O warning callback.");
+            string[] lines = ReadUtf8Lines(paths[0]);
+            Check(lines.Length == 65, "One capture error, one snapshot error and one limit are logged in addition to accepted captures and session boundaries.");
+            CheckRecord(lines[1], 2, "WARN", "[test.capture] capture_failed error=\"formatter failure\"");
+            CheckRecord(lines[2], 3, "WARN", "[test.dump] snapshot=1 rows=0 result=capture_failed error=\"snapshot failure\"");
+            CheckRecord(lines[^2], 64, "WARN", "[limit] event_limit=60 window_seconds=5 channel=inventory.drag.release first_suppressed_area=inventory.drag.release");
+
+            static IEnumerable<string> FailingRows()
+            {
+                yield return Fail();
+                static string Fail() => throw new InvalidOperationException("snapshot failure");
+            }
+        });
+    }
+
+    internal static void FileFailureDisablesWithoutFallback()
+    {
+        InTemporaryMod(modDirectory =>
+        {
+            string debugPath = Path.Combine(modDirectory, "debug");
+            // A regular file at the directory path is unwritable as a directory even with elevated permissions.
+            File.WriteAllText(debugPath, "block debug directory");
+            var paths = new List<string>();
+            var warnings = new List<string>();
+            var previousSink = new List<string>();
+            NeiDiagnostics.SetSink(previousSink.Add);
+            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add);
+            int previousCount = previousSink.Count;
+
+            Check(NeiDiagnostics.Enabled && warnings.Count == 0 && paths.Count == 0,
+                "Registration does not attempt the failing open.");
+            NeiDiagnostics.Write("test.file", "first failed write");
+            Check(!NeiDiagnostics.Enabled && warnings.Count == 1 && !string.IsNullOrWhiteSpace(warnings[0]) && paths.Count == 0,
+                "The first open failure reports a single warning, announces no path and disables output.");
+            Check(File.ReadAllText(debugPath) == "block debug directory", "A failure cannot replace the blocking file.");
+
+            Check(!NeiDiagnostics.Write("test.file", "while blocked"), "More writes while blocked are rejected.");
+            File.Move(debugPath, Path.Combine(modDirectory, "debug.blocked"));
+            Check(!NeiDiagnostics.Write("test.file", "path is now writable"), "The failed session never retries, even after the path becomes writable.");
+            NeiDiagnostics.SetSink(null);
+            Check(warnings.Count == 1 && paths.Count == 0 && previousSink.Count == previousCount && !Directory.Exists(debugPath) &&
+                !Directory.EnumerateFiles(Environment.CurrentDirectory, "*.log", SearchOption.AllDirectories).Any(),
+                "Failure must not fall back to the previous sink or another log, warn again, or create a log on close.");
+        });
+    }
+
+    private static void InTemporaryMod(Action<string> run)
+    {
+        // The console suite runs sequentially. Isolate relative paths and any accidental fallback to the working directory.
+        string previousDirectory = Environment.CurrentDirectory;
+        DirectoryInfo scratch = Directory.CreateTempSubdirectory("nei-debug-test-");
+        try
+        {
+            Environment.CurrentDirectory = scratch.FullName;
+            run(scratch.CreateSubdirectory("Test Mod").FullName);
+        }
+        finally
+        {
+            NeiDiagnostics.SetSink(null);
+            Environment.CurrentDirectory = previousDirectory;
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckLogPath(string path, string debugDirectory)
+    {
+        Check(Path.IsPathFullyQualified(path) && Path.GetDirectoryName(path) == debugDirectory &&
+            Path.GetExtension(path) == ".log" && File.Exists(path),
+            "The announced path must be an existing absolute .log path directly under modDirectory/debug: " + path);
+    }
+
+    private static string[] ReadUtf8Lines(string path)
+    {
+        string text = StrictUtf8.GetString(File.ReadAllBytes(path)).TrimStart('\uFEFF');
+        using var reader = new StringReader(text);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line) lines.Add(line);
+        return lines.ToArray();
+    }
+
+    private static void CheckRecord(string line, int sequence, string level, string payload)
+    {
+        int separator = line.IndexOf(" | ", StringComparison.Ordinal);
+        Check(separator == 24 && DateTime.TryParseExact(line[..separator], UtcTimestamp, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out _) &&
+            line[separator..] == string.Create(CultureInfo.InvariantCulture, $" | #{sequence:000000} | {level} | {payload}"),
+            $"Expected a UTC millisecond timestamp, #{sequence:000000}, {level} and '{payload}'; got '{line}'.");
     }
 
     private static void FloodDedicated(List<string> lines, (string Area, int Limit, Action<Func<string>> Capture) channel)
