@@ -1,3 +1,4 @@
+using System;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -115,6 +116,15 @@ internal sealed partial class NeiWindow
         var (box, idRow, categoryRow, modRow) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), content,
             copyIdEnabled: copyEnabled && _showTooltipId.Value, copyCategoryEnabled: copyEnabled, copyModEnabled: copyEnabled);
         if (parentPopup == null && box.width > 0f)
+        {
             _drawnItemTip = (content, anchor, source, box, idRow, categoryRow, modRow);
+            if (NeiDiagnostics.Enabled)
+            {
+                string key = content.Id + "\n" + content.Name + "\n" + content.Category;
+                if (!string.Equals(_debugLastTooltip, key, StringComparison.Ordinal) &&
+                    NeiDiagnostics.CaptureAction("ui.tooltip", $"id={NeiDiagnostics.Value(content.Id)} name={NeiDiagnostics.Value(content.Name)} category={NeiDiagnostics.Value(content.Category)} mod={NeiDiagnostics.Value(content.ModText)} description_length={content.Description.Length} copy_enabled={copyEnabled}"))
+                    _debugLastTooltip = key;
+            }
+        }
     }
 }

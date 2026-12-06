@@ -372,12 +372,15 @@ internal sealed partial class NeiWindow
         row.y += 28;
         if (NeiSkin.Button(row, L("options.debug.retry_catalog")))
         {
-            _plugin.RetryCatalogRefresh();
+            bool refreshed = _plugin.RetryCatalogRefresh();
             ResetRecipeResults();
-            Status(_lastError == null
+            Status(refreshed
                 ? L("options.debug.refresh_success")
                 : L("options.debug.refresh_failed"));
         }
+        row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.debug.logging"), _plugin.DebugLogging))
+            _plugin.DebugLogging = !_plugin.DebugLogging;
         row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.debug.spawn_missing_materials"), _plugin.DebugSpawnMissingMaterials))
             _plugin.DebugSpawnMissingMaterials = !_plugin.DebugSpawnMissingMaterials;

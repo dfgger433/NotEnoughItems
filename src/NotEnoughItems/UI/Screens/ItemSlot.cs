@@ -62,8 +62,13 @@ internal sealed partial class NeiWindow
         bool alt = AltHeld(e);
         if (e.button == 2 || alt) ToggleBookmark(id);
         else if (e.button == 0 && requirement >= 0) _expandedRequirement = expanded ? -1 : requirement;
-        else if (CanGiveSlot(catalogSlot, id, item, e.button, e.shift, alt)) GiveSlot(item!, e.button);
-        else if (e.button == 0 || e.button == 1) Lookup(id, e.button == 1);
+        else if (CanGiveSlot(catalogSlot, id, item, e.button, e.shift, alt)) GiveSlot(item!, e.button, catalogSlot ? "catalog" : "slot");
+        else if (e.button == 0 || e.button == 1)
+        {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("item.action", $"phase=lookup source={(catalogSlot ? "catalog" : "slot")} id={NeiDiagnostics.Value(id)} button={e.button} shift={e.shift} alt={alt} mode={NeiActions.Mode}");
+            Lookup(id, e.button == 1);
+        }
         e.Use();
     }
 
@@ -113,16 +118,32 @@ internal sealed partial class NeiWindow
         item is { Kind: CatalogItemKind.Item or CatalogItemKind.Liquid, IsVirtual: false } &&
         !id.StartsWith("recipe/", StringComparison.Ordinal);
 
-    private void GiveSlot(CatalogItem item, int button)
+    private void GiveSlot(CatalogItem item, int button, string source)
     {
         // Catalog, history and item bookmarks stay interactive beside the inspector.
         if (PlayerCamera.main && PlayerCamera.main.dragItem) return;
-        if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, out var error, out int dropped, out bool submitted)) return;
-        if (error != null) Status(error);
-        else if (submitted) Status(L("item.give_submitted"));
-        else if (item.IsLiquid)
-            Status(dropped > 0 ? L("item.liquid_dropped", dropped) : L("item.liquid_given"));
-        else Status(dropped > 0 ? L("item.given_dropped", dropped) : L("item.given"));
+        int amount = NeiActions.SlotGiveAmount(button, _spawnAmount.Value);
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("item.action", $"phase=give source={NeiDiagnostics.Value(source)} id={NeiDiagnostics.Value(item.Id)} kind={item.Kind} liquid={item.IsLiquid} button={button} amount={amount}");
+        if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, out var error, out int dropped,
+                out bool submitted, out bool ivBag)) return;
+        if (error != null)
+        {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("item.give", $"result=error id={NeiDiagnostics.Value(item.Id)} amount={amount} error={NeiDiagnostics.Value(error)} dropped={dropped} submitted={submitted}");
+            Status(error);
+        }
+        else
+        {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("item.give", $"result=success id={NeiDiagnostics.Value(item.Id)} amount={amount} dropped={dropped} submitted={submitted} iv_bag={ivBag} mode={NeiActions.Mode}");
+            if (submitted) Status(L("item.give_submitted"));
+            else if (ivBag)
+                Status(dropped > 0 ? L("item.liquid_iv_bag_dropped", dropped) : L("item.liquid_iv_bag_given"));
+            else if (item.IsLiquid)
+                Status(dropped > 0 ? L("item.liquid_dropped", dropped) : L("item.liquid_given"));
+            else Status(dropped > 0 ? L("item.given_dropped", dropped) : L("item.given"));
+        }
     }
 
     private static void DrawSprite(Rect rect, Sprite? sprite, Color tint, string? fallback)

@@ -204,7 +204,10 @@ internal sealed partial class NeiWindow
         IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes : _usage ? _catalog.GetRecipesUsing(_item) : _catalog.GetRecipesProducing(_item);
         if (_usage && _lookupContents.Length > 0)
             matches = matches.Concat(_lookupContents.SelectMany(_catalog.GetRecipesUsing)).Distinct();
-        return _recipeMethods = RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese);
+        _recipeMethods = RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese);
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("lookup.results", $"id={NeiDiagnostics.Value(_item)} usage={_usage} contents={_lookupContents.Length} revision={revision} methods={_recipeMethods.Length} recipes={_recipeMethods.Sum(method => method.Recipes.Count)}");
+        return _recipeMethods;
     }
 
     private int DrawPageArrows(RecipePanelLayout panel, bool enabled, bool property = false) => DrawArrowPair(

@@ -52,6 +52,7 @@ internal sealed partial class NeiWindow
     private string? _focusSearch;
     private bool _skipFocusFrame;
     private string? _tipTitle, _tipBody, _status;
+    private string? _debugLastTip, _debugLastTooltip;
     private NativeTooltip.Content? _itemTip;
     private Rect _itemTipSource;
     private float _statusUntil;
@@ -271,6 +272,8 @@ internal sealed partial class NeiWindow
     {
         if (!_treeOpen && !ShowRight) return false;
         _focusSearch = !_options && _treeOpen ? SearchControl : CatalogSearchControl;
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("catalog.search", $"phase=focus control={NeiDiagnostics.Value(_focusSearch)} tree={_treeOpen} catalog_visible={ShowRight}");
         return true;
     }
 
@@ -327,14 +330,19 @@ internal sealed partial class NeiWindow
     {
         var snapshot = _catalog.BrowseItems;
         var mode = _catalogSort.Value;
-        if (mode != _sortedBrowseMode) _page = 0;
-        if (!ReferenceEquals(snapshot, _browseSnapshot) || mode != _sortedBrowseMode)
+        bool snapshotChanged = !ReferenceEquals(snapshot, _browseSnapshot);
+        bool sortChanged = mode != _sortedBrowseMode;
+        int before = _sortedBrowseItems.Length;
+        if (sortChanged) _page = 0;
+        if (snapshotChanged || sortChanged)
         {
             _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName, mode);
             _browseSnapshot = snapshot;
             _sortedBrowseMode = mode;
         }
         _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("catalog.search", $"query_length={_query.Length} query_empty={_query.Trim().Length == 0} revision={_catalog.Revision} source_count={_sortedBrowseItems.Length} previous_count={before} result_count={_filtered.Count} snapshot_changed={snapshotChanged} sort_changed={sortChanged} page={_page}");
         _catalogFilterDirty = false;
     }
 
@@ -447,7 +455,14 @@ internal sealed partial class NeiWindow
     internal void Lookup(string id, bool usage, string[]? contents = null)
     {
         contents ??= Array.Empty<string>();
-        if (_open && _item == id && _usage == usage && _lookupContents.SequenceEqual(contents)) return;
+        if (_open && _item == id && _usage == usage && _lookupContents.SequenceEqual(contents))
+        {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("lookup", $"phase=ignored reason=unchanged id={NeiDiagnostics.Value(id)} usage={usage} contents={contents.Length}");
+            return;
+        }
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("lookup", $"phase=request id={NeiDiagnostics.Value(id)} usage={usage} contents={contents.Length} open={_open} back_depth={_back.Count}");
         OpenView(id, usage);
         _lookupContents = contents;
         if (RecentBrowseId(id) is { } recent)
@@ -695,7 +710,25 @@ internal sealed partial class NeiWindow
         _itemTip = null;
         _tipTitle = title;
         _tipBody = text;
+        if (NeiDiagnostics.Enabled)
+        {
+            string key = title + "\n" + text;
+            if (!string.Equals(_debugLastTip, key, StringComparison.Ordinal) &&
+                NeiDiagnostics.CaptureAction("ui.tip", $"title={NeiDiagnostics.Value(title)} body_present={!string.IsNullOrEmpty(text)} body_length={text?.Length ?? 0}"))
+                _debugLastTip = key;
+        }
     }
-    private void Status(string text) { _status = text; _statusUntil = Time.unscaledTime + 3.5f; }
+    private void Status(string text)
+    {
+        _status = text;
+        _statusUntil = Time.unscaledTime + 3.5f;
+        if (NeiDiagnostics.Enabled)
+        {
+            string key = text;
+            if (!string.Equals(_debugLastTip, key, StringComparison.Ordinal) &&
+                NeiDiagnostics.CaptureAction("ui.status", $"message={NeiDiagnostics.Value(text)} length={text.Length} duration_seconds=3.5"))
+                _debugLastTip = key;
+        }
+    }
     private static int Wrap(int value, int count) => (value % count + count) % count;
 }

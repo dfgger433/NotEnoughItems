@@ -22,6 +22,8 @@ internal sealed partial class NeiWindow
     internal bool TryLookupPropertyAt(Vector2 pointer)
     {
         if (_options || _layoutEditing || PropertyQuery(ItemTargetAt(pointer).Property) is not { } property) return false;
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("lookup", $"phase=property quality={NeiDiagnostics.Value(property.QualityId)} tag={NeiDiagnostics.Value(property.RequiredTag)} liquid={property.IsLiquid}");
         if (!_open || !SameProperty(_propertyQuery, property))
         {
             OpenView(null, usage: false);
