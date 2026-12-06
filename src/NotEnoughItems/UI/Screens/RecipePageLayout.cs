@@ -8,7 +8,7 @@ namespace NotEnoughItems;
 internal readonly struct RecipePanelLayout
 {
     internal const float DiagramInset = 23, ScrollbarAllowance = 17f;
-    internal readonly Rect Bounds, Frame, Back, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
+    internal readonly Rect Bounds, Frame, Back, Close, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
         PageTitle, PreviousPage, NextPage, Content, Catalyst;
     internal readonly int TabsPerPage;
     private const float TabSize = 24f, TabArrowWidth = 16f, TabArrowHeight = 20f;
@@ -29,7 +29,8 @@ internal readonly struct RecipePanelLayout
         const float rowHeight = 19, arrowWidth = 18, gap = 2;
         _tabX = x + 36;
         Back = new Rect(x + 2, y + 2, 16, 20);
-        TabsPerPage = Math.Clamp((int)((Bounds.xMax - TabArrowWidth - _tabX) / TabSize), 1, 7);
+        Close = new Rect(Bounds.xMax - 18, y + 2, 16, 20);
+        TabsPerPage = Math.Clamp((int)((Close.xMin - 2f - TabArrowWidth - _tabX) / TabSize), 1, 7);
         Frame = Rect.MinMaxRect(x, y + TabSize - NeiAssets.RecipeBackgroundTransparentInset - 2, Bounds.xMax, Bounds.yMax);
 
         Method = new Rect(left, Frame.y + inset, right - left, rowHeight);

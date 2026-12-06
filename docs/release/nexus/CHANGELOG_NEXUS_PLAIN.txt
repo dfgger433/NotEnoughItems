@@ -1,2 +1,2 @@
-Added structured debug events for item giving, recipe and usage lookups, missing chain-material spawning, item searches, and status or tooltip messages; action outcomes use a dedicated bounded quota so catalog and crafting snapshots cannot hide them.
-补全刷取物品、查询配方与用途、刷取合成链缺料、搜索物品和状态／提示信息的结构化调试事件；操作结果使用独立限额，避免被目录或制作快照淹没。
+Added a close button to the top-right corner of the recipe inspector panel, mirroring the top-left back arrow, to close the current recipe view or return to the crafting tree; the method tab strip reserves space on the right so tabs and paging arrows stay clear.
+配方查询面板右上角新增与左上角返回箭头对称的关闭按钮，点击可直接关闭当前配方查询或在从合成链依赖树进入时退回依赖树；顶部方式页签栏同步预留右侧空间，避免页签和翻页箭头重叠。

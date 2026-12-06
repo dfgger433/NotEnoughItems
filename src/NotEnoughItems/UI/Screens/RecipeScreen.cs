@@ -41,6 +41,11 @@ internal sealed partial class NeiWindow
             NavigateBack();
             return;
         }
+        if (NeiSkin.IconButton(panel.Close, "close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)), maxIconSize: 12f))
+        {
+            CloseCurrentLayer();
+            return;
+        }
         if (_propertyQuery is { } property)
         {
             DrawMethodNavigation(panel, Array.Empty<RecipeMethod>(), 0);

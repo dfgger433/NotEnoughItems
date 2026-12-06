@@ -102,7 +102,8 @@ internal static class RecipeMethodsTests
             Check(pager.TurnOnPress(panel, methods.Length, EventType.MouseDown, 0, next) && pager.Page == 0,
                 "Next wraps from the last page to the first.");
             pager.TurnOnPress(panel, methods.Length, EventType.MouseDown, 0, next);
-            pager.Show(panel, methods, RecipeMethods.Cycle(selected, 1, methods.Length), reveal: true);
+            int revealed = capacity > 1 ? RecipeMethods.Cycle(selected, 1, methods.Length) : selected;
+            pager.Show(panel, methods, revealed, reveal: true);
             Check(pager.Page == 0, "Changing the method with the lower arrow reveals its tab.");
             pager.Show(panel, methods, capacity);
             Check(pager.Page == 1, "Selecting an off-page method reveals its page.");
@@ -119,7 +120,7 @@ internal static class RecipeMethodsTests
                 panel.TabPageEnd(pager.Page, partialThirdPage.Length) - panel.TabPageStart(pager.Page) == 1,
                 "Previous from the first page wraps backward to a partial third page, not forward to the second.");
             var (_, partialNext) = panel.TabArrows(pager.Page, partialThirdPage.Length);
-            Check(!pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) &&
+            Check((capacity == 1 || !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next)) &&
                 !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, panel.Tab(0).center) && pager.Page == 2,
                 "The old full-page button position and the adjacent tab are not hits on a partial page.");
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialNext.center) && pager.Page == 0,

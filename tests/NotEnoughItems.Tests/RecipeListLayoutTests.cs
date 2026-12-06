@@ -17,8 +17,9 @@ internal static class RecipeListLayoutTests
         Check(pages.Count == 1 && pages.Range(0) == (0, 1));
 
         var panel = new RecipePanelLayout(new Rect(13, 5, 250, 440));
-        Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.Method.center) &&
-            panel.Bounds.Contains(panel.Pages.center) && panel.Bounds.Contains(panel.Content.center));
+        Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.Close.center) &&
+            panel.Bounds.Contains(panel.Method.center) && panel.Bounds.Contains(panel.Pages.center) &&
+            panel.Bounds.Contains(panel.Content.center));
         var slot = panel.Tab(0);
         Check(slot.size == new Vector2(24f, 24f) && slot.yMin == panel.Bounds.yMin &&
             panel.Frame.yMin == panel.Bounds.yMin + 18f &&
@@ -60,10 +61,14 @@ internal static class RecipeListLayoutTests
             {
                 var (left, right) = layout.TabArrows(1, layout.TabsPerPage + visible);
                 Check(layout.Back.size == new Vector2(16f, 20f) && layout.Back.xMax < left.xMin &&
+                    layout.Close.size == layout.Back.size && Near(layout.Close.yMin, layout.Back.yMin) &&
+                    Near(layout.Bounds.xMax - layout.Close.xMax, layout.Back.xMin - layout.Bounds.xMin) &&
+                    right.xMax < layout.Close.xMin &&
                     left.size == new Vector2(16f, 20f) && right.size == left.size && Near(Mathf.Min(right.xMax, layout.Bounds.xMax), right.xMax) &&
                     left.yMin == layout.Bounds.yMin + 2f && right.yMin == left.yMin &&
-                    layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center),
-                    "Both paging controls retain the earlier narrow 16×20 positions beside the visible tab range and leave Back clear.");
+                    layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center) &&
+                    layout.NavigationBounds.Contains(layout.Close.center),
+                    "Both paging controls retain the narrow 16×20 positions beside the visible tab range and leave Back and Close clear.");
 
                 float edge = left.xMax;
                 for (int i = 0; i < visible; i++)
@@ -76,9 +81,9 @@ internal static class RecipeListLayoutTests
                 Check(Near(edge, right.xMin), "The next-page control follows the last visible tab, including partial pages.");
             }
         }
-        Check(panel.TabsPerPage == 7 && panel.TabPageCount(0) == 0 && panel.TabPageCount(7) == 1 &&
-            panel.TabPageCount(8) == 2 && panel.TabPageStart(1) == 7 && panel.TabPageEnd(1, 8) == 8,
-            "Overflow methods are grouped into clickable pages of seven tabs at full width.");
+        Check(panel.TabsPerPage == 6 && panel.TabPageCount(0) == 0 && panel.TabPageCount(6) == 1 &&
+            panel.TabPageCount(7) == 2 && panel.TabPageStart(1) == 6 && panel.TabPageEnd(1, 7) == 7,
+            "Overflow methods are grouped into clickable pages of six tabs at full width to leave room for the top-right close button.");
 
         float fits = panel.Content.height;
         float clipped = fits + 1;
