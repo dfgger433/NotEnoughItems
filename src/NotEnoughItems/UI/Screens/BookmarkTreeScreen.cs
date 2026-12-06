@@ -117,7 +117,7 @@ internal sealed partial class NeiWindow
         {
             bool enabled = !_producing && _bookmarkDrag == null && !_plugin.NativePointerActive && NeiActions.CanGive;
             if (NeiSkin.Button(new Rect(x, y, w, 22), L("chain.spawn.button"), enabled, tooltip: L("chain.spawn.hotkey_hint")))
-                SpawnBookmarkGroupMissing(_treeGroup);
+                SpawnBookmarkGroupMissing(_treeGroup, "bill_button");
             y += 26;
         }
 
@@ -308,7 +308,13 @@ internal sealed partial class NeiWindow
     {
         _treeFiltered.Clear();
         string term = _treeQuery.Trim();
-        if (term.Length == 0) { _treeFiltered.AddRange(_treeRows); return; }
+        if (term.Length == 0)
+        {
+            _treeFiltered.AddRange(_treeRows);
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("catalog.search", $"scope=tree query_length=0 source_count={_treeRows.Count} result_count={_treeFiltered.Count}");
+            return;
+        }
         TreeRow? section = null;
         bool matchSection = false;
         foreach (var row in _treeRows)
@@ -318,6 +324,8 @@ internal sealed partial class NeiWindow
             if (section != null) { _treeFiltered.Add(section); section = null; }
             _treeFiltered.Add(row);
         }
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("catalog.search", $"scope=tree query_length={term.Length} source_count={_treeRows.Count} result_count={_treeFiltered.Count}");
         bool Matches(string value) => value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 

@@ -245,6 +245,8 @@ internal sealed partial class NeiWindow
     {
         if (BookmarkedRecipe(entry.Id) is not { } recipe || ingredientIndex < 0 || ingredientIndex >= recipe.Inputs.Count ||
             !recipe.Inputs[ingredientIndex].MatchesAny) return false;
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("lookup", $"phase=requirement recipe={NeiDiagnostics.Value(entry.Id)} ingredient={ingredientIndex} property={recipe.Inputs[ingredientIndex].QualityId.Length > 0 || recipe.Inputs[ingredientIndex].RequiredTag.Length > 0}");
         OpenView(entry.Id, false);
         _selectedRecipeIngredient = ingredientIndex;
         return true;
@@ -280,8 +282,13 @@ internal sealed partial class NeiWindow
             if (_book.IsChainEnabled(_group, entry.Group) && OpenBookmarkRequirement(entry, cell.Ingredient)) return;
         }
         _catalog.TryGetItem(cell.Id, out var item);
-        if (CanGiveSlot(!entry.IsRecipe, cell.Id, item, button, shift, alt)) GiveSlot(item!, button);
-        else Lookup(cell.Id, button == 1);
+        if (CanGiveSlot(!entry.IsRecipe, cell.Id, item, button, shift, alt)) GiveSlot(item!, button, "bookmark");
+        else
+        {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("item.action", $"phase=lookup source=bookmark id={NeiDiagnostics.Value(cell.Id)} button={button} shift={shift} alt={alt} recipe={entry.IsRecipe}");
+            Lookup(cell.Id, button == 1);
+        }
     }
 
     private bool PageChainEnabled() => _book.IsChainEnabled(_group) || _book.Page(_group).Any(entry => _book.IsChainEnabled(_group, entry.Group));

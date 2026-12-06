@@ -34,23 +34,35 @@ internal sealed partial class NeiWindow
         var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
         string? group = cell?.Entry.Group ?? _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
         if (group == null && _bookmarkNavigation.Contains(pointer)) group = string.Empty;
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.Write("craft.entry", $"phase=click top_up={topUp} group={NeiDiagnostics.Value(group)} cell={(cell == null ? "none" : NeiDiagnostics.Value(cell.Id))} producing={_producing} frame={Time.frameCount}");
         if (group == null) return false;
         if (_book.IsCollapsed(_group, group)) cell = null;
         var camera = PlayerCamera.main;
         if (!camera || !camera.body || !_plugin.OverlayActive) return false;
         if (!BookmarkCraftSurfaceAvailable)
         {
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", "phase=stop reason=surface_unavailable");
             Status(L("bookmark.craft.open_panel_first"));
             return true;
         }
         bool backpack = _plugin.IsNativeInventory;
         if (_producing)
         {
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", "phase=stop reason=order_running");
             Status(L("bookmark.craft.order_running"));
             return true;
         }
         var entries = BookmarkGroupEntries(group);
         var route = entries.Select(BalanceEntry).ToArray();
+        int revision = _catalog.Revision;
+        if (NeiDiagnostics.Enabled)
+        {
+            NeiDiagnostics.Write("craft.entry", $"phase=route group={NeiDiagnostics.Value(group)} entries={entries.Length} backpack={backpack} top_up={topUp} catalog_revision={revision}");
+            NeiDiagnostics.Dump("craft.entry.inventory", NeiDiagnostics.Inventory(camera));
+            NeiDiagnostics.Dump("craft.entry.route", route.Select((entry, index) =>
+                $"index={index} id={NeiDiagnostics.Value(entry.Id)} quantity={entry.Quantity} recipe={(entry.Recipe == null ? "none" : NeiDiagnostics.Value(entry.Recipe.Id))} show_recipe={entry.ShowRecipe} preferred_ingredients={(entry.PreferredIngredients?.Count ?? 0)} preferred_recipe={entry.PreferredRecipe}"));
+        }
         int? target = null;
         if (cell != null)
         {
@@ -75,50 +87,82 @@ internal sealed partial class NeiWindow
             }
             if (target < 0 || route[target.Value].Recipe == null)
             {
+                if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=stop reason=no_producer target={(target.HasValue ? target.Value : -1)} cell={NeiDiagnostics.Value(cell.Id)}");
                 Status(L("bookmark.craft.no_producer"));
                 return true;
             }
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=target_selected target={target.Value} cell={NeiDiagnostics.Value(cell.Id)} ingredient={cell.Ingredient}");
         }
         if (target is int selected && !_book.IsChainEnabled(_group, group))
         {
             // Independent recipe bookmarks do not implicitly run neighboring recipes.
             route = new[] { route[selected] };
             target = 0;
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", "phase=route_reduced reason=chain_disabled entries=1 target=0");
         }
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=order_start group={NeiDiagnostics.Value(group)} target={(target.HasValue ? target.Value : -1)} route_count={route.Length} backpack={backpack} top_up={topUp}");
         int generation = _productionContext;
         string page = _group;
         var body = camera.body;
         var surface = backpack ? camera.radialMenu.gameObject : camera.craftingPanel;
         var world = WorldGeneration.world;
-        int revision = _catalog.Revision;
         var favorites = PreferredMaterials;
         _producing = true;
         _plugin.StartCoroutine(Run());
         return true;
 
-        bool ContextValid() => generation == _productionContext && _group == page && ShowLeft && !ModalOpen && _bookmarkDrag == null &&
-            camera && PlayerCamera.main == camera && camera.body == body && WorldGeneration.world == world &&
-            _catalog.Revision == revision && _plugin.OverlayActive && !_plugin.NativePointerActive &&
-            (backpack ? _plugin.IsNativeInventory && camera.radialMenu && camera.radialMenu.gameObject == surface :
-                _plugin.IsCrafting && camera.craftingPanel == surface);
+        bool ContextValid()
+        {
+            int currentRevision;
+            try { currentRevision = _catalog.Revision; }
+            catch { currentRevision = -1; }
+            bool valid = generation == _productionContext && _group == page && ShowLeft && !ModalOpen && _bookmarkDrag == null &&
+                camera && PlayerCamera.main == camera && camera.body == body && WorldGeneration.world == world &&
+                currentRevision == revision && _plugin.OverlayActive && !_plugin.NativePointerActive &&
+                (backpack ? _plugin.IsNativeInventory && camera.radialMenu && camera.radialMenu.gameObject == surface :
+                    _plugin.IsCrafting && camera.craftingPanel == surface);
+            if (!valid && NeiDiagnostics.Enabled)
+                NeiDiagnostics.TryCapture("craft.context", () => $"valid=false generation={generation}/{_productionContext} page={NeiDiagnostics.Value(page)} group={NeiDiagnostics.Value(_group)} show_left={ShowLeft} modal={ModalOpen} dragging={_bookmarkDrag != null} camera_same={ReferenceEquals(PlayerCamera.main, camera)} body_same={camera && ReferenceEquals(camera.body, body)} world_same={ReferenceEquals(WorldGeneration.world, world)} revision={currentRevision}/{revision} overlay={_plugin.OverlayActive} pointer={_plugin.NativePointerActive} backpack={backpack}");
+            return valid;
+        }
 
         bool OpenPanel(global::Recipe recipe)
         {
-            if (!ContextValid() || !_plugin.OpenCraftingForOrder(recipe)) return false;
+            bool context = ContextValid();
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.context", $"phase=open_panel_enter recipe={recipe.index} valid={context}");
+            if (!context || !_plugin.OpenCraftingForOrder(recipe))
+            {
+                if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.context", $"phase=open_panel_stop recipe={recipe.index}");
+                return false;
+            }
             // The intentional surface switch resets the view. Bind the same order
             // to that panel so later user-initiated changes still cancel it.
             generation = _productionContext;
             surface = camera.craftingPanel;
             backpack = false;
-            return ContextValid();
+            bool valid = ContextValid();
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.context", $"phase=open_panel_exit recipe={recipe.index} valid={valid} generation={generation} surface={(surface ? surface.GetInstanceID() : 0)}");
+            return valid;
         }
 
-        BookmarkChainBalanceResult PlanOrder(bool offline) => BookmarkChainBalance.PlanCraft(_catalog,
-            BookmarkCrafting.RouteForSession(route, offline), target, topUp, NativeCraftStock.Quantities(body),
-            offline ? favorites : null, NativeCraftStock.Quantities(body, nearby: true));
+        BookmarkChainBalanceResult PlanOrder(bool offline)
+        {
+            if (NeiDiagnostics.Enabled)
+            {
+                NeiDiagnostics.Write("craft.plan", $"phase=invoke offline={offline} target={(target.HasValue ? target.Value : -1)} top_up={topUp} route_count={route.Length}");
+                NeiDiagnostics.Dump("craft.plan.inventory", NeiDiagnostics.Inventory(camera));
+            }
+            var result = BookmarkChainBalance.PlanCraft(_catalog,
+                BookmarkCrafting.RouteForSession(route, offline), target, topUp, NativeCraftStock.Quantities(body),
+                offline ? favorites : null, NativeCraftStock.Quantities(body, nearby: true));
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.Write("craft.plan", $"phase=return offline={offline} steps={result.Steps.Count} missing={result.Missing.Count} diagnostics={result.Diagnostics.Count}");
+            return result;
+        }
 
         IEnumerator Run()
         {
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=coroutine_start group={NeiDiagnostics.Value(page)} target={(target.HasValue ? target.Value : -1)} route_count={route.Length}");
             var job = BookmarkCrafting.Execute(PlanOrder, Status, ContextValid, OpenPanel, route, backpack, topUp, favorites);
             try
             {
@@ -128,6 +172,11 @@ internal sealed partial class NeiWindow
                     try { more = job.MoveNext(); }
                     catch (Exception error)
                     {
+                        if (NeiDiagnostics.Enabled)
+                        {
+                            NeiDiagnostics.Write("craft.entry", $"phase=exception type={NeiDiagnostics.Value(error.GetType().FullName)} message={NeiDiagnostics.Value(error.GetBaseException().Message)}");
+                            NeiDiagnostics.Dump("craft.entry.inventory.exception", NeiDiagnostics.Inventory(camera));
+                        }
                         _plugin.LogCraftFailure(error);
                         Status(L("bookmark.craft.native_stopped"));
                         break;
@@ -136,7 +185,16 @@ internal sealed partial class NeiWindow
                     yield return job.Current;
                 }
             }
-            finally { (job as IDisposable)?.Dispose(); _producing = false; }
+            finally
+            {
+                (job as IDisposable)?.Dispose();
+                _producing = false;
+                if (NeiDiagnostics.Enabled)
+                {
+                    NeiDiagnostics.Write("craft.entry", "phase=coroutine_end producing=false");
+                    NeiDiagnostics.Dump("craft.entry.inventory.end", NeiDiagnostics.Inventory(camera));
+                }
+            }
         }
     }
 
