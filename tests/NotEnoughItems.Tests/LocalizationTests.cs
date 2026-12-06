@@ -16,8 +16,14 @@ internal static class LocalizationTests
             catalog.Resolve(category, chinese: true) == "在物品悬浮框中显示类别",
             "The option must describe where the category appears in both shipped languages.");
         Check(catalog.Resolve("overlay.close", chinese: false) == "Close NEI" &&
-            catalog.Resolve("overlay.close", chinese: true) == "关闭 NEI",
-            "The corner button must describe closing NEI, rather than going back in recipe history.");
+            catalog.Resolve("overlay.close", chinese: true) == "关闭 NEI" &&
+            catalog.Resolve("overlay.close_recipe", chinese: false) == "Close recipe view" &&
+            catalog.Resolve("overlay.close_recipe", chinese: true) == "关闭配方查询" &&
+            catalog.Resolve("overlay.close_options", chinese: false) == "Close NEI options" &&
+            catalog.Resolve("overlay.close_options", chinese: true) == "关闭 NEI 选项" &&
+            catalog.Resolve("overlay.close_layout", chinese: false) == "Exit layout editing" &&
+            catalog.Resolve("overlay.close_layout", chinese: true) == "退出布局编辑",
+            "The corner close button must describe each layer it exits, and closing NEI on the last layer.");
         foreach (bool isChinese in new[] { false, true })
         {
             string favorite = catalog.Resolve("recipe.favorite_hint", isChinese);

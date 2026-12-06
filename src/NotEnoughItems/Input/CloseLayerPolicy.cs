@@ -1,0 +1,33 @@
+namespace NotEnoughItems;
+
+internal enum CloseLayerAction
+{
+    HideOverlay,
+    ExitLayoutEditing,
+    CloseOptions,
+    CloseTree,
+    CloseRecipe,
+    CloseRecipeToTree
+}
+
+/// <summary>Resolves which NEI layer the top-right close button exits.</summary>
+internal static class CloseLayerPolicy
+{
+    internal static CloseLayerAction Resolve(bool layoutEditing, bool options, bool treeOpen, bool recipeOpen, bool returnToTree)
+    {
+        if (layoutEditing) return CloseLayerAction.ExitLayoutEditing;
+        if (options) return CloseLayerAction.CloseOptions;
+        if (treeOpen) return CloseLayerAction.CloseTree;
+        if (recipeOpen) return returnToTree ? CloseLayerAction.CloseRecipeToTree : CloseLayerAction.CloseRecipe;
+        return CloseLayerAction.HideOverlay;
+    }
+
+    internal static string TooltipKey(CloseLayerAction action) => action switch
+    {
+        CloseLayerAction.ExitLayoutEditing => "overlay.close_layout",
+        CloseLayerAction.CloseOptions => "overlay.close_options",
+        CloseLayerAction.CloseTree => "chain.tree.close",
+        CloseLayerAction.CloseRecipe or CloseLayerAction.CloseRecipeToTree => "overlay.close_recipe",
+        _ => "overlay.close"
+    };
+}

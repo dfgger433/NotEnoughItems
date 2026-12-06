@@ -532,6 +532,44 @@ internal sealed partial class NeiWindow
         (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage) = _back.Pop();
     }
 
+    private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree);
+
+    internal CloseLayerAction CloseCurrentLayer()
+    {
+        ClearItemTooltipInput();
+        ClearSupportedItemsTip();
+        ClearChainTip();
+        var action = CurrentCloseAction;
+        switch (action)
+        {
+            case CloseLayerAction.ExitLayoutEditing:
+                ToggleLayoutEditing();
+                if (_width > 0f && _height > 0f) PositionPanels();
+                break;
+            case CloseLayerAction.CloseOptions:
+                _options = false;
+                CloseOptionMenus();
+                _pendingBinding = null;
+                _skipFocusFrame = true;
+                break;
+            case CloseLayerAction.CloseTree:
+                _treeOpen = _returnToTree = false;
+                _skipFocusFrame = true;
+                break;
+            case CloseLayerAction.CloseRecipe:
+                CloseRecipe();
+                break;
+            case CloseLayerAction.CloseRecipeToTree:
+                CloseRecipe();
+                _treeOpen = true;
+                break;
+            default:
+                _plugin.SetOverlayVisible(false);
+                break;
+        }
+        return action;
+    }
+
     private void CloseRecipe()
     {
         _open = _returnToTree = false;
@@ -573,12 +611,12 @@ internal sealed partial class NeiWindow
             // IMGUI's clip stack maps mouse events into the scaled GUI coordinate system.
             if (_scale != 1f) GUIUtility.ScaleAroundPivot(Vector2.one * _scale, Vector2.zero);
             bool overClose = _closeOverlayButton.Contains(e.mousePosition);
-            string? closeTooltip = _closeOverlayButton.width > 0f ? L("overlay.close") : null;
+            string? closeTooltip = _closeOverlayButton.width > 0f ? L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)) : null;
             bool canClose = !_plugin.NativePointerActive;
             // Give the overlay action priority over any pinned tooltip that reaches the corner.
             if (closeTooltip != null && NeiSkin.IconButton(_closeOverlayButton, "close", closeTooltip, enabled: canClose))
             {
-                _plugin.SetOverlayVisible(false);
+                CloseCurrentLayer();
                 return;
             }
             if (overClose && e.type is (EventType.MouseDown or EventType.ScrollWheel)) e.Use();
