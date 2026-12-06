@@ -38,5 +38,41 @@ internal static class TogetherCheatSmoke
         var callbacks = (Delegate[])apiType.GetMethod("BindCallbacks", Instance)!.Invoke(api,
             [bridge.GetMethod("ReceiveRequest", Static), bridge.GetMethod("ReceivePermission", Static), bridge.GetMethod("ForgetPlayer", Static)])!;
         if (callbacks.Length != 3) throw new InvalidOperationException("Together callback signatures did not bind.");
+        if (apiType.GetField("_pickUp", Instance)!.GetValue(api) is not Action<Body, Item> ||
+            apiType.GetField("_liquidIds", Instance)!.GetValue(api) is not FieldInfo liquidIds ||
+            liquidIds.FieldType != typeof(Dictionary<string, byte>))
+            throw new InvalidOperationException("Together's pickup and liquid sync bindings are required for filled bags.");
+    }
+
+    internal static void FullIvBag()
+    {
+        var nei = typeof(Catalog).Assembly;
+        var bridge = nei.GetType("NotEnoughItems.TogetherCheats", throwOnError: true)!;
+        var actions = nei.GetType("NotEnoughItems.NeiActions", throwOnError: true)!;
+        if (bridge.GetField("LiquidContainerId", Static)!.GetRawConstantValue() is not "saline")
+            throw new InvalidOperationException("Together must use the vanilla IV bag, not the temporary or small bag.");
+
+        var item = (Item)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Item));
+        var bag = (WaterContainerItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WaterContainerItem));
+        item.id = "saline";
+        typeof(WaterContainerItem).GetField("item", Instance)!.SetValue(bag, item);
+        var stats = new LiquidItemInfo { capacity = 612.5f };
+        var previous = Item.GlobalItems;
+        Item.GlobalItems = new Dictionary<string, ItemInfo> { [item.id] = stats };
+        try
+        {
+            var fill = actions.GetMethod("TryFillLiquidContainer", Static)!;
+            bool Fill() => (bool)fill.Invoke(null, [bag, "water"])!;
+            bag.stack = [new LiquidStack("saline", 750f), new LiquidStack("other", 1f)];
+            if (!Fill() || bag.stack.Count != 1 || bag.AmountOf("water") != 612.5f || bag.SpaceLeft != 0f || item.condition != 1f)
+                throw new InvalidOperationException("Clear the default fluid and fill only the selected liquid to actual capacity.");
+            foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity })
+            {
+                stats.capacity = invalid;
+                if (Fill() || bag.AmountOf("water") != 612.5f)
+                    throw new InvalidOperationException("Reject unusable capacity without mutating the liquid stack.");
+            }
+        }
+        finally { Item.GlobalItems = previous; }
     }
 }

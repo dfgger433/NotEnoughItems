@@ -15,6 +15,8 @@ internal sealed class TogetherCheatApi
     private readonly PropertyInfo _transport, _running, _connected, _server, _client, _players, _playerId;
     private readonly FieldInfo _id, _name, _body, _localPlayer, _rules, _serverCheats, _clientCheats, _serverState, _loaded, _localOnly;
     private readonly PropertyInfo _available;
+    private readonly FieldInfo? _liquidIds;
+    private readonly Action<Body, Item>? _pickUp;
     private readonly EventInfo _onPlayerLeft;
     private readonly MethodInfo _registerServer, _registerClient, _writer, _put, _bytes, _sendToServer, _sendToPlayer, _spawn, _caller;
     private readonly object _reliableOrdered;
@@ -39,6 +41,12 @@ internal sealed class TogetherCheatApi
         _sendToServer = Static(net, "Client_Send", [delivery.MakeByRefType(), writer.MakeByRefType()]);
         _sendToPlayer = Static(net, "Server_SendTo", [delivery.MakeByRefType(), writer.MakeByRefType(), player.MakeByRefType()]);
         _spawn = Static(con, "SpawnThingOnPlayer", [typeof(string), typeof(Body), typeof(bool), typeof(GameObject)]);
+        // If Together changes either optional binding, decline liquids without breaking solid-item giving.
+        _liquidIds = assembly.GetType("Together.Item_SetupItems_Listener")?.GetField("LiquidIdRegistry", PublicStatic);
+        var pickUp = assembly.GetType("CasualtiesTogetherUtils.Util_BodyExtensions")?.GetMethod(
+            "ForceAutoPickUpItem", PublicStatic, null, [typeof(Body), typeof(Item)], null);
+        if (pickUp?.ReturnType == typeof(void))
+            _pickUp = (Action<Body, Item>)pickUp.CreateDelegate(typeof(Action<Body, Item>));
         _caller = Static(con, "GetCommandCallerPlayer", Type.EmptyTypes);
         _localOnly = Field(con, "localonly_commands", PublicStatic);
         _transport = Property(net, "Transport", PublicStatic);
@@ -98,7 +106,11 @@ internal sealed class TogetherCheatApi
     internal void SendPermission(object player, bool granted) =>
         _sendToPlayer.Invoke(null, [_reliableOrdered, Write(Permission, [granted ? (byte)1 : (byte)0]), player]);
 
-    internal GameObject? Spawn(string id, Body body) => _spawn.Invoke(null, [id, body, true, null]) as GameObject;
+    internal bool SupportsLiquid(string id) => _pickUp != null &&
+        _liquidIds?.GetValue(null) is IDictionary<string, byte> ids && ids.ContainsKey(id);
+
+    internal GameObject? Spawn(string id, Body body, bool give = true) => _spawn.Invoke(null, [id, body, give, null]) as GameObject;
+    internal void PickUp(Body body, Item item) => _pickUp!(body, item);
 
     private object Write(string name, byte[] payload)
     {

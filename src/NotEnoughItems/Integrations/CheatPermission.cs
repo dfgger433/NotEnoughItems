@@ -45,6 +45,7 @@ internal static class CheatPermission
 {
     internal const int MaxItems = 64;
     private const int MaxIdLength = 128;
+    private const byte GiveLiquid = MaxItems + 1;
     internal const int MaxPacketBytes = 1 + MaxItems * (1 + MaxIdLength);
 
     // Give packets consist only of a total item count, then length-prefixed
@@ -87,6 +88,27 @@ internal static class CheatPermission
             offset += length;
         }
         return offset == packet.Length ? ids : null;
+    }
+
+    // Separate from item counts: the same raw ID may name both a liquid and a prefab.
+    // The server chooses the container and volume. The packet carries only a count and liquid ID.
+    internal static byte[]? EncodeLiquid(string id, int amount)
+    {
+        if (amount is < 1 or > MaxItems || !IsResourceId(id)) return null;
+        byte[] packet = new byte[3 + id.Length];
+        packet[0] = GiveLiquid;
+        packet[1] = (byte)amount;
+        packet[2] = (byte)id.Length;
+        Encoding.ASCII.GetBytes(id, 0, id.Length, packet, 3);
+        return packet;
+    }
+
+    internal static (string Id, int Count)? DecodeLiquid(byte[] packet)
+    {
+        if (packet.Length is < 4 or > 3 + MaxIdLength || packet[0] != GiveLiquid || packet[1] is < 1 or > MaxItems ||
+            packet[2] != packet.Length - 3) return null;
+        string id = Encoding.ASCII.GetString(packet, 3, packet[2]);
+        return IsResourceId(id) ? (id, packet[1]) : null;
     }
 
     private static bool IsResourceId(string? id)

@@ -13,6 +13,7 @@ namespace NotEnoughItems;
 internal static class TogetherCheats
 {
     private const string AdminCommand = "neiadmin";
+    private const string LiquidContainerId = "saline"; // Vanilla IV bag (not the smaller Ringer's bag).
     private const float QueryInterval = 5f, PermissionLifetime = 12f;
     private static readonly NeiCheatGrants<object> Grants = new();
     private static TogetherCheatApi? _api;
@@ -98,8 +99,8 @@ internal static class TogetherCheats
         submitted = false;
         if (_api is not { } api || Access(transport) == CheatAccess.Unavailable || _localPlayer is not { } player || api.Body(player) != body)
             return false;
-        if (_server)
-            return CheatPermission.DecodeGive(packet) is { Length: > 0 } ids && Deliver(api, player, ids, remote: false, out dropped);
+        if (CheatPermission.DecodeLiquid(packet) is { } liquid && !api.SupportsLiquid(liquid.Id)) return false;
+        if (_server) return Deliver(api, player, packet, remote: false, out dropped);
         api.SendRequest(packet);
         submitted = true;
         return true;
@@ -125,14 +126,13 @@ internal static class TogetherCheats
         if (!_active || _api is not { } api) return;
         RefreshSession(api);
         if (_transport == null || !_server || ReferenceEquals(sender, _localPlayer) || !IsConnectedPlayer(sender) || !Grants.Allows(sender)) return;
-        // No endpoint to manage grants. Together supplies the authenticated sender;
-        // the packet contains only resource IDs, never a target player or a command.
+        // Together supplies the authenticated sender. The packet never sets the
+        // target, grants, container, or volume.
         if (api.Read(reader, CheatPermission.MaxPacketBytes) is not { } packet) return;
         bool query = packet.Length == 1 && packet[0] == 0;
         if (!Grants.TrySpend(sender, Time.realtimeSinceStartup, query)) return;
         if (query) api.SendPermission(sender, true);
-        else if (api.AllowsCheats(remote: true) && CheatPermission.DecodeGive(packet) is { Length: > 0 } ids)
-            Deliver(api, sender, ids, remote: true, out _);
+        else if (api.AllowsCheats(remote: true)) Deliver(api, sender, packet, remote: true, out _);
     }
 
     private static void ForgetPlayer(object player) => Grants.Change(player, add: false);
@@ -149,21 +149,71 @@ internal static class TogetherCheats
         }
     }
 
-    private static bool Deliver(TogetherCheatApi api, object player, string[] ids, bool remote, out int dropped)
+    private static bool Deliver(TogetherCheatApi api, object player, byte[] packet, bool remote, out int dropped)
     {
         dropped = 0;
         var world = WorldGeneration.world;
         var body = api.Body(player);
         if (!world || world.generatingWorld || world.cutsceneActive || !body || !body!.alive || !body.conscious ||
             body.gameObject.scene != world.gameObject.scene || (remote && !api.Loaded(player))) return false;
-        // Validate every prefab on the server before making any changes.
-        if (!ids.Distinct(StringComparer.Ordinal).All(IsResourceItem)) return false;
+
+        var liquid = CheatPermission.DecodeLiquid(packet);
+        var ids = liquid.HasValue ? null : CheatPermission.DecodeGive(packet);
+        if (liquid is { } request)
+        {
+            // Both native registration and Together's liquid sync map must know this ID.
+            if (!NeiActions.IsRegisteredLiquid(request.Id) || !api.SupportsLiquid(request.Id) || !CanSpawnLiquidContainer()) return false;
+        }
+        else if (ids is not { Length: > 0 } || !ids.Distinct(StringComparer.Ordinal).All(IsResourceItem)) return false;
+
         if (world.biomeOverride != WorldGeneration.OverrideSceneType.Tutorial) SteamManager.disableAchievements = true;
-        foreach (string id in ids)
+        if (liquid is { } fill) return DeliverLiquid(api, body, fill.Id, fill.Count, out dropped);
+        foreach (string id in ids!)
         {
             var spawned = api.Spawn(id, body);
             if (!spawned) return false;
             if (!spawned!.transform.IsChildOf(body.transform)) dropped++;
+        }
+        return true;
+    }
+
+    private static bool CanSpawnLiquidContainer()
+    {
+        if (Item.GlobalItems?.TryGetValue(LiquidContainerId, out var info) != true || info is not LiquidItemInfo stats ||
+            !float.IsFinite(stats.capacity) || stats.capacity <= 0f) return false;
+        var prefab = Resources.Load<GameObject>(LiquidContainerId);
+        return prefab && prefab.TryGetComponent<Item>(out var item) && item.id == LiquidContainerId &&
+            prefab.TryGetComponent<WaterContainerItem>(out _);
+    }
+
+    private static bool DeliverLiquid(TogetherCheatApi api, Body body, string id, int count, out int dropped)
+    {
+        dropped = 0;
+        for (int i = 0; i < count; i++)
+        {
+            GameObject? spawned = null;
+            try
+            {
+                // Do not publish an inventory pickup until the new instance holds the selected liquid.
+                spawned = api.Spawn(LiquidContainerId, body, give: false);
+                if (!spawned) return false;
+                if (!spawned!.TryGetComponent<Item>(out var item) || !spawned.TryGetComponent<WaterContainerItem>(out var bag) ||
+                    !NeiActions.TryFillLiquidContainer(bag, id))
+                {
+                    UnityEngine.Object.Destroy(spawned);
+                    return false;
+                }
+                var filled = spawned;
+                spawned = null; // Keep the full bag if pickup fails; it already exists next to the player.
+                api.PickUp(body, item);
+                if (!filled.transform.IsChildOf(body.transform)) dropped++;
+            }
+            catch (Exception error)
+            {
+                if (spawned) UnityEngine.Object.Destroy(spawned);
+                _log?.LogWarning($"NEI Together liquid give failed: {error.GetBaseException().Message}");
+                return false;
+            }
         }
         return true;
     }
