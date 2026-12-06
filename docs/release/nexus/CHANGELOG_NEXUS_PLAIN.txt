@@ -1,2 +1,2 @@
-Together crafting defers recipe panel refresh so UI errors cannot interrupt a submitted order. Accepted batches refresh inventory rows and bookmark stock. Offline crafting cleans up consumed items by instance and restores failed batches item by item. Temporary liquid bottles count toward liquid stock only. A new debug toggle requires opening the native crafting menu before bookmark crafting and defaults to off.
-Together 合成延后刷新配方界面，避免刷新异常打断订单。每批确认后更新库存行和书签用量。单机合成按实际实例清理已消耗的材料，失败时逐件回滚。临时液体瓶只计瓶内液体。调试页新增须先打开原版制作栏才可使用书签合成的开关，默认关闭。
+Added structured debug events for item giving, recipe and usage lookups, missing chain-material spawning, item searches, and status or tooltip messages; action outcomes use a dedicated bounded quota so catalog and crafting snapshots cannot hide them.
+补全刷取物品、查询配方与用途、刷取合成链缺料、搜索物品和状态／提示信息的结构化调试事件；操作结果使用独立限额，避免被目录或制作快照淹没。

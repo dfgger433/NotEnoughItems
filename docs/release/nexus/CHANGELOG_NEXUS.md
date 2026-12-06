@@ -4,6 +4,96 @@
 
 ---
 
+## 0.2.36
+
+### English
+- Added structured debug events for item giving, recipe and usage lookups, missing chain-material spawning, item searches, and status or tooltip messages; action outcomes use a dedicated bounded quota so catalog and crafting snapshots cannot hide them.
+
+### 中文
+- 补全刷取物品、查询配方与用途、刷取合成链缺料、搜索物品和状态／提示信息的结构化调试事件；操作结果使用独立限额，避免被目录或制作快照淹没。
+
+## 0.2.35
+
+### English
+- Clicking a liquid in Together Cheat mode now gives vanilla IV bags filled to capacity with the selected liquid. Existing server permissions and the 64-item batch limit still apply.
+
+### 中文
+- Together 联机作弊模式点击流体时，服务器生成原版静脉输液袋，并按袋子实际容量注满所选流体；原有刷取权限与每批 64 件上限不变。
+
+## 0.2.34
+
+### English
+- Changed the top-right close button (`×`) to close one NEI layer at a time: it exits layout editing, NEI options, the crafting tree, or the entire recipe lookup view (returning to the tree if opened from it, distinct from the back arrow's step-by-step history), and only hides NEI on the base overlay layer, with matching tooltips for each layer.
+
+### 中文
+- 右上角关闭按钮（`×`）改为分层关闭：依次退出布局编辑、NEI 选项、合成链依赖树或整个配方查询界面（与返回箭头的逐级回退区分，从依赖树进入配方查询时退回依赖树），仅在最后一层才隐藏整个 NEI，并同步显示对应层的提示文案。
+
+## 0.2.33
+
+### English
+- NEI debug details are written only to the mod's `debug/` folder. Nothing is created until the first record is written, and debug details are no longer copied to the BepInEx log.
+- Each logging session with records gets a separate UTF-8 file, with UTC timestamps, sequence numbers, severity, module names, and indented, numbered snapshot sections.
+
+### 中文
+- NEI 调试明细仅写入 Mod 安装目录下的 `debug/`，目录和文件在首次写入时才创建，不再将调试明细写入 BepInEx 日志。
+- 每次开启并实际产生记录时单独生成 UTF-8 日志，统一显示 UTC 时间、序号、级别和模块，快照按编号分段缩进。
+
+## 0.2.32
+
+### English
+- Fixed failed catalog refreshes clearing the last published index; the previous usable snapshot is retained and automatic retries back off.
+- Fixed diagnostic throttling dropping pending snapshots, flooding logs while waiting for Together receipts, and allowing formatter failures to affect normal crafting.
+- Fixed runtime changes to diagnostic logging, local-cheat permission and language settings becoming out of sync; disabling the plugin now stops diagnostic output.
+
+### 中文
+- 修复目录刷新失败时清空已发布索引的问题；失败会保留上一份可用快照，并在退避后自动重试。
+- 修复调试限流丢失待处理快照、Together 回执等待日志刷屏，以及日志格式化异常影响正常制作流程的问题。
+- 修复运行时切换调试日志、本地作弊权限和语言配置时状态不同步的问题；禁用插件后会停止诊断输出。
+
+## 0.2.31
+
+### English
+- Fixed the offline item simulation range patch failing to bind on Together 5.5.6 because `Together.Net.Transport` returns an interface type, which left dropped or unloaded items floating and non-interactable in single-player.
+
+### 中文
+- 修复单人游玩且同时安装 Together 5.5.6 时，离线物品模拟范围补丁因 `Together.Net.Transport` 返回接口类型而未生效，导致丢弃或取出的物品悬空且无法交互／拾取的问题。
+
+## 0.2.30
+
+### English
+- With NEI full diagnostic logging enabled, drag-release traces compare inventory ownership, the drag reference, preview and physics before and after release for the same item instance. Bookmark crafting summaries report the route, planned, attempted and confirmed batches, and why the order ended. Each has its own rate limit, separate from inventory and catalog dumps.
+
+### 中文
+- 开启 NEI 全量调试日志后，按同一物品实例记录拖拽释放前后的库存归属、拖拽引用、预览和物理状态；书签制作摘要记录执行路径、计划／尝试／确认批次数和停止原因。两类摘要分别限流，不与库存或目录快照共用事件额度。
+
+## 0.2.29
+
+### English
+- Fixed Together bookmark crafting losing a batch receipt when a mod such as QoL Unknown throws while refreshing the recipe list. NEI full diagnostic logging records the refresh failure and its stack trace.
+
+### 中文
+- 修复 QoL Unknown 等模组刷新配方列表报错导致 Together 联机书签制作丢失本批回执的问题。开启 NEI 全量调试日志后会记录刷新失败及其堆栈。
+
+## 0.2.28
+
+### English
+- Added a disabled-by-default NEI full diagnostic logging toggle. When enabled, bounded logs include UTC timestamps, context areas and correlation IDs for the window, bookmarks, catalog, inventory drags, offline crafting and Together receipts; output is written to BepInEx LogOutput.log.
+
+### 中文
+- 新增默认关闭的 NEI 全量调试日志开关。开启后以 UTC 时间戳、上下文区域和关联序号记录窗口、书签、目录、库存拖拽、单机合成及 Together 回执，并限制事件频率和快照大小，日志写入 BepInEx LogOutput.log。
+
+## 0.2.27
+
+### English
+- Together crafting defers its recipe panel refresh until after submission so a UI error cannot cut the order short. Accepted batches refresh inventory rows and bookmark stock as the order progresses.
+- Offline crafting cleans up the exact consumed items and restores each item independently after a failed batch. Temporary liquid bottles count toward liquid stock only.
+- A new toggle under NEI Settings → Debug requires the native crafting menu to be opened before running bookmark crafting shortcuts. It defaults to off.
+
+### 中文
+- Together 合成在提交后刷新配方界面，避免刷新异常截断订单。每批确认后更新库存行和书签用量，订单继续逐批执行。
+- 单机合成按实际实例清理已消耗的材料，失败时逐件回滚。临时液体瓶只计瓶内液体。
+- 「NEI 设置 → 调试」新增「书签合成须先打开原版制作栏」，默认关闭。开启后需先手动打开制作栏再按合成快捷键。
+
 ## 0.2.26
 
 ### English
