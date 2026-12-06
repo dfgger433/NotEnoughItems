@@ -18,9 +18,10 @@
     <IntermediateOutputPath>obj/$(Configuration)/core-only/</IntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Program.cs;BookmarkParityTests.cs;PinyinSearchTests.cs;TogetherCraftRequestTests.cs;$(NeiSourceDir)Integrations/TogetherCraftRequest.cs;$(NeiSourceDir)Bookmarks/BookmarkBoardPaging.cs;$(NeiSourceDir)Bookmarks/BookmarkShortcut.cs;$(NeiSourceDir)Bookmarks/BookmarkHelp.cs;$(NeiSourceDir)Catalog/PinyinSearch.cs;$(NeiSourceDir)UI/Layout/PanelLayoutDrag.cs;$(NeiSourceDir)Input/SlotQuantity.cs" />
+    <Compile Include="Program.cs;BookmarkParityTests.cs;PinyinSearchTests.cs;TogetherCraftRequestTests.cs;$(NeiSourceDir)Integrations/NeiDiagnostics.cs;$(NeiSourceDir)Integrations/TogetherCraftRequest.cs;$(NeiSourceDir)Bookmarks/BookmarkBoardPaging.cs;$(NeiSourceDir)Bookmarks/BookmarkShortcut.cs;$(NeiSourceDir)Bookmarks/BookmarkHelp.cs;$(NeiSourceDir)Catalog/PinyinSearch.cs;$(NeiSourceDir)UI/Layout/PanelLayoutDrag.cs;$(NeiSourceDir)Input/SlotQuantity.cs" />
+    <Compile Include="NeiDiagnosticsTests.cs;$(NeiSourceDir)Integrations/NeiDiagnostics.File.cs" />
     <Compile Include="RecipeListLayoutTests.cs;HistoryCatalogTests.cs;$(NeiSourceDir)UI/Layout/RecipeListLayout.cs;$(NeiSourceDir)UI/Screens/RecipeGridLayout.cs;$(NeiSourceDir)UI/Screens/RecipePageLayout.cs;$(NeiSourceDir)Input/TooltipPlacement.cs" />
-    <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs" />
+    <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs;$(NeiSourceDir)Input/CloseLayerPolicy.cs" />
     <Compile Include="ButtonVisualTests.cs;$(NeiSourceDir)UI/Styling/ButtonVisual.cs;$(NeiSourceDir)UI/Styling/ButtonSlicePixels.cs" />
     <Compile Include="LocalizationTests.cs;$(NeiSourceDir)Localization/NeiText.cs" />
     <Compile Include="ResourcePackTests.cs;$(NeiSourceDir)UI/Styling/NeiResourcePacks.cs" />
@@ -40,9 +41,9 @@
     <Reference Include="0Harmony" HintPath="$(GameRoot)/BepInEx/core/0Harmony.dll" />
     <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)/UnityEngine.UI.dll" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(ManagedDir)/Unity.TextMeshPro.dll" />
-    <Compile Include="TooltipSmoke.cs;SurfaceSmoke.cs;CatalogQuantityTests.cs;GuiArtworkTests.cs;TogetherCheatSmoke.cs;TogetherCraftCapabilitySmoke.cs;CompatibilityContentTests.cs;InventoryMutationSmoke.cs;NativeCraftBatchSmoke.cs" />
+    <Compile Include="TooltipSmoke.cs;SurfaceSmoke.cs;CatalogQuantityTests.cs;GuiArtworkTests.cs;TogetherCheatSmoke.cs;TogetherCraftCapabilitySmoke.cs;CompatibilityContentTests.cs;InventoryMutationSmoke.cs;NativeCraftBatchSmoke.cs;CraftSummarySmoke.cs" />
     <None Include="$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll;$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll"
-      Link="Together/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+      Link="Together/%(Filename)%(Extension)" CopyToOutputDirectory="Always"
       Condition="Exists('$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll') and Exists('$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll')" />
     <None Include="$(GameRoot)/BepInEx/plugins/JustUnknownCharacters.dll" Link="JustUnknownCharacters.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(GameRoot)/BepInEx/plugins/JustUnknownCharacters.dll')" />
     <Compile Include="RecipeMethodsTests.cs;$(NeiSourceDir)Catalog/RecipeMethods.cs;CatalogListingTests.cs;$(NeiSourceDir)Catalog/CatalogListing.cs" />

@@ -23,6 +23,7 @@ static int RunTests()
         ("screen rectangles round-trip between bottom-left and top-left", ScreenConversion),
         ("shared overlay regions match the reference pixels and scale with the viewport", OverlayLayout),
         ("the NEI close button stays in the top-right corner clear of the catalog and its drag handle", CloseOverlayLayout),
+        ("the top-right close button exits one NEI layer at a time and hides NEI on the last layer", LayeredClosePolicy),
         ("inspectors stay in the viewport and the recipe panel is vertically centered", InspectorLayout),
         ("options center on screen regardless of the inventory or terminal anchor", OptionsLayout),
         ("expanded dropdowns always open downward and push overlapping controls down", DropDownMenuLayout),
@@ -116,6 +117,13 @@ static int RunTests()
         ("native drag releases over NEI cancel only without a real drop target", DragReleaseOwnership),
         ("closing the inventory cancels a drag without cancelling ordinary radial transitions", DragInventoryClose),
         ("missed native release is cleared without stealing the release frame", MissedDragRelease),
+        ("file diagnostics default off and do not open a log without a record", NeiDiagnosticsTests.FileSessionIsLazy),
+        ("file diagnostics record separate UTF-8 sessions with escaped, indented snapshots", NeiDiagnosticsTests.FileSessionsAreSeparateAndFormatted),
+        ("file diagnostics mark capture exceptions and budget limits as warnings", NeiDiagnosticsTests.FileWarningsHaveWarnLevel),
+        ("file diagnostics warn once on open failure and disable without fallback", NeiDiagnosticsTests.FileFailureDisablesWithoutFallback),
+        ("drag release and craft summary diagnostics have independent bounded budgets", NeiDiagnosticsTests.IndependentBudgets),
+        ("action diagnostics have an independent bounded budget", NeiDiagnosticsTests.ActionBudget),
+        ("dedicated diagnostic captures are lazy, truncated and exception-safe", NeiDiagnosticsTests.LazyAndGuarded),
         ("Together request receipts are owned, matched and collected at most once", TogetherCraftRequestTests.Run),
         ("Together cheat grants are server-session and player-instance scoped", MultiplayerPermissions),
         ("NEI cheat packets accept only a bounded batch of resource IDs", MultiplayerGivePackets),
@@ -128,6 +136,7 @@ static int RunTests()
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
         ("backpack crafting requires a matching current-session host reply and binds Together callbacks", TogetherCraftCapabilitySmoke.Run),
         ("Together request results survive scoped crafting UI refresh deferral", TogetherCraftCapabilitySmoke.RecipeRefreshScope),
+        ("crafting orders emit exactly one summary on completion, cancellation or failure", CraftSummarySmoke.Lifecycle),
         ("the installed JUC dictionary provides catalog pinyin", () =>
         {
             string provider = Path.Combine(AppContext.BaseDirectory, "JustUnknownCharacters.dll");
@@ -166,6 +175,7 @@ static int RunTests()
         ("requiring the crafting panel is opt-in, persists and only blocks backpack crafting", RequireCraftingPanelOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
         ("temporary bottles hold only the selected liquid at native capacity", FullTemporaryBottle),
+        ("multiplayer IV bags replace the default liquid and respect native capacity", TogetherCheatSmoke.FullIvBag),
         ("bookmark chain reports raw requirements and reuses byproducts across targets", BookmarkChainBalances),
         ("chain tooltip and dependency tree follow explicit language changes", BookmarkParityTests.ChainNotesFollowInterfaceLanguage),
         ("production and usage methods retain alternative rows in index order", RecipeMethodsTests.AlternateRows),
@@ -439,6 +449,30 @@ static void CloseOverlayLayout()
 
     Check(ModernityFrames.HasWidgetBackplate("close") && ModernityFrames.Find("close")?.ResourcePath == NeiAssets.StatesAtlas,
         "The close button must use the existing atlas icon and the shared widget backplate.");
+}
+
+static void LayeredClosePolicy()
+{
+    Check(CloseLayerPolicy.Resolve(layoutEditing: true, options: false, treeOpen: false, recipeOpen: false, returnToTree: false) == CloseLayerAction.ExitLayoutEditing &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.ExitLayoutEditing) == "overlay.close_layout",
+        "Layout editing is the highest close layer.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: true, treeOpen: false, recipeOpen: true, returnToTree: false) == CloseLayerAction.CloseOptions &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseOptions) == "overlay.close_options",
+        "Options opened over a recipe view close options first without dismissing the recipe view.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: true, treeOpen: true, recipeOpen: false, returnToTree: false) == CloseLayerAction.CloseOptions,
+        "Options opened over a crafting tree close options first.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: false, treeOpen: true, recipeOpen: false, returnToTree: false) == CloseLayerAction.CloseTree &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseTree) == "chain.tree.close",
+        "An open crafting tree exits the tree layer before hiding NEI.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: false, treeOpen: false, recipeOpen: true, returnToTree: false) == CloseLayerAction.CloseRecipe &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseRecipe) == "overlay.close_recipe",
+        "An open recipe view exits the recipe layer rather than hiding NEI.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: false, treeOpen: false, recipeOpen: true, returnToTree: true) == CloseLayerAction.CloseRecipeToTree &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseRecipeToTree) == "overlay.close_recipe",
+        "A recipe view opened from a crafting tree exits back to the tree layer.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: false, treeOpen: false, recipeOpen: false, returnToTree: false) == CloseLayerAction.HideOverlay &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.HideOverlay) == "overlay.close",
+        "Only the base overlay hides NEI.");
 }
 
 static void InspectorLayout()
@@ -846,6 +880,16 @@ static void MultiplayerGivePackets()
     Check(CheatPermission.DecodeGive([0]) is { Length: 0 }, "A permission query contains no item IDs.");
     foreach (byte[] malformed in new byte[][] { [], [0, 1], [65], [1, 0], [1, 2, (byte)'a'], [1, 1, 255], [1, 1, (byte)'a', 0], new byte[CheatPermission.MaxPacketBytes + 1] })
         Check(CheatPermission.DecodeGive(malformed) == null, "Truncated, oversized, non-ASCII and trailing payload data is rejected.");
+
+    var liquid = CheatPermission.EncodeLiquid("saline", 64)!;
+    Check(CheatPermission.DecodeLiquid(liquid) == ("saline", 64) && CheatPermission.DecodeGive(liquid) == null &&
+        CheatPermission.DecodeLiquid(CheatPermission.EncodeGive([("saline", 1)])!) == null &&
+        CheatPermission.DecodeLiquid([0]) == null, "A filled bag, a resource item with the same ID, and a permission query are distinct.");
+    Check(CheatPermission.EncodeLiquid("water", 0) == null && CheatPermission.EncodeLiquid("water", 65) == null &&
+        CheatPermission.EncodeLiquid("water\n", 1) == null && CheatPermission.EncodeLiquid(new string('x', 129), 1) == null,
+        "Liquid gives enforce the same count and ID limits as solid gives.");
+    foreach (byte[] malformed in new byte[][] { liquid[..^1], [.. liquid, 42], [65, 0, 1, 97], [65, 65, 1, 97], [65, 1, 1, 255] })
+        Check(CheatPermission.DecodeLiquid(malformed) == null, "Liquid packets reject invalid counts, IDs and extra payload data.");
 }
 
 static void MultiplayerPlayerSelection()
