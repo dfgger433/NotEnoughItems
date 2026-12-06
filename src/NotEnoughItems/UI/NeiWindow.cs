@@ -274,16 +274,17 @@ internal sealed partial class NeiWindow
         return true;
     }
 
-    internal void RetryCatalogRefresh(ManualLogSource log)
+    internal bool RetryCatalogRefresh(ManualLogSource log)
     {
         try { _catalog.Refresh(); }
         catch (Exception error)
         {
             _lastError = error.Message;
             log.LogError("NEI catalog retry failed: " + error);
-            return;
+            return false;
         }
         RefreshCatalog(log);
+        return _lastError == null;
     }
 
     internal void RefreshCatalog(ManualLogSource log)

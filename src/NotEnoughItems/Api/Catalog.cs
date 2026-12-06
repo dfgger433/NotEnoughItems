@@ -526,17 +526,17 @@ namespace NotEnoughItems
         private readonly Dictionary<string, CatalogItem> _providerItems = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, RecipeCategory> _providerCategories = new Dictionary<string, RecipeCategory>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Dictionary<string, Recipe>> _providerRecipes = new Dictionary<string, Dictionary<string, Recipe>>(StringComparer.OrdinalIgnoreCase);
-        private readonly List<CatalogItem> _items = new List<CatalogItem>();
-        private readonly List<RecipeCategory> _categories = new List<RecipeCategory>();
-        private readonly List<Recipe> _recipes = new List<Recipe>();
-        private readonly Dictionary<string, CatalogItem> _itemsById = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, CatalogItem> _itemsByBrowseId = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
+        private List<CatalogItem> _items = new List<CatalogItem>();
+        private List<RecipeCategory> _categories = new List<RecipeCategory>();
+        private List<Recipe> _recipes = new List<Recipe>();
+        private Dictionary<string, CatalogItem> _itemsById = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, CatalogItem> _itemsByBrowseId = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
         private IReadOnlyList<CatalogItem> _itemSnapshot = Array.Empty<CatalogItem>();
         private IReadOnlyList<CatalogItem> _browseItemSnapshot = Array.Empty<CatalogItem>();
         private IReadOnlyList<Recipe> _recipeSnapshot = Array.Empty<Recipe>();
         private IReadOnlyList<RecipeCategory> _categorySnapshot = Array.Empty<RecipeCategory>();
-        private readonly Dictionary<string, List<Recipe>> _producedBy = new Dictionary<string, List<Recipe>>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, List<Recipe>> _usedIn = new Dictionary<string, List<Recipe>>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, List<Recipe>> _producedBy = new Dictionary<string, List<Recipe>>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, List<Recipe>> _usedIn = new Dictionary<string, List<Recipe>>(StringComparer.OrdinalIgnoreCase);
         private int _lastItemCount = -1;
         private int _lastLiquidCount = -1;
         private int _lastRecipeCount = -1;
@@ -547,6 +547,7 @@ namespace NotEnoughItems
         private (int Game, bool Chinese, int CompatibilityNames) _lastLocaleSignature;
         private long _nextFreshnessCheck;
         private bool _built;
+        private bool _refreshPending;
         private int _revision;
 
         /// <summary>The process-wide catalog used by <see cref="RecipeApi"/>.</summary>
@@ -566,17 +567,75 @@ namespace NotEnoughItems
         public IReadOnlyList<Recipe> Recipes { get { EnsureFresh(); return _recipeSnapshot; } }
         /// <summary>Increments whenever the normalized catalog is rebuilt.</summary>
         public int Revision { get { EnsureFresh(); return _revision; } }
+        internal bool RefreshPending => _refreshPending;
 
         /// <summary>Rebuilds native game entries while retaining provider registrations.</summary>
         public void Refresh()
         {
-            _items.Clear();
-            _categories.Clear();
-            _recipes.Clear();
-            _itemsById.Clear();
-            _itemsByBrowseId.Clear();
-            _producedBy.Clear();
-            _usedIn.Clear();
+            var items = _items;
+            var categories = _categories;
+            var recipes = _recipes;
+            var itemsById = _itemsById;
+            var itemsByBrowseId = _itemsByBrowseId;
+            var producedBy = _producedBy;
+            var usedIn = _usedIn;
+            var itemSnapshot = _itemSnapshot;
+            var browseItemSnapshot = _browseItemSnapshot;
+            var recipeSnapshot = _recipeSnapshot;
+            var categorySnapshot = _categorySnapshot;
+            int lastItemCount = _lastItemCount;
+            int lastLiquidCount = _lastLiquidCount;
+            int lastRecipeCount = _lastRecipeCount;
+            int lastRegistrySignature = _lastRegistrySignature;
+            string[] registeredItemIds = _registeredItemIds;
+            string[] registeredLiquidIds = _registeredLiquidIds;
+            var lastLocaleSignature = _lastLocaleSignature;
+            long nextFreshnessCheck = _nextFreshnessCheck;
+            bool built = _built;
+            int revision = _revision;
+            try
+            {
+                RefreshCore();
+                _refreshPending = false;
+            }
+            catch
+            {
+                _items = items;
+                _categories = categories;
+                _recipes = recipes;
+                _itemsById = itemsById;
+                _itemsByBrowseId = itemsByBrowseId;
+                _producedBy = producedBy;
+                _usedIn = usedIn;
+                _itemSnapshot = itemSnapshot;
+                _browseItemSnapshot = browseItemSnapshot;
+                _recipeSnapshot = recipeSnapshot;
+                _categorySnapshot = categorySnapshot;
+                _lastItemCount = lastItemCount;
+                _lastLiquidCount = lastLiquidCount;
+                _lastRecipeCount = lastRecipeCount;
+                _lastRegistrySignature = lastRegistrySignature;
+                _registeredItemIds = registeredItemIds;
+                _registeredLiquidIds = registeredLiquidIds;
+                _lastLocaleSignature = lastLocaleSignature;
+                _nextFreshnessCheck = nextFreshnessCheck;
+                _built = built;
+                _revision = revision;
+                _refreshPending = true;
+                _nextFreshnessCheck = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
+                throw;
+            }
+        }
+
+        private void RefreshCore()
+        {
+            _items = new List<CatalogItem>();
+            _categories = new List<RecipeCategory>();
+            _recipes = new List<Recipe>();
+            _itemsById = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
+            _itemsByBrowseId = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
+            _producedBy = new Dictionary<string, List<Recipe>>(StringComparer.OrdinalIgnoreCase);
+            _usedIn = new Dictionary<string, List<Recipe>>(StringComparer.OrdinalIgnoreCase);
 
             var registeredItemIds = ItemRegistry.GetRegisteredItemIds().ToArray();
             var registeredLiquidIds = LiquidRegistry.GetRegisteredLiquidIds().ToArray();
@@ -818,6 +877,8 @@ namespace NotEnoughItems
         public void Invalidate()
         {
             _built = false;
+            _refreshPending = false;
+            _nextFreshnessCheck = 0;
         }
 
         internal void AttachCompatibilityContent(ExtraNeedsContent? content)
@@ -828,6 +889,8 @@ namespace NotEnoughItems
 
         private void EnsureFresh()
         {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_refreshPending && now < _nextFreshnessCheck) return;
             if (!_built || (global::Item.GlobalItems?.Count ?? 0) != _lastItemCount ||
                 (global::Liquids.Registry?.Count ?? 0) != _lastLiquidCount || (global::Recipes.recipes?.Count ?? 0) != _lastRecipeCount)
             {
@@ -835,7 +898,6 @@ namespace NotEnoughItems
                 return;
             }
 
-            long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if (now < _nextFreshnessCheck) return;
             _nextFreshnessCheck = now + System.Diagnostics.Stopwatch.Frequency;
             if (ReadRegistrySignature() != _lastRegistrySignature || ReadLocaleSignature() != _lastLocaleSignature ||
@@ -920,23 +982,17 @@ namespace NotEnoughItems
 
         private void BuildNativeRecipes(Dictionary<string, RecipeCategory> categoriesById)
         {
-            try
+            if (global::Recipes.recipes == null)
+                return;
+            for (int i = 0; i < global::Recipes.recipes.Count; i++)
             {
-                if (global::Recipes.recipes == null)
-                    return;
-                for (int i = 0; i < global::Recipes.recipes.Count; i++)
-                {
-                    global::Recipe native = global::Recipes.recipes[i];
-                    Recipe? recipe = Recipe.FromNative(native, i);
-                    if (recipe == null)
-                        continue;
-                    _recipes.Add(recipe);
-                    if (!categoriesById.ContainsKey(recipe.CategoryId))
-                        categoriesById[recipe.CategoryId] = new RecipeCategory(recipe.CategoryId, recipe.CategoryId, string.Empty, string.Empty, null, NativeSource);
-                }
-            }
-            catch
-            {
+                global::Recipe native = global::Recipes.recipes[i];
+                Recipe? recipe = Recipe.FromNative(native, i);
+                if (recipe == null)
+                    continue;
+                _recipes.Add(recipe);
+                if (!categoriesById.ContainsKey(recipe.CategoryId))
+                    categoriesById[recipe.CategoryId] = new RecipeCategory(recipe.CategoryId, recipe.CategoryId, string.Empty, string.Empty, null, NativeSource);
             }
         }
 

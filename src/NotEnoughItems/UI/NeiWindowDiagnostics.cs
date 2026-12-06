@@ -26,11 +26,11 @@ internal sealed partial class NeiWindow
     internal void FlushDebugSnapshot()
     {
         if (!_debugSnapshotRequested || !NeiDiagnostics.Enabled) return;
-        _debugSnapshotRequested = false;
-        NeiDiagnostics.Capture("window.context", DescribeDebugContext);
-        NeiDiagnostics.Dump("bookmarks.entries", BookmarkRows(), rowLimit: 4096);
-        NeiDiagnostics.Dump("bookmarks.pages", BookmarkPageRows(), rowLimit: 4096);
-        NeiDiagnostics.Dump("bookmarks.favorites", BookmarkFavoriteRows(), rowLimit: 4096);
+        bool complete = NeiDiagnostics.TryCapture("window.context", DescribeDebugContext);
+        if (complete) complete = NeiDiagnostics.Dump("bookmarks.entries", BookmarkRows(), rowLimit: 4096);
+        if (complete) complete = NeiDiagnostics.Dump("bookmarks.pages", BookmarkPageRows(), rowLimit: 4096);
+        if (complete) complete = NeiDiagnostics.Dump("bookmarks.favorites", BookmarkFavoriteRows(), rowLimit: 4096);
+        if (complete) _debugSnapshotRequested = false;
     }
 
     private void WriteDebugCatalogSnapshotIfRequested()
@@ -48,13 +48,15 @@ internal sealed partial class NeiWindow
                 _debugCatalogSnapshotRequested = false;
                 return;
             }
-            NeiDiagnostics.Write("catalog", $"snapshot_revision={revision} items={items.Count} recipes={recipes.Count} categories={categories.Count}");
-            NeiDiagnostics.Dump("catalog.items", items.Select(DescribeCatalogItem), rowLimit: 4096);
-            NeiDiagnostics.Dump("catalog.recipes", recipes.Select(DescribeRecipe), rowLimit: 4096);
-            NeiDiagnostics.Dump("catalog.categories", categories.Select(DescribeRecipeCategory), rowLimit: 4096);
+            bool complete = NeiDiagnostics.TryCapture("catalog", () => $"snapshot_revision={revision} items={items.Count} recipes={recipes.Count} categories={categories.Count}");
+            if (complete) complete = NeiDiagnostics.Dump("catalog.items", items.Select(DescribeCatalogItem), rowLimit: 4096);
+            if (complete) complete = NeiDiagnostics.Dump("catalog.recipes", recipes.Select(DescribeRecipe), rowLimit: 4096);
+            if (complete) complete = NeiDiagnostics.Dump("catalog.categories", categories.Select(DescribeRecipeCategory), rowLimit: 4096);
+            if (!complete) return;
             _debugCatalogRevision = revision;
             _debugCatalogForceRequested = false;
             _debugCatalogSnapshotRequested = false;
+            _debugCatalogLastError = null;
         }
         catch (Exception error)
         {
