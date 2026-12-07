@@ -1668,6 +1668,42 @@ static void ChainShortageVisualsAndBottleneckSteps()
             ((string)Prop(forgeCells[0], "Details")).Contains("#1 Smelt Ingot"),
             "Final target retains IsNetProduct while displaying its amber upstream-blocked state and root bottleneck #1.");
 
+        // The hint follows the selected target and advances as each shortage is resolved.
+        var stock = (Dictionary<string, int>)Field(window, "_bookmarkStock")!;
+        void Invalidate() => windowType.GetMethod("InvalidateBookmarkView", instance)!.Invoke(window, null);
+        stock.Remove("item:hammer");
+        Invalidate();
+        foreach (var (lang, blocked, state, reason) in new[]
+        {
+            ("zh-CN", "无法制作", "状态：缺少原料", "原因："),
+            ("en", "Cannot craft", "Status: Missing material", "Reason: ")
+        })
+        {
+            language.Value = lang;
+            string[] lines = ((string)Prop(Cells(forgeEntry)[0], "Details")).Split('\n');
+            Check(lines.Length == 4 && lines[0] == blocked && lines[1].Contains("#1 Smelt Ingot") &&
+                lines[2] == state && lines[3].StartsWith(reason, StringComparison.Ordinal) && lines[3].Contains("Iron Ore"),
+                $"The target hint names only the earliest blocked step, state, and reason in {lang}.");
+        }
+        stock["item:ore"] = 2;
+        Invalidate();
+        string toolHint = (string)Prop(Cells(forgeEntry)[0], "Details");
+        Check(toolHint.Contains("#3 Forge Armor") && toolHint.Contains("Status: Missing tool") && toolHint.Contains("Forging Hammer"),
+            "Resolving the upstream shortage exposes the next real bottleneck.");
+        stock["item:hammer"] = 1;
+        var unrelated = new ProviderRecipe("test.chain.unrelated", "test.work",
+            [new RecipeIngredient("ore", 100)], [new RecipeOutput("unrelated", 1)], name: "Unrelated Craft");
+        catalog.RegisterRecipe(unrelated);
+        addMethod.Invoke(book, ["0", Key(unrelated), 1, "g", true, "item:unrelated", true]);
+        Invalidate();
+        Check((string)Prop(Cells(forgeEntry)[0], "Details") == "Can craft",
+            "A ready target shows only the result even when another target in the group lacks stock.");
+        book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book,
+            [((System.Collections.IEnumerable)book.GetType().GetMethod("Page", instance)!.Invoke(book, ["0"])!).Cast<object>()
+                .Single(entry => (string)Prop(entry, "Id") == Key(unrelated))]);
+        stock["item:ore"] = 1;
+        Invalidate();
+
         book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);
         var collapsedRows = ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!.Invoke(window, [4])!).Cast<object>().ToArray();
         var summaryCells = ((System.Collections.IEnumerable)Field(collapsedRows.Single(), "Cells")!).Cast<object>().ToArray();
