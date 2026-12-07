@@ -11,7 +11,7 @@ internal sealed partial class NeiWindow
     /// </summary>
     internal bool HandleBookmarkSpawnMissing(Vector2 pointer)
     {
-        if (!_plugin.DebugSpawnMissingMaterials || !ShowLeft || _options || _layoutEditing || _producing ||
+        if (!_plugin.DebugSpawnMissingMaterials || !ShowLeft || DialogOpen || _layoutEditing || _producing ||
             _plugin.IsCrafting || _plugin.NativePointerActive || _bookmarkDrag != null) return false;
         string? group;
         if (_treeOpen && _group == _treePage) group = _treeGroup;

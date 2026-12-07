@@ -138,6 +138,16 @@ class Preview:
             self.fill(Rect(x - size / 2, y - 1, size, 2), color)
             if name == "add":
                 self.fill(Rect(x - 1, y - size / 2, 2, size), color)
+        elif name == "help":
+            unit = min(min(maximum, face.w - 4) / 5, min(maximum, face.h - 4) / 7)
+            if unit >= 1:
+                unit = floor(unit)
+            if unit > 0:
+                x0 = round(face.x + face.w / 2 - 2.5 * unit)
+                y0 = round(face.y + face.h / 2 - 3.5 * unit)
+                color = DARK if enabled else MUTED
+                for gx, gy, gw, gh in ((1, 0, 3, 1), (0, 1, 1, 1), (4, 1, 1, 2), (2, 3, 2, 1), (2, 4, 1, 1), (2, 6, 1, 1)):
+                    self.fill(Rect(x0 + gx * unit, y0 + gy * unit, gw * unit, gh * unit), color)
         elif name:
             self.icon(name, face, maximum, enlarge, not enabled)
 
@@ -163,12 +173,14 @@ class Preview:
                        MUTED, left=True, shadow=True)
 
     def tools(self, tools):
-        side = min(30, tools.h, (tools.w - 3) / 2)
+        side = min(30, tools.h, (tools.w - 6) / 3)
         y = tools.y + (tools.h - side) / 2
         settings = self.record("settings_button", Rect(tools.x, y, side, side))
-        bookmark = self.record("bookmark_button", Rect(tools.x + side + 3, y, side, side))
+        bookmark = self.record("bookmark_button", Rect(settings.right + 3, y, side, side))
+        help_button = self.record("help_button", Rect(bookmark.right + 3, y, side, side))
         self.button(settings, "options", maximum=22, enlarge=True)
         self.button(bookmark, "bookmark_selected", selected=True, maximum=22, enlarge=True)
+        self.button(help_button, "help", maximum=16, enlarge=True)
 
     def catalog(self, panel, controls):
         # NeiLayout.CatalogPanel / DrawCatalogControls / DrawCatalog (default history enabled).
@@ -232,8 +244,10 @@ class Preview:
         self.fill(method, "#a5a6ac")
         self.fill(pages, "#a5a6ac")
         self.button(Rect(x + 2, y + 2, 16, 20), "back", maximum=12)
-        tab = self.record("recipe_tab", Rect(x + 36, y, 24, 24))
-        self.button(Rect(tab.right + 2, y + 2, 16, 20), "close", maximum=12)
+        # RecipePanelLayout keeps Close fixed in the top-right corner and right-aligns tabs against it.
+        close = self.record("recipe_close", Rect(bounds.right - 18, y + 2, 16, 20))
+        tab = self.record("recipe_tab", Rect(close.x - 26, y, 24, 24))
+        self.button(close, "close", maximum=12)
         for bar, title, color in [(method, self.lang["method.crafting"], DARK),
                                   (pages, self.lang["recipe.page"].format(1, 1), INK)]:
             self.button(Rect(left, bar.y, 18, 19), "previous", enabled=False)

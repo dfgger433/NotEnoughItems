@@ -101,6 +101,10 @@ namespace NotEnoughItems
             RecipeId = recipeId;
         }
 
+        internal BookmarkChainDiagnostic(int entryIndex, BookmarkChainDiagnosticCode code, string key, string itemId = "", string recipeId = "")
+            : this(code, key, itemId, recipeId) => EntryIndex = entryIndex;
+
+        internal int? EntryIndex { get; }
         internal string DisplayMessage(bool chinese) => NeiText.Get(_key, chinese, _args);
 
         public BookmarkChainDiagnosticCode Code { get; }

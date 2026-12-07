@@ -68,6 +68,29 @@ internal static class NeiSkin
         if (CanPaint(rect)) Fill(new Rect(rect.x + 1, rect.y + 1, 3, 3), Rgb(0xF5A64A));
     }
 
+    internal static void SlotAlert(Rect rect, BookmarkSlotAlert alert)
+    {
+        if (alert == BookmarkSlotAlert.None || !CanPaint(rect)) return;
+        Color32 border = alert == BookmarkSlotAlert.Missing ? Rgb(0xE85D53) : Rgb(0xE3A23B);
+        Outline(rect, border);
+        float badgeWidth = Mathf.Min(6f, Mathf.Max(3f, rect.width - 4f));
+        float badgeHeight = Mathf.Min(6f, Mathf.Max(3f, rect.height - 4f));
+        var badge = new Rect(rect.xMax - badgeWidth - 1f, rect.y + 1f, badgeWidth, badgeHeight);
+        Fill(badge, border);
+        if (badgeWidth >= 5f && badgeHeight >= 5f)
+        {
+            if (alert == BookmarkSlotAlert.Missing)
+            {
+                Fill(new Rect(badge.x + 2.5f, badge.y + 1f, 1f, 2.5f), OverlayInk);
+                Fill(new Rect(badge.x + 2.5f, badge.y + 4.25f, 1f, 1f), OverlayInk);
+            }
+            else
+            {
+                Fill(new Rect(badge.x + 1.5f, badge.y + 2.5f, 3f, 1f), Shadow);
+            }
+        }
+    }
+
     internal static void SlotAmount(Rect rect, SlotQuantity amount)
     {
         if (!CanPaint(rect) || rect.width <= 2f || rect.height <= 2f) return;
@@ -136,16 +159,22 @@ internal static class NeiSkin
         if (CanPaint(rect)) Fill(rect, tint);
     }
 
-    internal static void BookmarkBracket(Rect rect, bool start, bool end, bool enabled, bool highlighted)
+    internal static void BookmarkBracket(Rect rect, bool start, bool end, bool enabled, bool highlighted,
+        BookmarkSlotAlert alert = BookmarkSlotAlert.None)
     {
         if (!CanPaint(rect)) return;
-        Color tint = enabled ? Rgb(highlighted ? 0x96E6A2u : 0x57AF67u) : Rgb(highlighted ? 0xDAD9E2u : 0x92939Bu);
+        Color tint = !enabled ? Rgb(highlighted ? 0xDAD9E2u : 0x92939Bu) :
+            alert == BookmarkSlotAlert.Missing ? Rgb(highlighted ? 0xFF9C93u : 0xE2645Au) :
+            alert == BookmarkSlotAlert.BlockedUpstream ? Rgb(highlighted ? 0xFFD082u : 0xDFA144u) :
+            Rgb(highlighted ? 0x96E6A2u : 0x57AF67u);
         float x = rect.x + 3;
         float top = rect.y + (start ? 2 : 0);
         float bottom = rect.yMax - (end ? 2 : 0);
         Fill(new Rect(x, top, 1.5f, bottom - top), tint);
         if (start) Fill(new Rect(x, top, 6, 1.5f), tint);
         if (end) Fill(new Rect(x, bottom - 1.5f, 6, 1.5f), tint);
+        if (enabled && start && alert != BookmarkSlotAlert.None && rect.width >= 13f && rect.height >= 8f)
+            Fill(new Rect(x + 7.5f, top, 3f, 3f), tint);
     }
 
     /// <summary>Draws a raised action or option and returns whether the click completed.</summary>
@@ -174,18 +203,30 @@ internal static class NeiSkin
     {
         Rect face = state.Face(hit);
         if (!CanPaint(face)) return;
-        bool builtIn = BuiltInControlArt.IsQuantitySymbol(icon);
+        bool quantitySymbol = BuiltInControlArt.IsQuantitySymbol(icon);
+        bool helpSymbol = BuiltInControlArt.IsHelpSymbol(icon);
+        bool builtIn = quantitySymbol || helpSymbol;
         var style = !state.Enabled ? Styles.WidgetDisabled : selected ? Styles.WidgetSelected : Styles.Widget;
         if (backed || builtIn || ModernityFrames.HasWidgetBackplate(icon))
             DrawButtonFrame(face, style, hovered: state.Hovered);
 
         if (builtIn)
         {
-            var (bar, stem) = BuiltInControlArt.QuantitySymbol(face, plus: icon == "add", maxSize);
             var frameName = !state.Enabled ? "button_disabled" : selected || state.Hovered ? "button_hover" : "button";
             Color ink = GetFrame(frameName).Dark ? OverlayInk : state.SymbolInk;
-            if (bar.width > 0f) Fill(bar, ink);
-            if (stem.width > 0f) Fill(stem, ink);
+            if (quantitySymbol)
+            {
+                var (bar, stem) = BuiltInControlArt.QuantitySymbol(face, plus: icon == "add", maxSize);
+                if (bar.width > 0f) Fill(bar, ink);
+                if (stem.width > 0f) Fill(stem, ink);
+            }
+            else
+            {
+                Span<Rect> strokes = stackalloc Rect[6];
+                int count = BuiltInControlArt.HelpSymbol(face, maxSize, strokes);
+                for (int i = 0; i < count; i++)
+                    if (strokes[i].width > 0f && strokes[i].height > 0f) Fill(strokes[i], ink);
+            }
         }
         else if (CropFrame(ModernityFrames.IconGraphic(icon, selected)) is { } texture)
         {
@@ -661,8 +702,9 @@ internal static class NeiSkin
         return GUI.TextField(rect, text, maxLength, style);
     }
 
-    /// <summary>Draws a clipped label in the panel's normal or secondary text color.</summary>
-    internal static void Label(Rect rect, string text, TextAnchor alignment = TextAnchor.MiddleLeft, bool muted = false)
+    /// <summary>Draws a clipped label in the panel's normal, secondary, or custom accent text color.</summary>
+    internal static void Label(Rect rect, string text, TextAnchor alignment = TextAnchor.MiddleLeft, bool muted = false,
+        Color? color = null)
     {
         if (!CanPaint(rect) || string.IsNullOrEmpty(text))
             return;
@@ -670,7 +712,18 @@ internal static class NeiSkin
         SkinStyles styles = Styles;
         styles.LabelContent.text = text;
         Paint(styles.LabelShadow(alignment), Offset(rect), styles.LabelContent);
-        Paint(styles.Label(alignment, muted), rect, styles.LabelContent);
+        var label = styles.Label(alignment, muted);
+        if (color is { } tint)
+        {
+            Color previous = label.normal.textColor;
+            try
+            {
+                label.normal.textColor = tint;
+                Paint(label, rect, styles.LabelContent);
+            }
+            finally { label.normal.textColor = previous; }
+        }
+        else Paint(label, rect, styles.LabelContent);
     }
 
     /// <summary>Draws wrapping, legible description text without a panel fill.</summary>

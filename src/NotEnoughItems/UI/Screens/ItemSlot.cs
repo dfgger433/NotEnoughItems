@@ -13,7 +13,7 @@ internal sealed partial class NeiWindow
         bool interactive = true, Color? backing = null, string? corner = null, bool diagram = false,
         IReadOnlyList<CatalogItem>? candidates = null, string? candidateRequirement = null, bool iconOnly = false,
         RecipeIngredient? requirementIngredient = null, Action<CatalogItem>? selectCandidate = null,
-        CandidateSource candidateSource = CandidateSource.Inspector)
+        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None)
     {
         _catalog.TryGetItem(id, out var item);
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
@@ -35,6 +35,7 @@ internal sealed partial class NeiWindow
         bool expanded = requirement >= 0 && _expandedRequirement == requirement;
         if (diagram) NeiSkin.RecipeSlot(rect);
         if (backing is { } tint) NeiSkin.BookmarkTint(rect, tint);
+        if (alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(rect, alert);
         if (hover || bookmarked || expanded) NeiSkin.Slot(rect, hover, bookmarked || expanded);
         DrawItemSprite(new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8), result?.BrowseId ?? id,
             item, iconOnly ? null : title, requirementIngredient, overrideIcon, result?.IsLiquid == true);
@@ -51,7 +52,7 @@ internal sealed partial class NeiWindow
             {
                 if (amount is { Liquid: true } volume)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("item.volume", volume.FullText);
-                if (catalogSlot && !_options && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
+                if (catalogSlot && !DialogOpen && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("bookmark.help.order_favorite");
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
                     requirementIngredient, amount?.LiquidVolume);

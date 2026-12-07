@@ -65,6 +65,22 @@ internal sealed partial class NeiWindow
         DrawCatalogQuantity(layout.Quantity, layout.Increase, layout.Decrease);
     }
 
+    private bool CatalogSidebarHit(Vector2 pointer)
+    {
+        if (!_right.Contains(pointer) && !_catalogControls.Contains(pointer)) return false;
+        if (_catalogFilterDirty || _catalogSort.Value != _sortedBrowseMode) ApplyFilter();
+        int historyCount = 0;
+        Rect history = _catalogLayout.History;
+        if (history.height > 0f && _recent.Count > 0)
+        {
+            float historyCell = Mathf.Min(history.height, 28f * IconScale);
+            int capacity = historyCell > 0f ? (int)(history.width / historyCell) : 0;
+            for (int i = 0; i < _recent.Count && historyCount < capacity; i++)
+                if (_catalog.TryGetItem(_recent[i], out var recent) && recent.IsCatalogVisible) historyCount++;
+        }
+        return _catalogLayout.Hit(pointer, IconScale, _filtered.Count, _page, historyCount);
+    }
+
     private static void DrawHistoryDivider(Rect divider)
     {
         if (Event.current.type != EventType.Repaint || divider.width <= 0 || divider.height <= 0) return;

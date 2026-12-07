@@ -4,6 +4,64 @@
 
 ---
 
+## 0.2.42
+
+### English
+- Added an in-game Operation Guide covering lookup, bookmark grouping, crafting-chain bottlenecks, crafting modes, shortage color cues, and Alt-click expansion or folding gestures.
+- Distinguished direct shortages, upstream-blocked steps, and ready inputs in crafting-chain visuals. Product summaries now show a craftable result or the first bottleneck, while detailed shortage bills remain in the crafting tree's Balance tab.
+- Added wheel navigation for the recipe method rail and aligned the debug preview with the fixed top-right Close button. Blank sidebar space now passes item drops through, with matching bilingual help copy and layout preview geometry.
+
+### 中文
+- 新增局内操作指南，覆盖查询、书签分组、合成链卡点、制作模式、缺料颜色提示以及 Alt 点击展开／折叠手势。
+- 合成链视觉提示区分直接缺料、等待上游和已就绪状态。制作物摘要只显示可以制作或首个卡点，详细缺口账单仍保留在依赖树的「用量」页。
+- 增加配方方式页签滚轮导航，并让调试预览跟随右上角固定关闭按钮的页签布局。侧栏空白区域允许物品拖放穿透，同时更新中英文帮助文案和预览几何。
+
+## 0.2.41
+
+### English
+- Simplified crafting-product prompts to a craftable result. When crafting is blocked, the tooltip identifies only the first stuck step, its state, and the reason, while the full shortage bill remains available in the crafting tree.
+- Restored wheel navigation for crafting methods in the recipe inspector and debug preview. Scroll over the top tab strip to browse tab pages or over the method title row to select an adjacent method.
+
+### 中文
+- 制作物提示改为只显示可制作性结论。无法制作时只显示首个卡点、该步骤状态和原因，完整缺料清单仍可在合成链依赖树中查看。
+- 修复配方查询和调试预览中无法用滚轮切换制作方式的问题。悬停顶部图标页签栏可整页浏览，悬停方式标题行可逐个切换制作方式。
+
+## 0.2.40
+
+### English
+- Restored wheel navigation for crafting methods in the recipe inspector and debug preview. Scroll over the top tab strip to browse tab pages or over the method title row to select an adjacent method.
+
+### 中文
+- 修复配方查询和调试预览中无法用滚轮切换制作方式的问题。悬停顶部图标页签栏可整页浏览，悬停方式标题行可逐个切换制作方式。
+
+## 0.2.39
+
+### English
+- Strengthened visual and text indicators for missing crafting-chain items and bottlenecks: directly missing inputs, tools, or unselected requirements and their stuck steps now highlight in red with a `!` badge, while downstream steps waiting on a blocked prerequisite highlight in amber; slot tooltips, chain bracket popups, and the crafting tree (`Steps`, `Links`, and `Balance` tabs plus a clickable top bottleneck banner) report exact Have / Need / Short counts and step numbers with one-click jumps to stuck steps.
+- Added an in-game static Operation Guide (`?` Help button beside the wrench and bookmark tools) covering Basics, Bookmarks, Chains (with live shortage color swatches), and Crafting & Modes, integrated into NEI's layered close order.
+- Blank, control-free areas of the left bookmark panel and right catalog panel no longer block pointer events or item dropping; releasing a dragged item over empty sidebar space drops it to the world, while releasing over an actual NEI slot or control still safely cancels the drag.
+
+### 中文
+- 强化合成链物品缺失与卡点定位的视觉和文字提示：直接缺料、缺工具或未选定材料的格子与步骤显示红底和 `!` 角标，等待上游前置缺料的下游步骤显示橙色提示；书签悬浮框、括号汇总弹窗及合成链依赖树（含顶部可点击卡点横幅与「用量」页的卡住步骤列表）均显示「已有 / 需 / 仍缺」及具体卡住的步骤序号，并支持一键跳转到卡点步骤。
+- 左下角扳手与书本按钮旁新增 `?` 局内静态操作指南（帮助），分「基础查询、书签分组、合成链、制作与模式」四页说明常用快捷键与缺料颜色图例，并接入分层关闭。
+- 两侧书签栏和目录栏中无控件的空白区域不再阻挡鼠标与物品丢弃，拖动物品到空白侧栏松手可直接丢到地面；在 NEI 实际格子或按钮上松手仍只取消拖动。
+
+## 0.2.38
+
+### English
+- The recipe inspector’s close button sits next to the right method-tab paging arrow, with the same gap as Back on the left. With one page, Close sits next to the last tab.
+
+### 中文
+- 配方查询顶部的关闭按钮（`×`）紧贴制作方式页签的右翻页箭头，间距与左侧返回按钮一致。只有一页时，关闭按钮紧贴最后一个页签。
+
+## 0.2.37
+
+### English
+- Added a close button (`×`) to the top-right corner of the recipe inspector panel, mirroring the top-left back arrow, to close the current recipe view (or return to the crafting tree when opened from it); the method tab strip reserves space on the right so tabs and paging arrows stay clear.
+
+### 中文
+- 配方查询面板右上角新增与左上角返回箭头对称的关闭按钮（`×`），点击可直接关闭当前配方查询（从合成链依赖树进入时退回依赖树）；顶部方式页签栏同步预留右侧空间，避免页签和翻页箭头重叠。
+
 ## 0.2.36
 
 ### English

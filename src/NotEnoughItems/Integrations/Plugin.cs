@@ -200,9 +200,11 @@ public sealed class Plugin : BaseUnityPlugin
         _clearFocus = true;
         _window.SearchFocused = false;
     }
+    internal string ToggleKey => _toggle.Value.ToString();
     internal string RecipeKey => _recipes.Value.ToString();
     internal string UsageKey => _usages.Value.ToString();
     internal string BookmarkKey => _bookmark.Value.ToString();
+    internal string ToggleBookmarksKey => _toggleBookmarks.Value.ToString();
     internal bool BookmarkKeyBound => _bookmark.Value != KeyCode.None;
     internal bool Chinese => _language.Value == "zh-CN" || (_language.Value == "auto" &&
         ((Locale.currentLangName?.IndexOf("zh", StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||

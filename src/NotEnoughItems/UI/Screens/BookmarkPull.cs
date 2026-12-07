@@ -23,7 +23,7 @@ internal sealed partial class NeiWindow
     internal bool HandleBookmarkPull(Vector2 pointer, bool shift)
     {
         pointer /= _scale;
-        if (!ShowLeft || _options || !_left.Contains(pointer)) return false;
+        if (!ShowLeft || DialogOpen || !_left.Contains(pointer)) return false;
         var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
         string? group = cell?.Entry.Group ?? _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
         if (group == null && _bookmarkNavigation.Contains(pointer)) group = string.Empty;

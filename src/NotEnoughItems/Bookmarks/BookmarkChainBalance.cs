@@ -327,7 +327,7 @@ internal static class BookmarkChainBalance
                 if (entry.Recipe == null)
                 {
                     if (entry.ShowRecipe || entry.Id.StartsWith("recipe/", StringComparison.OrdinalIgnoreCase))
-                        _diagnostics.Add(new(BookmarkChainDiagnosticCode.MissingRecipe,
+                        _diagnostics.Add(new(index, BookmarkChainDiagnosticCode.MissingRecipe,
                             "chain.diag.saved_recipe_unresolved", entry.Id));
                     else if (!_craftMode)
                         Add(_bookmarked, Normalize(entry.Id), entry.Quantity);
@@ -340,7 +340,7 @@ internal static class BookmarkChainBalance
                         node.Outputs.Add(new Output(node, output, output.BrowseId));
                 if (node.Outputs.Count == 0)
                 {
-                    _diagnostics.Add(new(BookmarkChainDiagnosticCode.InvalidRecipe,
+                    _diagnostics.Add(new(index, BookmarkChainDiagnosticCode.InvalidRecipe,
                         "chain.diag.saved_recipe_no_output", entry.Id, node.Recipe.Id));
                     continue;
                 }
@@ -477,7 +477,7 @@ internal static class BookmarkChainBalance
                     double amount = ingredient.Amount;
                     if (double.IsNaN(amount) || double.IsInfinity(amount) || amount < 0)
                     {
-                        _diagnostics.Add(new(BookmarkChainDiagnosticCode.InvalidRecipe,
+                        _diagnostics.Add(new(node.Index, BookmarkChainDiagnosticCode.InvalidRecipe,
                             "chain.diag.invalid_ingredient_amount", ingredient.BrowseId, node.Recipe.Id));
                         continue;
                     }
@@ -598,7 +598,7 @@ internal static class BookmarkChainBalance
             if (desired > MaximumBatches - node.Batches && !node.LimitReported)
             {
                 node.LimitReported = true;
-                _diagnostics.Add(new(BookmarkChainDiagnosticCode.InvalidRecipe,
+                _diagnostics.Add(new(node.Index, BookmarkChainDiagnosticCode.InvalidRecipe,
                     "chain.diag.batch_count_limited", node.Primary.Key, node.Recipe.Id));
             }
             int added = (int)Math.Min(MaximumBatches - node.Batches, Math.Max(0, desired));
@@ -612,12 +612,12 @@ internal static class BookmarkChainBalance
             if (batches <= 0) return;
             if (!_active.Add(node))
             {
-                ReportCycle(node.Primary.Key, node.Recipe.Id, depthLimit: false);
+                ReportCycle(node.Primary.Key, node, depthLimit: false);
                 return;
             }
             if (_active.Count > MaximumExpansionDepth)
             {
-                ReportCycle(node.Primary.Key, node.Recipe.Id, depthLimit: true);
+                ReportCycle(node.Primary.Key, node, depthLimit: true);
                 _active.Remove(node);
                 return;
             }
@@ -640,7 +640,7 @@ internal static class BookmarkChainBalance
         {
             if (_active.Count >= MaximumExpansionDepth)
             {
-                ReportCycle(input.Key, input.Owner.Recipe.Id, depthLimit: true);
+                ReportCycle(input.Key, input.Owner, depthLimit: true);
                 return;
             }
             foreach (var producer in input.Producers)
@@ -655,7 +655,7 @@ internal static class BookmarkChainBalance
                     double speculative = producer.Outputs.Where(output => Ids.Equals(output.Key, input.Key))
                         .Sum(output => Math.Max(0, output.Yield * producer.Batches - output.Reserved));
                     if (shortage + speculative > Epsilon)
-                        ReportCycle(input.Key, producer.Recipe.Id, depthLimit: false);
+                        ReportCycle(input.Key, producer, depthLimit: false);
                     continue;
                 }
                 if (shortage <= Epsilon) break;
@@ -671,13 +671,13 @@ internal static class BookmarkChainBalance
             }
         }
 
-        private void ReportCycle(string itemId, string recipeId, bool depthLimit)
+        private void ReportCycle(string itemId, Node node, bool depthLimit)
         {
             if (_diagnostics.Any(issue => issue.Code == BookmarkChainDiagnosticCode.Cycle &&
-                Ids.Equals(issue.ItemId, itemId) && Ids.Equals(issue.RecipeId, recipeId))) return;
-            _diagnostics.Add(new(BookmarkChainDiagnosticCode.Cycle, depthLimit
+                Ids.Equals(issue.ItemId, itemId) && issue.EntryIndex == node.Index)) return;
+            _diagnostics.Add(new(node.Index, BookmarkChainDiagnosticCode.Cycle, depthLimit
                 ? "chain.diag.expansion_depth_limit"
-                : "chain.diag.recipe_cycle", itemId, recipeId));
+                : "chain.diag.recipe_cycle", itemId, node.Recipe.Id));
         }
 
         private BookmarkChainBalanceResult Settle()

@@ -119,14 +119,34 @@ internal static class RecipeMethodsTests
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous) && pager.Page == 2 &&
                 panel.TabPageEnd(pager.Page, partialThirdPage.Length) - panel.TabPageStart(pager.Page) == 1,
                 "Previous from the first page wraps backward to a partial third page, not forward to the second.");
-            var (_, partialNext) = panel.TabArrows(pager.Page, partialThirdPage.Length);
-            var close = panel.CloseButton(pager.Page, partialThirdPage.Length);
-            Check((capacity == 1 || !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next)) &&
-                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, panel.Tab(0).center) &&
+            var (partialPrevious, partialNext) = panel.TabArrows(pager.Page, partialThirdPage.Length);
+            var close = panel.Close;
+            Check(partialNext.center == next &&
+                (capacity == 1 || !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous)) &&
+                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0,
+                    panel.Tab(0, pager.Page, partialThirdPage.Length).center) &&
                 !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, close.center) && pager.Page == 2,
-                "Only the relocated arrow turns a partial page. The adjacent tab and Close are separate hits.");
-            Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialNext.center) && pager.Page == 0,
-                "The relocated next button beside the last visible tab wraps to the first page.");
+                "Next stays in place on a partial page. The old Previous position, tab and Close are separate hits.");
+            Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialPrevious.center) && pager.Page == 1,
+                "Previous follows the left edge of the visible tabs on a partial page.");
+            Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) && pager.Page == 2 &&
+                pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) && pager.Page == 0,
+                "Next wraps from the last page to the first from its fixed position.");
+
+            Vector2 tabPointer = panel.Tab(0, pager.Page, partialThirdPage.Length).center;
+            Check(!pager.TurnOnWheel(panel, methodCount: 1, tabPointer, 1f) &&
+                !pager.TurnOnWheel(panel, partialThirdPage.Length, tabPointer, 0f) && pager.Page == 0,
+                "A single tab page or a horizontal wheel event must not turn the rail.");
+            Check(pager.TurnOnWheel(panel, partialThirdPage.Length, tabPointer, -3f) && pager.Page == 2,
+                "One upward wheel event over the tabs wraps to the last page.");
+            pager.Show(panel, partialThirdPage, selected);
+            Check(pager.Page == 2, "Wheel paging preserves the selected method across redraws.");
+            Check(!pager.TurnOnWheel(panel, partialThirdPage.Length, close.center, 1f) &&
+                !pager.TurnOnWheel(panel, partialThirdPage.Length, panel.Method.center, 1f) &&
+                !pager.TurnOnWheel(panel, partialThirdPage.Length, panel.Pages.center, 1f) && pager.Page == 2,
+                "The partial-page Close button and the two lower rows stay outside the tab wheel area.");
+            Check(pager.TurnOnWheel(panel, partialThirdPage.Length, partialNext.center, 3f) && pager.Page == 0,
+                "One downward wheel event over the tab navigation wraps to the first page.");
         }
     }
 

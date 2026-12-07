@@ -57,8 +57,8 @@ internal sealed partial class NeiWindow
     private Rect _itemTipSource;
     private float _statusUntil;
     private RecipePanelLayout _recipePanel;
-    private Rect ActiveInspectorBounds => _options ? CurrentOptionsBounds : !_treeOpen && _open ? _recipePanel.Bounds : _inspector;
-    private Rect RecipeNavigationBounds => _open && !_options && !_treeOpen && !_layoutEditing && !_plugin.IsCrafting
+    private Rect ActiveInspectorBounds => _options ? CurrentOptionsBounds : _helpOpen ? _optionsBounds : !_treeOpen && _open ? _recipePanel.Bounds : _inspector;
+    private Rect RecipeNavigationBounds => _open && !DialogOpen && !_treeOpen && !_layoutEditing && !_plugin.IsCrafting
         ? _recipePanel.NavigationBounds : default;
     private int _expandedRequirement = -1;
     private PanelLayoutDrag? _layoutDrag;
@@ -73,7 +73,7 @@ internal sealed partial class NeiWindow
     private string? _lastError;
     internal bool SearchFocused { get => _searchFocused; set => _searchFocused = value; }
     private bool _returnToTree;
-    internal bool ModalOpen => _open || _options || _treeOpen || _layoutEditing;
+    internal bool ModalOpen => _open || DialogOpen || _treeOpen || _layoutEditing;
 
     internal NeiWindow(Plugin plugin, ConfigFile config)
     {
@@ -146,7 +146,7 @@ internal sealed partial class NeiWindow
 
     internal void Hide()
     {
-        _left = _right = _catalogControls = _inspector = _optionsBounds = _searchRect = _groupRect = _closeOverlayButton = default;
+        _left = _right = _catalogControls = _inspector = _optionsBounds = _searchRect = _groupRect = _closeOverlayButton = _bookmarkEditorRect = default;
         _leftTools = default;
         _catalogLayout = default;
         _recipePanel = default;
@@ -177,7 +177,9 @@ internal sealed partial class NeiWindow
         ClearItemTooltipInput();
         ClearChainTip();
         _productionContext++;
-        _open = _treeOpen = _returnToTree = _options = _groups = _searchFocused = _confirmBookmarkPageDelete = false;
+        _open = _treeOpen = _returnToTree = _options = _helpOpen = _groups = _searchFocused = _confirmBookmarkPageDelete = false;
+        _bookmarkEditorRect = default;
+        _helpScroll = Vector2.zero;
         _propertyQuery = null;
         _propertyPage = 0;
         StopLayoutEditing();
@@ -207,14 +209,18 @@ internal sealed partial class NeiWindow
     {
         pointer /= Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(pointer)) return true;
-        if (_plugin.IsCrafting) return (ShowLeft && _left.Contains(pointer)) || SupportedItemsHit(pointer);
+        if (_plugin.IsCrafting) return (ShowLeft && BookmarkSidebarHit(pointer)) || SupportedItemsHit(pointer);
         return _closeOverlayButton.Contains(pointer) || LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
-            (ModalOpen && ActiveInspectorBounds.Contains(pointer)) || (ShowLeft && _left.Contains(pointer)) ||
-            (ShowRight && (_right.Contains(pointer) || _catalogControls.Contains(pointer))) || _searchRect.Contains(pointer) ||
+            (ModalOpen && ActiveInspectorBounds.Contains(pointer)) || (ShowLeft && BookmarkSidebarHit(pointer)) ||
+            (ShowRight && CatalogSidebarHit(pointer)) || _searchRect.Contains(pointer) ||
             _leftTools.Hit(pointer, !HideBookmarksForDrag);
     }
-    internal bool OptionsHit(Vector2 pointer) => _options && !_plugin.IsCrafting &&
-        CurrentOptionsBounds.Contains(pointer / Mathf.Max(.01f, _scale));
+    internal bool OptionsHit(Vector2 pointer)
+    {
+        if (!DialogOpen || _plugin.IsCrafting) return false;
+        Vector2 local = pointer / Mathf.Max(.01f, _scale);
+        return (_options ? CurrentOptionsBounds : _optionsBounds).Contains(local);
+    }
 
     internal bool CandidatePopupHit(Vector2 pointer)
     {
@@ -271,7 +277,7 @@ internal sealed partial class NeiWindow
     internal bool RequestSearchFocus()
     {
         if (!_treeOpen && !ShowRight) return false;
-        _focusSearch = !_options && _treeOpen ? SearchControl : CatalogSearchControl;
+        _focusSearch = !DialogOpen && _treeOpen ? SearchControl : CatalogSearchControl;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("catalog.search", $"phase=focus control={NeiDiagnostics.Value(_focusSearch)} tree={_treeOpen} catalog_visible={ShowRight}");
         return true;
@@ -362,7 +368,7 @@ internal sealed partial class NeiWindow
 
     internal bool HandleBookmarkShortcut(Vector2 pointer, string? id, bool control, bool shift)
     {
-        if (_options) return false;
+        if (DialogOpen) return false;
         pointer /= Mathf.Max(.01f, _scale);
         if (ShowLeft && _left.Contains(pointer))
         {
@@ -419,7 +425,7 @@ internal sealed partial class NeiWindow
     internal bool ShareBookmark(Vector2 pointer, bool withRecipe)
     {
         pointer /= _scale;
-        if (!ShowLeft || !_left.Contains(pointer) || _options) return false;
+        if (!ShowLeft || !_left.Contains(pointer) || DialogOpen) return false;
         string? group = _bookmarkNavigation.Contains(pointer) ? "" : _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
         if (group != null)
         {
@@ -441,7 +447,7 @@ internal sealed partial class NeiWindow
     internal bool HandleBookmarkClipboard(Vector2 pointer, bool copy)
     {
         pointer /= Mathf.Max(.01f, _scale);
-        if (!ShowLeft || !_left.Contains(pointer) || _options) return false;
+        if (!ShowLeft || !_left.Contains(pointer) || DialogOpen) return false;
         if (!copy) { PasteBookmarks(); return true; }
         if (_bookmarkNavigation.Contains(pointer)) { CopyBookmark(_book.CopyPage(_group)); return true; }
         var group = _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
@@ -509,7 +515,7 @@ internal sealed partial class NeiWindow
         _usage = usage;
         _method = null;
         ResetRecipeResults();
-        _options = false;
+        _options = _helpOpen = false;
         CloseOptionMenus();
         _pendingBinding = null;
         _open = true;
@@ -519,7 +525,7 @@ internal sealed partial class NeiWindow
 
     internal void NavigateBack()
     {
-        if (_treeOpen && _treeView != TreeView.Steps && _treePlan != null)
+        if (!DialogOpen && _treeOpen && _treeView != TreeView.Steps && _treePlan != null)
         {
             ClearSupportedItemsTip();
             ClearChainTip();
@@ -536,6 +542,7 @@ internal sealed partial class NeiWindow
         ClearSupportedItemsTip();
         ClearChainTip();
         if (_options) { _options = false; CloseOptionMenus(); _pendingBinding = null; _skipFocusFrame = true; return; }
+        if (_helpOpen) { _helpOpen = false; _skipFocusFrame = true; return; }
         if (_treeOpen) { _treeOpen = _returnToTree = false; _skipFocusFrame = true; return; }
         if (_returnToTree && _open && _back.Count == 0 && _expandedRequirement < 0)
         { _open = _returnToTree = false; _treeOpen = true; _skipFocusFrame = true; return; }
@@ -547,7 +554,7 @@ internal sealed partial class NeiWindow
         (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage) = _back.Pop();
     }
 
-    private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree);
+    private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree, _helpOpen);
 
     internal CloseLayerAction CloseCurrentLayer()
     {
@@ -565,6 +572,10 @@ internal sealed partial class NeiWindow
                 _options = false;
                 CloseOptionMenus();
                 _pendingBinding = null;
+                _skipFocusFrame = true;
+                break;
+            case CloseLayerAction.CloseHelp:
+                _helpOpen = false;
                 _skipFocusFrame = true;
                 break;
             case CloseLayerAction.CloseTree:
@@ -659,6 +670,7 @@ internal sealed partial class NeiWindow
             if (modalAtStart && ModalOpen && !_plugin.IsCrafting && !_layoutEditing)
             {
                 if (_options) DrawOptions(CurrentOptionsBounds);
+                else if (_helpOpen) DrawHelp(_optionsBounds);
                 else if (_treeOpen) DrawBookmarkTree(_inspector);
                 else DrawInspector(_recipePanel);
             }

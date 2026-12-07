@@ -17,20 +17,20 @@ internal static class RecipeListLayoutTests
         Check(pages.Count == 1 && pages.Range(0) == (0, 1));
 
         var panel = new RecipePanelLayout(new Rect(13, 5, 250, 440));
-        Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.CloseButton(0, 0).center) &&
+        Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.Close.center) &&
             panel.Bounds.Contains(panel.Method.center) && panel.Bounds.Contains(panel.Pages.center) &&
             panel.Bounds.Contains(panel.Content.center));
-        var slot = panel.Tab(0);
+        var slot = panel.Tab(0, 0, panel.TabsPerPage);
         Check(slot.size == new Vector2(24f, 24f) && slot.yMin == panel.Bounds.yMin &&
             panel.Frame.yMin == panel.Bounds.yMin + 18f &&
             panel.Method.yMin >= panel.Frame.yMin && panel.Method.yMax < panel.Pages.yMin && panel.Pages.yMax < panel.Content.yMin,
             "Changing only the tab backgrounds must keep the panel and hit targets in place.");
         foreach (var layout in new[] { panel, new RecipePanelLayout(new Rect(13.3f, 5.25f, 165.75f, 400)) })
         {
-            Rect tabHit = layout.Tab(0);
+            Rect tabHit = layout.Tab(0, 0, 2);
             float panelRim = layout.Frame.yMin + NeiAssets.RecipeBackgroundTransparentInset;
             var first = layout.TabFace(tabHit);
-            var next = layout.TabFace(layout.Tab(1));
+            var next = layout.TabFace(layout.Tab(1, 0, 2));
             Check(Near(first.Body.xMin, tabHit.xMin) && Near(first.Body.yMin, tabHit.yMin + 1f) &&
                 Near(first.Body.yMax, first.Highlight.yMin) && Near(first.Highlight.yMin, panelRim + 1f) &&
                 Near(first.Highlight.yMax, first.Fill.yMin) && Near(first.Fill.yMin, panelRim + 2f) &&
@@ -57,31 +57,26 @@ internal static class RecipeListLayoutTests
         foreach (float width in new[] { 104f, 120.5f, 140f, 180f, 228f })
         {
             var layout = new RecipePanelLayout(new Rect(13.3f, 0, width, 400));
-            var emptyClose = layout.CloseButton(0, 0);
-            Check(Near(layout.Bounds.xMax - emptyClose.xMax, 2f), "Close stays in the corner when there are no tabs.");
+            var close = layout.Close;
+            Check(Near(layout.Bounds.xMax - close.xMax, 2f) && close.size == layout.Back.size &&
+                Near(close.yMin, layout.Back.yMin) && layout.NavigationBounds.Contains(close.center),
+                "Close stays in the corner and aligns with Back.");
             for (int visible = 1; visible <= layout.TabsPerPage; visible++)
             {
                 int methodCount = layout.TabsPerPage + visible;
                 var (left, right) = layout.TabArrows(1, methodCount);
-                var close = layout.CloseButton(1, methodCount);
-                float backGap = left.xMin - layout.Back.xMax;
-                Check(layout.Back.size == new Vector2(16f, 20f) && Near(backGap, 2f) &&
-                    close.size == layout.Back.size && Near(close.yMin, layout.Back.yMin) &&
-                    Near(close.xMin - right.xMax, backGap) && close.xMax <= layout.Bounds.xMax &&
+                Check(left.xMin >= layout.Back.xMax + 2f - .001f && Near(close.xMin - right.xMax, 2f) &&
                     left.size == layout.Back.size && right.size == left.size &&
                     Near(left.yMin, layout.Back.yMin) && Near(right.yMin, layout.Back.yMin) &&
-                    layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center) &&
-                    layout.NavigationBounds.Contains(close.center),
-                    "Close follows the next-page arrow with the same gap as Back, including on a partial page.");
-                var unpagedClose = layout.CloseButton(0, visible);
-                Check(Near(unpagedClose.xMin - layout.Tab(visible - 1).xMax, backGap) &&
-                    unpagedClose.xMax <= layout.Bounds.xMax,
-                    "A single page places Close directly after its last tab.");
+                    layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center),
+                    "The arrows stay clear of Back and Close, including on a partial page.");
+                Check(Near(close.xMin - layout.Tab(visible - 1, 0, visible).xMax, 2f),
+                    "A single page ends directly before Close.");
 
                 float edge = left.xMax;
                 for (int i = 0; i < visible; i++)
                 {
-                    var tab = layout.Tab(i);
+                    var tab = layout.Tab(i, 1, methodCount);
                     Check(Near(tab.xMin, edge) && tab.size == new Vector2(24f, 24f) && tab.yMin == layout.Bounds.yMin,
                         "Tabs retain their earlier 24×24 hit targets, independent of their tall rectangular artwork.");
                     edge = tab.xMax;
@@ -102,6 +97,15 @@ internal static class RecipeListLayoutTests
         Check(panel.PageWheelDirection(panel.Content.center, 3, 4, clipped) == 0);
         Check(panel.PageWheelDirection(panel.Pages.center, 3, 4, clipped) == 1);
         Check(panel.PageWheelDirection(panel.Method.center, 3, 4, fits) == 0);
+        Check(panel.MethodWheelDirection(panel.MethodTitle.center, -3f, 2) == -1 &&
+            panel.MethodWheelDirection(panel.NextMethod.center, 3f, 2) == 1,
+            "The method row switches one method per vertical wheel event.");
+        Check(panel.MethodWheelDirection(panel.MethodTitle.center, 0f, 2) == 0 &&
+            panel.MethodWheelDirection(panel.MethodTitle.center, 3f, 1) == 0 &&
+            panel.MethodWheelDirection(panel.Tab(0, 0, 2).center, 3f, 2) == 0 &&
+            panel.MethodWheelDirection(panel.Pages.center, 3f, 2) == 0 &&
+            panel.MethodWheelDirection(panel.Content.center, 3f, 2) == 0,
+            "Method switching must leave the tab rail, page row and recipe content to their own handlers.");
 
         var viewport = new Rect(15, 100, 220, 80);
         var offset = viewport.position - new Vector2(0, 130);

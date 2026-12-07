@@ -48,6 +48,8 @@ internal readonly struct ButtonVisual(ButtonPhase phase)
 internal static class BuiltInControlArt
 {
     internal static bool IsQuantitySymbol(string name) => name is "add" or "remove";
+    internal static bool IsHelpSymbol(string name) => name == "help";
+    internal static bool IsBuiltInSymbol(string name) => IsQuantitySymbol(name) || IsHelpSymbol(name);
 
     // Both signs share the same bar. Plus has one additional perpendicular stroke.
     internal static (Rect Bar, Rect Stem) QuantitySymbol(Rect face, bool plus, float maxSize)
@@ -60,5 +62,23 @@ internal static class BuiltInControlArt
             plus ? new Rect(center.x - stroke / 2, center.y - size / 2, stroke, size) : default);
     }
 
-
+    // Crisp 5×7 pixel-art question mark centered inside a standard widget button face.
+    internal static int HelpSymbol(Rect face, float maxSize, System.Span<Rect> strokes)
+    {
+        float budgetW = Mathf.Min(maxSize, face.width - 4f);
+        float budgetH = Mathf.Min(maxSize, face.height - 4f);
+        float unit = Mathf.Min(budgetW / 5f, budgetH / 7f);
+        if (unit <= 0f || strokes.Length < 6) return 0;
+        if (unit >= 1f) unit = Mathf.Floor(unit);
+        float x0 = Mathf.Round(face.center.x - 2.5f * unit);
+        float y0 = Mathf.Round(face.center.y - 3.5f * unit);
+        Rect Cell(int gx, int gy, int gw, int gh) => new(x0 + gx * unit, y0 + gy * unit, gw * unit, gh * unit);
+        strokes[0] = Cell(1, 0, 3, 1);
+        strokes[1] = Cell(0, 1, 1, 1);
+        strokes[2] = Cell(4, 1, 1, 2);
+        strokes[3] = Cell(2, 3, 2, 1);
+        strokes[4] = Cell(2, 4, 1, 1);
+        strokes[5] = Cell(2, 6, 1, 1);
+        return 6;
+    }
 }

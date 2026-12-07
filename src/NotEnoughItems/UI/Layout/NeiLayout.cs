@@ -90,23 +90,61 @@ internal static class NeiLayout
     internal static Rect LayoutDoneHandle(Rect left, Rect right) =>
         new(Mathf.Clamp((left.center.x + right.center.x) * .5f - 46f, 4f, Mathf.Max(4f, right.xMin - 96f)), 4f, 92f, 24f);
 
-    internal const float BookmarkControlSize = 28f, BookmarkCellSize = 34f;
+    internal const float BookmarkControlSize = 28f, BookmarkCellSize = 34f, BookmarkGutter = 16f;
+
+    internal static bool BookmarkEntriesFit(Rect entries) => entries.width >= 26f && entries.height >= 23f;
+
+    internal static (float Cell, int Columns, int Rows) BookmarkGrid(Rect entries, float iconScale)
+    {
+        float cell = Mathf.Min(BookmarkCellSize * iconScale, Mathf.Min(entries.width - BookmarkGutter, entries.height));
+        int columns = Math.Max(1, (int)((entries.width - BookmarkGutter) / cell));
+        int rows = Math.Max(1, (int)(entries.height / cell));
+        return (cell, columns, rows);
+    }
+
+    // Only populated rows and their left bracket/drag gutter are controls; blank cells and empty rows pass through.
+    internal static bool BookmarkRowHit(Rect entries, float cell, int visibleRows, Func<int, int> cellsInRow, Vector2 pointer)
+    {
+        if (visibleRows <= 0 || cell <= 0f || !entries.Contains(pointer)) return false;
+        int row = (int)Mathf.Floor((pointer.y - entries.y) / cell);
+        if (row < 0 || row >= visibleRows) return false;
+        int count = cellsInRow(row);
+        return count > 0 && pointer.x < entries.x + BookmarkGutter + count * cell;
+    }
+
+    internal static bool GridSlotHit(Rect grid, float cellSize, int totalItems, int page, Vector2 pointer)
+    {
+        float cell = Mathf.Min(cellSize, Mathf.Min(grid.width, grid.height));
+        if (cell < 12f || totalItems <= 0 || !grid.Contains(pointer)) return false;
+        int columns = (int)(grid.width / cell);
+        int rows = (int)(grid.height / cell);
+        int size = columns * rows;
+        if (size <= 0) return false;
+        int pages = Math.Max(1, (totalItems + size - 1) / size);
+        int clampedPage = Mathf.Clamp(page, 0, pages - 1);
+        int visible = Mathf.Clamp(totalItems - clampedPage * size, 0, size);
+        if (visible <= 0) return false;
+        int col = (int)((pointer.x - grid.x) / cell);
+        int row = (int)((pointer.y - grid.y) / cell);
+        return col >= 0 && col < columns && row >= 0 && row < rows && row * columns + col < visible;
+    }
 
     internal readonly struct ToolButtons
     {
-        internal readonly Rect Settings, Bookmarks;
+        internal readonly Rect Settings, Bookmarks, Help;
 
         internal ToolButtons(Rect area)
         {
             const float gap = 3;
-            float side = Mathf.Clamp((area.width - gap) / 2, 0, Mathf.Min(30f, area.height));
+            float side = Mathf.Clamp((area.width - 2 * gap) / 3, 0, Mathf.Min(30f, area.height));
             float y = area.center.y - side / 2;
             Settings = new Rect(area.x, y, side, side);
             Bookmarks = new Rect(Settings.xMax + gap, y, side, side);
+            Help = new Rect(Bookmarks.xMax + gap, y, side, side);
         }
 
         internal bool Hit(Vector2 pointer, bool showBookmarks) =>
-            Settings.Contains(pointer) || (showBookmarks && Bookmarks.Contains(pointer));
+            Settings.Contains(pointer) || (showBookmarks && Bookmarks.Contains(pointer)) || Help.Contains(pointer);
     }
 
     internal readonly struct CatalogPanel
@@ -142,6 +180,25 @@ internal static class NeiLayout
             Increase = new Rect(Decrease.x - gap - buttonWidth, editorTop, buttonWidth, rowHeight);
             Quantity = new Rect(Increase.x - gap - amountWidth, editorTop, amountWidth, rowHeight);
             Search = Rect.MinMaxRect(left, editorTop, Quantity.x - gap, editorTop + rowHeight);
+        }
+
+        internal bool Hit(Vector2 pointer, float iconScale, int filteredCount, int page, int visibleHistoryCount)
+        {
+            if (Previous.Contains(pointer) || Next.Contains(pointer)) return true;
+            float cellSize = 28f * iconScale;
+            if (GridSlotHit(Grid, cellSize, filteredCount, page, pointer)) return true;
+            if (History.height > 0f && visibleHistoryCount > 0 && History.Contains(pointer))
+            {
+                float historyCell = Mathf.Min(History.height, cellSize);
+                if (historyCell > 0f)
+                {
+                    int drawn = Mathf.Min(visibleHistoryCount, (int)(History.width / historyCell));
+                    if (drawn > 0 && pointer.x < History.x + drawn * historyCell && pointer.y < History.y + historyCell)
+                        return true;
+                }
+            }
+            Rect controls = Rect.MinMaxRect(Search.xMin, Search.yMin, Decrease.xMax, Mathf.Max(Search.yMax, Decrease.yMax));
+            return controls.width > 0f && controls.height > 0f && controls.Contains(pointer);
         }
     }
 

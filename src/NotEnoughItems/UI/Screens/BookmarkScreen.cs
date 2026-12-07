@@ -9,7 +9,8 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private sealed class BookmarkCell(BookmarkBook.Entry entry, string id, int ingredient, double amount, string? multiplier,
-        Color? tint = null, Func<string>? details = null, BookmarkLiquidPreview? liquidPreview = null)
+        Color? tint = null, Func<string>? details = null, BookmarkLiquidPreview? liquidPreview = null,
+        bool isNetProduct = false, BookmarkSlotAlert alert = BookmarkSlotAlert.None)
     {
         internal BookmarkBook.Entry Entry { get; } = entry;
         internal string Id { get; private set; } = id;
@@ -17,6 +18,8 @@ internal sealed partial class NeiWindow
         internal double Amount { get; private set; } = amount;
         internal string? Multiplier { get; } = multiplier;
         internal Color? Tint { get; } = tint;
+        internal bool IsNetProduct { get; } = isNetProduct;
+        internal BookmarkSlotAlert Alert { get; } = alert;
         internal string? Details => details?.Invoke();
 
         internal void UpdatePreview(int phase)
@@ -70,6 +73,7 @@ internal sealed partial class NeiWindow
     private readonly List<(Rect Rect, BookmarkCell Cell)> _bookmarkCells = new();
     private readonly List<(Rect Rect, string Group)> _bookmarkHeaders = new();
     private Rect _bookmarkNavigation;
+    private Rect _bookmarkEditorRect;
     private int _bookmarkLayoutColumns;
     private List<BookmarkRow>? _bookmarkLayout;
     private bool _confirmBookmarkPageDelete;
@@ -83,7 +87,13 @@ internal sealed partial class NeiWindow
         float y = paging.yMax + 3;
         var footer = new Rect(x, panel.yMax - size - 4f, w, size);
         bool showFooter = w >= 72f;
-        if (_groups && showFooter) y = DrawBookmarkPageEditor(new Rect(x, y, w, size));
+        if (_groups && showFooter)
+        {
+            float editorStart = y;
+            y = DrawBookmarkPageEditor(new Rect(x, y, w, size));
+            _bookmarkEditorRect = Rect.MinMaxRect(x, editorStart, x + w, y);
+        }
+        else _bookmarkEditorRect = default;
         if (!showFooter) _confirmBookmarkPageDelete = false;
         float footerButton = BookmarkNavigationButtonWidth(footer);
         // Process drag destinations before the generic MouseUp in the grid. Page arrows
@@ -109,6 +119,46 @@ internal sealed partial class NeiWindow
         if (showFooter) DrawBookmarkPages(footer, footerButton);
     }
 
+    private bool BookmarkSidebarHit(Vector2 pointer)
+    {
+        if (!_left.Contains(pointer)) return false;
+        if (_bookmarkDrag != null) return true;
+        float x = _left.x + 3f, w = _left.width - 6f;
+        const float size = NeiLayout.BookmarkControlSize;
+        var paging = new Rect(x, _left.y + 2f, w, size);
+        float y = paging.yMax + 3f;
+        var footer = new Rect(x, _left.yMax - size - 4f, w, size);
+        bool showFooter = w >= 72f;
+        if (showFooter && footer.Contains(pointer)) return true;
+        if (_groups && showFooter)
+        {
+            Rect editor = _bookmarkEditorRect.width > 0f ? _bookmarkEditorRect : new Rect(x, y, w, size * 2f + 4f);
+            if (editor.Contains(pointer)) return true;
+            y = editor.yMax;
+        }
+        var entries = new Rect(x, y, w, footer.yMin - y - 3f);
+        if (!NeiLayout.BookmarkEntriesFit(entries)) return false;
+        if (paging.Contains(pointer)) return true;
+        var (cell, columns, rows) = NeiLayout.BookmarkGrid(entries, IconScale);
+        var layout = EnsureBookmarkLayout(columns);
+        if (layout.Count == 0) return false;
+        int pages = Math.Max(1, (layout.Count + rows - 1) / rows);
+        int page = Mathf.Clamp(_bookmarkPage, 0, pages - 1);
+        int first = page * rows;
+        int visibleRows = Math.Max(0, Math.Min(first + rows, layout.Count) - first);
+        return NeiLayout.BookmarkRowHit(entries, cell, visibleRows, r => layout[first + r].Cells.Count, pointer);
+    }
+
+    private List<BookmarkRow> EnsureBookmarkLayout(int columns)
+    {
+        if (_bookmarkLayout == null || _bookmarkLayoutColumns != columns)
+        {
+            _bookmarkLayout = BuildBookmarkRows(columns);
+            _bookmarkLayoutColumns = columns;
+        }
+        return _bookmarkLayout;
+    }
+
     private List<BookmarkRow> BuildBookmarkRows(int columns)
     {
         var result = new List<BookmarkRow>();
@@ -129,7 +179,7 @@ internal sealed partial class NeiWindow
                     .SelectMany(entry => CellsForBookmark(entry, compact: false))
                     .Where(cell => cell.Ingredient < 0);
                 if (_book.IsChainEnabled(_group, group))
-                    row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.Tint == BookmarkProductTint).Take(columns));
+                    row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.IsNetProduct).Take(columns));
                 else
                     row.Cells.AddRange(products.Take(columns));
                 // Keep a handle available for a fully balanced cycle, a zero target, or a missing recipe.
@@ -147,11 +197,6 @@ internal sealed partial class NeiWindow
                     if (!pack) row = null;
                     bool foldedRecipe = entry.IsRecipeCollapsed && _book.IsChainEnabled(_group, group);
                     var cells = CellsForBookmark(entry, compact || foldedRecipe);
-                    if (foldedRecipe)
-                        cells = cells.Select(cell => new BookmarkCell(cell.Entry, cell.Id, cell.Ingredient, cell.Amount,
-                            cell.Multiplier, cell.Tint, () => cell.Details + "\n" + (group.Length == 0
-                                ? L("bookmark.expand_ungrouped_recipe")
-                                : L("bookmark.expand_grouped_recipe"))));
                     foreach (var cell in cells)
                     {
                         if (row == null || row.Cells.Count >= columns)
@@ -187,18 +232,11 @@ internal sealed partial class NeiWindow
 
     private void DrawBookmarkEntries(Rect rect, Rect navigation)
     {
-        if (rect.width < 26 || rect.height < 23) return;
+        if (!NeiLayout.BookmarkEntriesFit(rect)) return;
         var e = Event.current;
-        const float gutter = 16;
-        float cell = Mathf.Min(NeiLayout.BookmarkCellSize * IconScale, rect.width - gutter, rect.height);
-        int columns = Math.Max(1, (int)((rect.width - gutter) / cell));
-        int rows = Math.Max(1, (int)(rect.height / cell));
-        if (_bookmarkLayout == null || _bookmarkLayoutColumns != columns)
-        {
-            _bookmarkLayout = BuildBookmarkRows(columns);
-            _bookmarkLayoutColumns = columns;
-        }
-        var layout = _bookmarkLayout;
+        const float gutter = NeiLayout.BookmarkGutter;
+        var (cell, columns, rows) = NeiLayout.BookmarkGrid(rect, IconScale);
+        var layout = EnsureBookmarkLayout(columns);
         int pages = Math.Max(1, (layout.Count + rows - 1) / rows);
         _bookmarkPage = Mathf.Clamp(_bookmarkPage, 0, pages - 1);
         DrawBookmarkNavigation(navigation, pages, layout.Count != 0);
@@ -235,7 +273,16 @@ internal sealed partial class NeiWindow
                 NeiSkin.BookmarkTint(new Rect(rect.x, y, rect.width, cell), new Color32(185, 190, 218, 55));
             if (line.Group.Length > 0)
             {
-                NeiSkin.BookmarkBracket(bracket, firstRow, lastRow, _book.IsChainEnabled(_group, line.Group), onBracket);
+                bool chainEnabled = _book.IsChainEnabled(_group, line.Group);
+                BookmarkSlotAlert rowAlert = BookmarkSlotAlert.None;
+                if (chainEnabled)
+                {
+                    foreach (var rowCell in line.Cells)
+                        if (rowCell.Alert > rowAlert) rowAlert = rowCell.Alert;
+                    if (firstRow && rowAlert == BookmarkSlotAlert.None && _book.IsCollapsed(_group, line.Group))
+                        rowAlert = BookmarkGroupAlert(line.Group);
+                }
+                NeiSkin.BookmarkBracket(bracket, firstRow, lastRow, chainEnabled, onBracket, rowAlert);
                 if (repaint) _bookmarkHeaders.Add((bracket, line.Group));
             }
             if (onRow)
@@ -314,7 +361,7 @@ internal sealed partial class NeiWindow
                     corner: current.Multiplier, requirementIngredient: ingredient, candidates: candidates,
                     candidateRequirement: candidates != null ? RequirementTitle(ingredient!) : null,
                     selectCandidate: candidates != null ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
-                    candidateSource: CandidateSource.Bookmark);
+                    candidateSource: CandidateSource.Bookmark, alert: current.Alert);
             }
         }
         BookmarkCell? gridTail = null;
@@ -424,13 +471,14 @@ internal sealed partial class NeiWindow
     private string? BookmarkSlotHint(BookmarkCell cell, Event e, bool moving)
     {
         string? details = cell.Details;
+        if (cell.Entry.IsRecipe && cell.Ingredient < 0 && !BookmarkHelpHeld(e)) return details;
         void Add(string? line)
         {
             if (!string.IsNullOrEmpty(line)) details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
         }
 
         if (e.shift && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
-        if (moving || _options || _layoutEditing || _plugin.NativePointerActive) return details;
+        if (moving || DialogOpen || _layoutEditing || _plugin.NativePointerActive) return details;
         bool chain = _book.IsChainEnabled(_group, cell.Entry.Group);
         bool collapsed = _book.IsCollapsed(_group, cell.Entry.Group);
         var recipe = cell.Entry.IsRecipe ? BookmarkedRecipe(cell.Entry.Id) : null;
@@ -490,7 +538,14 @@ internal sealed partial class NeiWindow
         {
             if (_book.ToggleCompact(_group)) SaveBookmarks();
         }
-        if (_book.IsChainEnabled(_group)) NeiSkin.BookmarkTint(new Rect(middle.x + 3, middle.yMax - 3, middle.width - 6, 1.5f), new Color32(87, 175, 103, 255));
+        if (_book.IsChainEnabled(_group))
+        {
+            BookmarkSlotAlert ungroupedAlert = BookmarkGroupAlert("");
+            Color underline = ungroupedAlert == BookmarkSlotAlert.Missing ? new Color32(232, 93, 83, 255) :
+                ungroupedAlert == BookmarkSlotAlert.BlockedUpstream ? new Color32(227, 162, 59, 255) :
+                new Color32(87, 175, 103, 255);
+            NeiSkin.BookmarkTint(new Rect(middle.x + 3, middle.yMax - 3, middle.width - 6, 1.5f), underline);
+        }
         if (!onPageNumber) return;
         string title = L("bookmark.page.title");
         bool chain = _book.IsChainEnabled(_group);
@@ -615,6 +670,7 @@ internal sealed partial class NeiWindow
     {
         _bookmarkLayout = null;
         _bookmarkBalance.Clear();
+        _bookmarkProductStatus.Clear();
         _cachedChainTip = null;
         if (_pinnedItems?.Origin is CandidateSource.Bookmark or CandidateSource.Chain) ClearSupportedItemsTip();
         ClearChainTip();
@@ -665,9 +721,12 @@ internal sealed partial class NeiWindow
         bool cheat = NeiActions.Mode == NeiActions.LocalMode.Cheat;
         if (NeiSkin.IconButton(wrench, cheat ? "options_cheat" : "options", L("bookmark.mode_hint", mode),
             selected: cheat, backed: true, maxIconSize: 22f, enlargeIcon: true))
-        { _options = true; _skipFocusFrame = true; }
+            OpenOptions();
         if (!HideBookmarksForDrag && NeiSkin.IconButton(buttons.Bookmarks, "bookmark", L("bookmark.toggle_visibility"),
             selected: _bookmarksVisible, backed: true, maxIconSize: 22f, enlargeIcon: true))
             ToggleBookmarks();
+        if (NeiSkin.IconButton(buttons.Help, "help", L("help.button_tip"),
+            selected: _helpOpen, backed: true, maxIconSize: 16f, enlargeIcon: true))
+            ToggleHelp();
     }
 }

@@ -19,7 +19,7 @@ internal sealed partial class NeiWindow
     internal bool OpenBookmarkInCrafting(Vector2 pointer)
     {
         pointer /= _scale;
-        if (!ShowLeft || _options || !_left.Contains(pointer)) return false;
+        if (!ShowLeft || DialogOpen || !_left.Contains(pointer)) return false;
         var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
         if (cell == null || !cell.Entry.IsRecipe) return false;
         if (BookmarkedRecipe(cell.Entry.Id)?.NativeRecipe is { } native && _plugin.OpenCrafting(native)) _open = false;

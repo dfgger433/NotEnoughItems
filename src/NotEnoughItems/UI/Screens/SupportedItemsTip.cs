@@ -58,7 +58,7 @@ internal sealed partial class NeiWindow
         if (string.IsNullOrWhiteSpace(tooltip.Name)) return;
         _itemTip = tooltip;
         _itemTipSource = source;
-        if (candidates is { Count: > 0 } && _pinnedItems == null && !_options && !_layoutEditing && !_plugin.NativePointerActive &&
+        if (candidates is { Count: > 0 } && _pinnedItems == null && !DialogOpen && !_layoutEditing && !_plugin.NativePointerActive &&
             (_pinnedChainTip == null || origin == CandidateSource.Chain))
         {
             var hover = new SupportedItems(source, tooltip, NativeTooltip.PlainGameText(requirement ?? tooltip.Name),
@@ -85,7 +85,7 @@ internal sealed partial class NeiWindow
         _supportedItemsPage = _supportedItemsPages = 0;
     }
 
-    private bool CanUseSupportedItems(SupportedItems items) => !_options && !_layoutEditing && !_plugin.NativePointerActive && SelectionShiftHeld &&
+    private bool CanUseSupportedItems(SupportedItems items) => !DialogOpen && !_layoutEditing && !_plugin.NativePointerActive && SelectionShiftHeld &&
         (items.Origin switch { CandidateSource.Bookmark => ShowLeft, CandidateSource.Chain => false, _ => _open || _treeOpen });
 
     private bool SupportedItemsHit(Vector2 pointer) =>

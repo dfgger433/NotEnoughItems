@@ -62,6 +62,15 @@ internal sealed class RecipeMethodTabPager
         return true;
     }
 
+    internal bool TurnOnWheel(RecipePanelLayout panel, int methodCount, Vector2 pointer, float deltaY)
+    {
+        int pageCount = panel.TabPageCount(methodCount);
+        if (pageCount < 2 || deltaY == 0f || !panel.TabWheelBounds(methodCount).Contains(pointer)) return false;
+
+        Page = RecipeMethods.Cycle(Page, Math.Sign(deltaY), pageCount);
+        return true;
+    }
+
     internal void Reset()
     {
         _selection = null;

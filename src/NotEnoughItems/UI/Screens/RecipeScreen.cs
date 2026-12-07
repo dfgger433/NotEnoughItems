@@ -259,14 +259,20 @@ internal sealed partial class NeiWindow
     private int DrawMethodNavigation(RecipePanelLayout panel, RecipeMethod[] methods, int selected, bool reveal = false)
     {
         int methodDelta = DrawMethodArrows(panel, RecipeMethods.CanSwitch(methods.Length));
+        var e = Event.current;
+        bool canNavigate = GUI.enabled && GUIUtility.hotControl == 0;
+        if (canNavigate && e.type == EventType.ScrollWheel)
+        {
+            methodDelta = panel.MethodWheelDirection(e.mousePosition, e.delta.y, methods.Length);
+            if (methodDelta != 0) e.Use();
+        }
         selected = RecipeMethods.Cycle(selected, methodDelta, methods.Length);
         _methodTabs.Show(panel, methods, selected, reveal || methodDelta != 0);
-        var e = Event.current;
-        // Page the rail on the press, before drawing the new tab range. No MouseUp or control ID is needed.
-        if (e.type == EventType.MouseDown && GUI.enabled && GUIUtility.hotControl == 0 &&
-            _methodTabs.TurnOnPress(panel, methods.Length, e.type, e.button, e.mousePosition)) e.Use();
+        // Turn the rail before drawing the new tab range. No MouseUp or control ID is needed.
+        if (canNavigate && (_methodTabs.TurnOnPress(panel, methods.Length, e.type, e.button, e.mousePosition) ||
+            e.type == EventType.ScrollWheel && _methodTabs.TurnOnWheel(panel, methods.Length, e.mousePosition, e.delta.y))) e.Use();
 
-        Rect close = panel.CloseButton(_methodTabs.Page, methods.Length);
+        Rect close = panel.Close;
         if (NeiSkin.IconButton(close, "close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)), maxIconSize: 12f))
         {
             CloseCurrentLayer();
@@ -286,7 +292,7 @@ internal sealed partial class NeiWindow
         }
         for (int i = start; i < end; i++)
         {
-            Rect rect = panel.Tab(i - start);
+            Rect rect = panel.Tab(i - start, _methodTabs.Page, methods.Length);
             RecipeMethod candidate = methods[i];
             if (NeiSkin.RecipeTab(panel, rect, selected: i == selected, tooltip: candidate.Name)) selected = i;
             if (Event.current.type != EventType.Repaint) continue;

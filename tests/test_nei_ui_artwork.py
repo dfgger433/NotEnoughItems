@@ -126,6 +126,7 @@ class NeiArtworkTests(unittest.TestCase):
             "bookmarks": (5, 67.5, 370.5, 512.5), "catalog": (915.5, 67.5, 359.5, 521),
             "bookmark_grid": (8, 100.5, 364.5, 444.5), "catalog_grid": (918.5, 95.5, 353.5, 490),
             "recipe_bounds": (526, 147, 228, 426), "recipe_frame": (526, 165, 228, 408),
+            "recipe_tab": (710, 147, 24, 24), "recipe_close": (736, 149, 16, 20),
             "recipe_output": (666.5, 240, 28, 28), "recipe_content": (535, 218, 210, 346),
         }.items():
             self.assertEqual(preview.geometry[name], Rect(*expected), name)
@@ -135,10 +136,10 @@ class NeiArtworkTests(unittest.TestCase):
             self.assertEqual(screen.crop(slot.pixels()).tobytes(), textures.frame("recipe_slot").resize((22, 22), Image.Resampling.NEAREST).tobytes())
         self.assertEqual(screen.getpixel((200, 240))[3], 0)  # No fake left inventory panel.
         self.assertEqual(screen.getpixel((1140, 240))[3], 0)  # No fake right-side cell art.
-        self.assertEqual(screen.getpixel((590, 170)), (242, 242, 242, 255))  # Tab seam aligns with panel.
-        self.assertEqual(screen.getpixel((562, 169)), (65, 63, 84, 255))
-        self.assertEqual(screen.getpixel((562, 170)), (242, 242, 242, 255))  # Tab edge, not open center.
-        self.assertEqual(screen.getpixel((562, 171)), (203, 204, 212, 255))
+        self.assertEqual(screen.getpixel((705, 170)), (242, 242, 242, 255))  # Tab seam aligns with panel.
+        self.assertEqual(screen.getpixel((710, 169)), (65, 63, 84, 255))
+        self.assertEqual(screen.getpixel((710, 170)), (242, 242, 242, 255))  # Tab edge, not open center.
+        self.assertEqual(screen.getpixel((710, 171)), (203, 204, 212, 255))
         frame = textures.frame("recipe_background")
         panel = nine_slice(frame, (228, 408), (9, 9, 9, 9))
         self.assertEqual(panel.crop((0, 0, 9, 9)).tobytes(), frame.crop((0, 0, 9, 9)).tobytes())

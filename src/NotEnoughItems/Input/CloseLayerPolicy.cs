@@ -5,6 +5,7 @@ internal enum CloseLayerAction
     HideOverlay,
     ExitLayoutEditing,
     CloseOptions,
+    CloseHelp,
     CloseTree,
     CloseRecipe,
     CloseRecipeToTree
@@ -13,10 +14,12 @@ internal enum CloseLayerAction
 /// <summary>Resolves which NEI layer the top-right close button exits.</summary>
 internal static class CloseLayerPolicy
 {
-    internal static CloseLayerAction Resolve(bool layoutEditing, bool options, bool treeOpen, bool recipeOpen, bool returnToTree)
+    internal static CloseLayerAction Resolve(bool layoutEditing, bool options, bool treeOpen, bool recipeOpen, bool returnToTree,
+        bool help = false)
     {
         if (layoutEditing) return CloseLayerAction.ExitLayoutEditing;
         if (options) return CloseLayerAction.CloseOptions;
+        if (help) return CloseLayerAction.CloseHelp;
         if (treeOpen) return CloseLayerAction.CloseTree;
         if (recipeOpen) return returnToTree ? CloseLayerAction.CloseRecipeToTree : CloseLayerAction.CloseRecipe;
         return CloseLayerAction.HideOverlay;
@@ -26,6 +29,7 @@ internal static class CloseLayerPolicy
     {
         CloseLayerAction.ExitLayoutEditing => "overlay.close_layout",
         CloseLayerAction.CloseOptions => "overlay.close_options",
+        CloseLayerAction.CloseHelp => "help.close",
         CloseLayerAction.CloseTree => "chain.tree.close",
         CloseLayerAction.CloseRecipe or CloseLayerAction.CloseRecipeToTree => "overlay.close_recipe",
         _ => "overlay.close"
