@@ -20,17 +20,17 @@ internal static class RecipeListLayoutTests
         Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.Close.center) &&
             panel.Bounds.Contains(panel.Method.center) && panel.Bounds.Contains(panel.Pages.center) &&
             panel.Bounds.Contains(panel.Content.center));
-        var slot = panel.Tab(0, 0, panel.TabsPerPage);
+        var slot = panel.Tab(0);
         Check(slot.size == new Vector2(24f, 24f) && slot.yMin == panel.Bounds.yMin &&
             panel.Frame.yMin == panel.Bounds.yMin + 18f &&
             panel.Method.yMin >= panel.Frame.yMin && panel.Method.yMax < panel.Pages.yMin && panel.Pages.yMax < panel.Content.yMin,
             "Changing only the tab backgrounds must keep the panel and hit targets in place.");
         foreach (var layout in new[] { panel, new RecipePanelLayout(new Rect(13.3f, 5.25f, 165.75f, 400)) })
         {
-            Rect tabHit = layout.Tab(0, 0, 2);
+            Rect tabHit = layout.Tab(0);
             float panelRim = layout.Frame.yMin + NeiAssets.RecipeBackgroundTransparentInset;
             var first = layout.TabFace(tabHit);
-            var next = layout.TabFace(layout.Tab(1, 0, 2));
+            var next = layout.TabFace(layout.Tab(1));
             Check(Near(first.Body.xMin, tabHit.xMin) && Near(first.Body.yMin, tabHit.yMin + 1f) &&
                 Near(first.Body.yMax, first.Highlight.yMin) && Near(first.Highlight.yMin, panelRim + 1f) &&
                 Near(first.Highlight.yMax, first.Fill.yMin) && Near(first.Fill.yMin, panelRim + 2f) &&
@@ -61,34 +61,28 @@ internal static class RecipeListLayoutTests
             Check(Near(layout.Bounds.xMax - close.xMax, 2f) && close.size == layout.Back.size &&
                 Near(close.yMin, layout.Back.yMin) && layout.NavigationBounds.Contains(close.center),
                 "Close stays in the corner and aligns with Back.");
+            var area = layout.TabArea;
             float center = (layout.Back.xMax + close.xMin) * .5f;
-            Check(Near(layout.MethodTitle.center.x, center), "The method title shares the axis between Back and Close.");
-            for (int visible = 1; visible <= layout.TabsPerPage; visible++)
+            Check(Near(area.center.x, center) && Near(layout.MethodTitle.center.x, center) &&
+                Near(area.width, layout.TabsPerPage * 24f),
+                "Center the full area of available slots between Back and Close, matching the method title axis.");
+            var (left, right) = layout.TabArrows();
+            Check(left.xMin >= layout.Back.xMax + 2f - .001f && right.xMax <= close.xMin - 2f + .001f &&
+                left.size == layout.Back.size && right.size == left.size &&
+                Near(left.yMin, layout.Back.yMin) && Near(right.yMin, layout.Back.yMin) &&
+                layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center),
+                "The arrows stay clear of Back and Close even at the narrowest supported width.");
+            Check(Near(left.xMax, area.xMin) && Near(right.xMin, area.xMax) &&
+                Near(layout.TabWheelBounds.xMin, left.xMin) && Near(layout.TabWheelBounds.xMax, right.xMax),
+                "The paging arrows and wheel area bracket the entire slot area, not just the filled slots.");
+            for (int i = 0; i < layout.TabsPerPage; i++)
             {
-                int methodCount = layout.TabsPerPage + visible;
-                var (left, right) = layout.TabArrows(1, methodCount);
-                Check(left.xMin >= layout.Back.xMax + 2f - .001f && right.xMax <= close.xMin - 2f + .001f &&
-                    left.size == layout.Back.size && right.size == left.size &&
-                    Near(left.yMin, layout.Back.yMin) && Near(right.yMin, layout.Back.yMin) &&
-                    layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center),
-                    "The arrows stay clear of Back and Close, including on a partial page.");
-                Check(Near((left.xMin + right.xMax) * .5f, center),
-                    "Both arrows and all visible tabs form a centered rail, even on a short last page.");
-                var firstTab = layout.Tab(0, 0, visible);
-                var lastTab = layout.Tab(visible - 1, 0, visible);
-                Check(Near((firstTab.xMin + lastTab.xMax) * .5f, center),
-                    "Tabs on a single page are centered without reserving space for hidden arrows.");
-
-                float edge = left.xMax;
-                for (int i = 0; i < visible; i++)
-                {
-                    var tab = layout.Tab(i, 1, methodCount);
-                    Check(Near(tab.xMin, edge) && tab.size == new Vector2(24f, 24f) && tab.yMin == layout.Bounds.yMin,
-                        "Tabs retain their earlier 24×24 hit targets, independent of their tall rectangular artwork.");
-                    edge = tab.xMax;
-                }
-                Check(Near(edge, right.xMin), "The next-page control follows the last visible tab, including partial pages.");
+                var tab = layout.Tab(i);
+                Check(Near(tab.xMin, area.xMin + i * 24f) && tab.size == new Vector2(24f, 24f) &&
+                    tab.yMin == layout.Bounds.yMin, "Tabs use contiguous 24×24 slots starting from the left edge.");
             }
+            if (layout.TabsPerPage > 1)
+                Check(layout.Tab(0).center.x < center, "A lone tab stays in slot one rather than centering itself.");
         }
         Check(panel.TabsPerPage == 6 && panel.TabPageCount(0) == 0 && panel.TabPageCount(6) == 1 &&
             panel.TabPageCount(7) == 2 && panel.TabPageStart(1) == 6 && panel.TabPageEnd(1, 7) == 7,
@@ -122,14 +116,14 @@ internal static class RecipeListLayoutTests
             "The method row switches one method per vertical wheel event.");
         Check(panel.MethodWheelDirection(panel.MethodTitle.center, 0f, 2) == 0 &&
             panel.MethodWheelDirection(panel.MethodTitle.center, 3f, 1) == 0 &&
-            panel.MethodWheelDirection(panel.Tab(0, 0, 2).center, 3f, 2) == 0 &&
+            panel.MethodWheelDirection(panel.Tab(0).center, 3f, 2) == 0 &&
             panel.MethodWheelDirection(panel.Pages.center, 3f, 2) == 0 &&
             panel.MethodWheelDirection(panel.Content.center, 3f, 2) == 0,
             "Method switching must leave the tab rail, page row and recipe content to their own handlers.");
         int previewCount = panel.TabsPerPage * 2;
         Check(panel.MethodWheelDirection(rim, -2f, previewCount, wholePanel: true) == -1 &&
             panel.MethodWheelDirection(panel.Content.center, 2f, previewCount, wholePanel: true) == 1 &&
-            panel.MethodWheelDirection(panel.Tab(0, 0, previewCount).center, 2f, previewCount, wholePanel: true) == 0 &&
+            panel.MethodWheelDirection(panel.Tab(0).center, 2f, previewCount, wholePanel: true) == 0 &&
             panel.MethodWheelDirection(panel.Back.center, 2f, previewCount, wholePanel: true) == 0 &&
             panel.MethodWheelDirection(outside, 2f, previewCount, wholePanel: true) == 0,
             "The debug preview can switch methods across its panel, while the paged tab rail and corner controls keep priority.");

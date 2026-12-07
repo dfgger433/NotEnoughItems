@@ -243,10 +243,15 @@ class Preview:
         method, pages = Rect(left, top + border, right - left, 19), Rect(left, top + border + 21, right - left, 19)
         self.fill(method, "#a5a6ac")
         self.fill(pages, "#a5a6ac")
-        self.button(Rect(x + 2, y + 2, 16, 20), "back", maximum=12)
-        # RecipePanelLayout centers the visible tabs on the same axis as the method title.
-        close = self.record("recipe_close", Rect(bounds.right - 18, y + 2, 16, 20))
-        tab = self.record("recipe_tab", Rect(x + (w - 24) / 2, y, 24, 24))
+        tab_size, button_width, gap = 24, 16, 2
+        back = Rect(x + gap, y + gap, button_width, 20)
+        close = self.record("recipe_close", Rect(bounds.right - gap - button_width, y + gap, button_width, 20))
+        self.button(back, "back", maximum=12)
+        # Match RecipePanelLayout: center the slots, then fill from the left even with one tab.
+        tab_room = close.x - back.right - 2 * (gap + button_width)
+        tab_width = max(1, min(7, floor(tab_room / tab_size))) * tab_size
+        tab_area = self.record("recipe_tab_area", Rect(x + (w - tab_width) / 2, y, tab_width, tab_size))
+        tab = self.record("recipe_tab", Rect(tab_area.x, y, tab_size, tab_size))
         self.button(close, "close", maximum=12)
         for bar, title, color in [(method, self.lang["method.crafting"], DARK),
                                   (pages, self.lang["recipe.page"].format(1, 1), INK)]:

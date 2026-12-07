@@ -8,7 +8,7 @@ namespace NotEnoughItems;
 internal readonly struct RecipePanelLayout
 {
     internal const float DiagramInset = 23, ScrollbarAllowance = 17f;
-    internal readonly Rect Bounds, Frame, Back, Close, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
+    internal readonly Rect Bounds, Frame, Back, Close, TabArea, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
         PageTitle, PreviousPage, NextPage, Content, Catalyst;
     internal readonly int TabsPerPage;
     private const float TabSize = 24f, TabButtonWidth = 16f, TabButtonHeight = 20f, TabButtonGap = 2f;
@@ -28,8 +28,11 @@ internal readonly struct RecipePanelLayout
         const float rowHeight = 19, arrowWidth = 18, gap = 2;
         Back = new Rect(x + TabButtonGap, y + TabButtonGap, TabButtonWidth, TabButtonHeight);
         Close = new Rect(Bounds.xMax - TabButtonGap - TabButtonWidth, y + TabButtonGap, TabButtonWidth, TabButtonHeight);
-        float tabRoom = Close.xMin - TabButtonGap - TabButtonWidth - (Back.xMax + TabButtonGap + TabButtonWidth);
+        float tabRoom = Close.xMin - Back.xMax - 2 * (TabButtonGap + TabButtonWidth);
         TabsPerPage = Math.Clamp((int)(tabRoom / TabSize), 1, 7);
+        // Center the full set of slots, not the tabs currently occupying them.
+        float tabWidth = TabsPerPage * TabSize;
+        TabArea = new Rect(Bounds.center.x - tabWidth * .5f, y, tabWidth, TabSize);
         Frame = Rect.MinMaxRect(x, y + TabSize - NeiAssets.RecipeBackgroundTransparentInset - 2, Bounds.xMax, Bounds.yMax);
 
         Method = new Rect(left, Frame.y + inset, right - left, rowHeight);
@@ -44,11 +47,7 @@ internal readonly struct RecipePanelLayout
         Catalyst = new Rect(left, Content.y + 3f, 20, 20);
     }
 
-    private float TabPageWidth(int page, int methodCount) => (TabPageEnd(page, methodCount) - TabPageStart(page)) * TabSize;
-
-    // Center the visible tabs between Back and Close, on the same axis as the method title.
-    internal Rect Tab(int slot, int page, int methodCount) =>
-        new(Bounds.center.x - TabPageWidth(page, methodCount) * .5f + slot * TabSize, Bounds.yMin, TabSize, TabSize);
+    internal Rect Tab(int slot) => new(TabArea.xMin + slot * TabSize, TabArea.yMin, TabSize, TabSize);
 
     // The panel's first two visible rows are its outline and highlight. Keep the
     // tab's one-texel highlight on that same row, with panel-colored fill below it.
@@ -61,12 +60,8 @@ internal readonly struct RecipePanelLayout
             new Rect(slot.xMin, highlight + 1f, slot.width, 1f));
     }
 
-    internal (Rect Previous, Rect Next) TabArrows(int page, int methodCount)
-    {
-        float halfWidth = TabPageWidth(page, methodCount) * .5f;
-        float center = Bounds.center.x;
-        return (TabButton(center - halfWidth - TabButtonWidth), TabButton(center + halfWidth));
-    }
+    internal (Rect Previous, Rect Next) TabArrows() =>
+        (TabButton(TabArea.xMin - TabButtonWidth), TabButton(TabArea.xMax));
 
     private Rect TabButton(float x) => new(x, Back.yMin, TabButtonWidth, TabButtonHeight);
 
@@ -81,12 +76,9 @@ internal readonly struct RecipePanelLayout
     // do not shift the recipe itself when they appear or disappear.
     internal static Rect DiagramArea(Rect viewport, float y) => new(DiagramInset, y, viewport.width - 2f * DiagramInset, 0);
 
-    // Keep the wheel area stable when a short last page shows fewer tabs.
-    internal Rect TabWheelBounds(int methodCount)
-    {
-        var (previous, next) = TabArrows(0, methodCount);
-        return Rect.MinMaxRect(previous.xMin, Bounds.yMin, next.xMax, Bounds.yMin + TabSize);
-    }
+    // The wheel covers all slots, including empty ones, and both paging arrows.
+    internal Rect TabWheelBounds => new(TabArea.xMin - TabButtonWidth, TabArea.yMin,
+        TabArea.width + 2 * TabButtonWidth, TabArea.height);
 
     internal int MethodWheelDirection(Vector2 pointer, float deltaY, int methodCount, bool wholePanel = false)
     {
@@ -95,7 +87,7 @@ internal readonly struct RecipePanelLayout
         // When no recipe page can turn or scroll, let the panel switch methods.
         // The tab rail still owns the wheel when it can turn its own page.
         return Bounds.Contains(pointer) && !Back.Contains(pointer) && !Close.Contains(pointer) &&
-            !(TabPageCount(methodCount) > 1 && TabWheelBounds(methodCount).Contains(pointer))
+            !(TabPageCount(methodCount) > 1 && TabWheelBounds.Contains(pointer))
             ? Math.Sign(deltaY) : 0;
     }
 

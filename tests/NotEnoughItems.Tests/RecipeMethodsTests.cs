@@ -79,21 +79,20 @@ internal static class RecipeMethodsTests
             for (int page = 0; page < pageCount; page++)
             {
                 int start = panel.TabPageStart(page);
-                var (pageLeft, pageRight) = panel.TabArrows(page, methods.Length);
-                float edge = pageLeft.xMax;
+                float edge = panel.TabArea.xMin;
                 for (int i = start; i < panel.TabPageEnd(page, methods.Length); i++)
                 {
-                    Rect tab = panel.Tab(i - start, page, methods.Length);
-                    Check(methods[i].TabLabel == FormattableString.Invariant($"{i + 1:00}") && tab.xMin >= edge - .001f &&
-                        tab.xMax <= pageRight.xMin + .001f,
-                        "Preview tabs increase from 01, reading left to right and continuing on the next page.");
+                    Rect tab = panel.Tab(i - start);
+                    Check(methods[i].TabLabel == FormattableString.Invariant($"{i + 1:00}") &&
+                        Math.Abs(tab.xMin - edge) < .001f && tab.xMax <= panel.TabArea.xMax + .001f,
+                        "Each preview page fills its slots from the left edge, in order starting with 01 on page one.");
                     edge = tab.xMax;
                 }
             }
             var pager = new RecipeMethodTabPager();
             int selected = RecipeMethods.SelectedIndex(methods, id: null);
             pager.Show(panel, methods, selected);
-            var (left, right) = panel.TabArrows(pager.Page, methods.Length);
+            var (left, right) = panel.TabArrows();
             var next = right.center;
             var previous = left.center;
             Check(!pager.TurnOnPress(panel, methods.Length, EventType.MouseDown, 1, next) &&
@@ -133,22 +132,18 @@ internal static class RecipeMethodsTests
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous) && pager.Page == 2 &&
                 panel.TabPageEnd(pager.Page, partialThirdPage.Length) - panel.TabPageStart(pager.Page) == 1,
                 "Previous from the first page wraps backward to a partial third page, not forward to the second.");
-            var (partialPrevious, partialNext) = panel.TabArrows(pager.Page, partialThirdPage.Length);
             var close = panel.Close;
-            Check((capacity == 1 || (partialPrevious.center.x > previous.x && partialNext.center.x < next.x &&
-                    !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous) &&
-                    !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next))) &&
-                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0,
-                    panel.Tab(0, pager.Page, partialThirdPage.Length).center) &&
+            Vector2 tabPointer = panel.Tab(0).center;
+            Vector2 lastSlot = panel.Tab(capacity - 1).center;
+            Check(!pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, tabPointer) &&
+                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, lastSlot) &&
                 !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, close.center) && pager.Page == 2,
-                "Both arrows move inward on a short page. Their old positions, the tab and Close do not turn the page.");
-            Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialPrevious.center) && pager.Page == 1,
-                "The visible left arrow moves back from the partial page.");
+                "Filled or empty slots and Close must not act as paging arrows on a short page.");
+            Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous) && pager.Page == 1,
+                "The left arrow stays at its full-page position and can turn back from the partial page.");
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) && pager.Page == 2 &&
-                pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialNext.center) && pager.Page == 0,
-                "The visible right arrow advances and wraps even when its position changes on the last page.");
-
-            Vector2 tabPointer = panel.Tab(0, pager.Page, partialThirdPage.Length).center;
+                pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) && pager.Page == 0,
+                "Successive presses at the same right-arrow position advance and wrap past the partial page.");
             Check(!pager.TurnOnWheel(panel, methodCount: 1, tabPointer, 1f) &&
                 !pager.TurnOnWheel(panel, partialThirdPage.Length, tabPointer, 0f) && pager.Page == 0,
                 "A single tab page or a horizontal wheel event must not turn the rail.");
@@ -160,8 +155,8 @@ internal static class RecipeMethodsTests
                 !pager.TurnOnWheel(panel, partialThirdPage.Length, panel.Method.center, 1f) &&
                 !pager.TurnOnWheel(panel, partialThirdPage.Length, panel.Pages.center, 1f) && pager.Page == 2,
                 "The partial-page Close button and the two lower rows stay outside the tab wheel area.");
-            Check(pager.TurnOnWheel(panel, partialThirdPage.Length, partialNext.center, 3f) && pager.Page == 0,
-                "One downward wheel event over the tab navigation wraps to the first page.");
+            Check(pager.TurnOnWheel(panel, partialThirdPage.Length, lastSlot, 3f) && pager.Page == 0,
+                "The last slot, even when empty, stays in the tab wheel area and wraps to the first page.");
         }
     }
 

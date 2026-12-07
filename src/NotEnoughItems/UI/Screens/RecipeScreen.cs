@@ -303,7 +303,7 @@ internal sealed partial class NeiWindow
         int end = panel.TabPageEnd(_methodTabs.Page, methods.Length);
         if (pageCount > 1)
         {
-            var (previous, next) = panel.TabArrows(_methodTabs.Page, methods.Length);
+            var (previous, next) = panel.TabArrows();
             NeiSkin.RecipeTabArrow(previous, "previous");
             NeiSkin.RecipeTabArrow(next, "next");
             ShowArrowTip(previous, next, L("recipe.previous_method_tabs"),
@@ -311,7 +311,7 @@ internal sealed partial class NeiWindow
         }
         for (int i = start; i < end; i++)
         {
-            Rect rect = panel.Tab(i - start, _methodTabs.Page, methods.Length);
+            Rect rect = panel.Tab(i - start);
             RecipeMethod candidate = methods[i];
             if (NeiSkin.RecipeTab(panel, rect, selected: i == selected, tooltip: candidate.Name)) selected = i;
             if (Event.current.type != EventType.Repaint) continue;

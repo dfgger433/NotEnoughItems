@@ -126,7 +126,8 @@ class NeiArtworkTests(unittest.TestCase):
             "bookmarks": (5, 67.5, 370.5, 512.5), "catalog": (915.5, 67.5, 359.5, 521),
             "bookmark_grid": (8, 100.5, 364.5, 444.5), "catalog_grid": (918.5, 95.5, 353.5, 490),
             "recipe_bounds": (526, 147, 228, 426), "recipe_frame": (526, 165, 228, 408),
-            "recipe_tab": (628, 147, 24, 24), "recipe_close": (736, 149, 16, 20),
+            "recipe_tab_area": (568, 147, 144, 24),
+            "recipe_tab": (568, 147, 24, 24), "recipe_close": (736, 149, 16, 20),
             "recipe_output": (666.5, 240, 28, 28), "recipe_content": (535, 218, 210, 346),
         }.items():
             self.assertEqual(preview.geometry[name], Rect(*expected), name)

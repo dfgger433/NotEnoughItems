@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.46
+
+### English
+- Centered the crafting method strip rather than its visible tabs. Tabs fill from the left even on a short page, and the paging arrows stay in place in the recipe inspector and debug preview.
+
+### 中文
+- 配方查询和调试预览只居中制作方式的显示区域；页签从左端依次排列，不足一页时也不往中间移，翻页箭头位置保持不变。
+
 ## 0.2.45
 
 ### English

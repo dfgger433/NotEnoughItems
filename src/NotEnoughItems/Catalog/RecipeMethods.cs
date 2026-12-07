@@ -55,7 +55,7 @@ internal sealed class RecipeMethodTabPager
         if (type != EventType.MouseDown || button != 0) return false;
         int pageCount = panel.TabPageCount(methodCount);
         if (pageCount < 2) return false;
-        var (previous, next) = panel.TabArrows(Page, methodCount);
+        var (previous, next) = panel.TabArrows();
         int direction = previous.Contains(pointer) ? -1 : next.Contains(pointer) ? 1 : 0;
         if (direction == 0) return false;
         Page = RecipeMethods.Cycle(Page, direction, pageCount);
@@ -65,7 +65,7 @@ internal sealed class RecipeMethodTabPager
     internal bool TurnOnWheel(RecipePanelLayout panel, int methodCount, Vector2 pointer, float deltaY)
     {
         int pageCount = panel.TabPageCount(methodCount);
-        if (pageCount < 2 || deltaY == 0f || !panel.TabWheelBounds(methodCount).Contains(pointer)) return false;
+        if (pageCount < 2 || deltaY == 0f || !panel.TabWheelBounds.Contains(pointer)) return false;
 
         Page = RecipeMethods.Cycle(Page, Math.Sign(deltaY), pageCount);
         return true;
