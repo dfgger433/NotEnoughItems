@@ -61,17 +61,23 @@ internal static class RecipeListLayoutTests
             Check(Near(layout.Bounds.xMax - close.xMax, 2f) && close.size == layout.Back.size &&
                 Near(close.yMin, layout.Back.yMin) && layout.NavigationBounds.Contains(close.center),
                 "Close stays in the corner and aligns with Back.");
+            float center = (layout.Back.xMax + close.xMin) * .5f;
+            Check(Near(layout.MethodTitle.center.x, center), "The method title shares the axis between Back and Close.");
             for (int visible = 1; visible <= layout.TabsPerPage; visible++)
             {
                 int methodCount = layout.TabsPerPage + visible;
                 var (left, right) = layout.TabArrows(1, methodCount);
-                Check(left.xMin >= layout.Back.xMax + 2f - .001f && Near(close.xMin - right.xMax, 2f) &&
+                Check(left.xMin >= layout.Back.xMax + 2f - .001f && right.xMax <= close.xMin - 2f + .001f &&
                     left.size == layout.Back.size && right.size == left.size &&
                     Near(left.yMin, layout.Back.yMin) && Near(right.yMin, layout.Back.yMin) &&
                     layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center),
                     "The arrows stay clear of Back and Close, including on a partial page.");
-                Check(Near(close.xMin - layout.Tab(visible - 1, 0, visible).xMax, 2f),
-                    "A single page ends directly before Close.");
+                Check(Near((left.xMin + right.xMax) * .5f, center),
+                    "Both arrows and all visible tabs form a centered rail, even on a short last page.");
+                var firstTab = layout.Tab(0, 0, visible);
+                var lastTab = layout.Tab(visible - 1, 0, visible);
+                Check(Near((firstTab.xMin + lastTab.xMax) * .5f, center),
+                    "Tabs on a single page are centered without reserving space for hidden arrows.");
 
                 float edge = left.xMax;
                 for (int i = 0; i < visible; i++)

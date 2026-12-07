@@ -1,2 +1,2 @@
-Expanded mouse wheel navigation in the recipe inspector and debug preview. Borders and blank space now scroll long recipes or turn recipe pages. If the selected method has just one page and it fits, the wheel can switch methods.
-扩大配方查询和调试预览的滚轮响应范围。面板边框和空白处也可滚动长配方或翻配方页。当前页放得下且只有一页时，滚轮可切换到其他制作方式。
+Centered the crafting method tabs and their paging arrows between Back and Close, in line with the current method title. Tabs read left to right, and debug preview numbering starts at 01.
+制作方式页签及翻页箭头在「返回」与「退出」之间居中，与当前方式标题对齐。页签从左到右排列，调试预览编号从 01 开始递增。

@@ -76,6 +76,20 @@ internal static class RecipeMethodsTests
                 panel.TabPageStart(1) == capacity && panel.TabPageEnd(1, methods.Length) == methods.Length &&
                 RecipeMethods.Cycle(0, 1, methods.Length) == 1 && RecipeMethods.Cycle(0, -1, methods.Length) == methods.Length - 1,
                 "Tab arrows change the visible page, while method arrows remain a distinct one-method selection.");
+            for (int page = 0; page < pageCount; page++)
+            {
+                int start = panel.TabPageStart(page);
+                var (pageLeft, pageRight) = panel.TabArrows(page, methods.Length);
+                float edge = pageLeft.xMax;
+                for (int i = start; i < panel.TabPageEnd(page, methods.Length); i++)
+                {
+                    Rect tab = panel.Tab(i - start, page, methods.Length);
+                    Check(methods[i].TabLabel == FormattableString.Invariant($"{i + 1:00}") && tab.xMin >= edge - .001f &&
+                        tab.xMax <= pageRight.xMin + .001f,
+                        "Preview tabs increase from 01, reading left to right and continuing on the next page.");
+                    edge = tab.xMax;
+                }
+            }
             var pager = new RecipeMethodTabPager();
             int selected = RecipeMethods.SelectedIndex(methods, id: null);
             pager.Show(panel, methods, selected);
@@ -121,17 +135,18 @@ internal static class RecipeMethodsTests
                 "Previous from the first page wraps backward to a partial third page, not forward to the second.");
             var (partialPrevious, partialNext) = panel.TabArrows(pager.Page, partialThirdPage.Length);
             var close = panel.Close;
-            Check(partialNext.center == next &&
-                (capacity == 1 || !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous)) &&
+            Check((capacity == 1 || (partialPrevious.center.x > previous.x && partialNext.center.x < next.x &&
+                    !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, previous) &&
+                    !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next))) &&
                 !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0,
                     panel.Tab(0, pager.Page, partialThirdPage.Length).center) &&
                 !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, close.center) && pager.Page == 2,
-                "Next stays in place on a partial page. The old Previous position, tab and Close are separate hits.");
+                "Both arrows move inward on a short page. Their old positions, the tab and Close do not turn the page.");
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialPrevious.center) && pager.Page == 1,
-                "Previous follows the left edge of the visible tabs on a partial page.");
+                "The visible left arrow moves back from the partial page.");
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) && pager.Page == 2 &&
-                pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next) && pager.Page == 0,
-                "Next wraps from the last page to the first from its fixed position.");
+                pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialNext.center) && pager.Page == 0,
+                "The visible right arrow advances and wraps even when its position changes on the last page.");
 
             Vector2 tabPointer = panel.Tab(0, pager.Page, partialThirdPage.Length).center;
             Check(!pager.TurnOnWheel(panel, methodCount: 1, tabPointer, 1f) &&

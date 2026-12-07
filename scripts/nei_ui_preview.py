@@ -244,9 +244,9 @@ class Preview:
         self.fill(method, "#a5a6ac")
         self.fill(pages, "#a5a6ac")
         self.button(Rect(x + 2, y + 2, 16, 20), "back", maximum=12)
-        # RecipePanelLayout keeps Close fixed in the top-right corner and right-aligns tabs against it.
+        # RecipePanelLayout centers the visible tabs on the same axis as the method title.
         close = self.record("recipe_close", Rect(bounds.right - 18, y + 2, 16, 20))
-        tab = self.record("recipe_tab", Rect(close.x - 26, y, 24, 24))
+        tab = self.record("recipe_tab", Rect(x + (w - 24) / 2, y, 24, 24))
         self.button(close, "close", maximum=12)
         for bar, title, color in [(method, self.lang["method.crafting"], DARK),
                                   (pages, self.lang["recipe.page"].format(1, 1), INK)]:

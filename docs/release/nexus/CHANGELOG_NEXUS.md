@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.45
+
+### English
+- Centered the crafting method tabs and their paging arrows between Back and Close, in line with the current method title. Tabs read left to right, and debug preview numbering starts at 01.
+
+### 中文
+- 制作方式页签及翻页箭头在「返回」与「退出」之间居中，与当前方式标题对齐。页签从左到右排列，调试预览编号从 01 开始递增。
+
 ## 0.2.44
 
 ### English

@@ -44,18 +44,11 @@ internal readonly struct RecipePanelLayout
         Catalyst = new Rect(left, Content.y + 3f, 20, 20);
     }
 
-    // Right-align the visible tab rail against Close (or Next when paged) so the right corner stays flush.
-    private float TabRailRight(int methodCount) =>
-        Close.xMin - TabButtonGap - (TabPageCount(methodCount) > 1 ? TabButtonWidth : 0f);
+    private float TabPageWidth(int page, int methodCount) => (TabPageEnd(page, methodCount) - TabPageStart(page)) * TabSize;
 
-    private float TabStart(int page, int methodCount)
-    {
-        int visible = TabPageEnd(page, methodCount) - TabPageStart(page);
-        return TabRailRight(methodCount) - visible * TabSize;
-    }
-
+    // Center the visible tabs between Back and Close, on the same axis as the method title.
     internal Rect Tab(int slot, int page, int methodCount) =>
-        new(TabStart(page, methodCount) + slot * TabSize, Bounds.yMin, TabSize, TabSize);
+        new(Bounds.center.x - TabPageWidth(page, methodCount) * .5f + slot * TabSize, Bounds.yMin, TabSize, TabSize);
 
     // The panel's first two visible rows are its outline and highlight. Keep the
     // tab's one-texel highlight on that same row, with panel-colored fill below it.
@@ -70,8 +63,9 @@ internal readonly struct RecipePanelLayout
 
     internal (Rect Previous, Rect Next) TabArrows(int page, int methodCount)
     {
-        float start = TabStart(page, methodCount);
-        return (TabButton(start - TabButtonWidth), TabButton(TabRailRight(methodCount)));
+        float halfWidth = TabPageWidth(page, methodCount) * .5f;
+        float center = Bounds.center.x;
+        return (TabButton(center - halfWidth - TabButtonWidth), TabButton(center + halfWidth));
     }
 
     private Rect TabButton(float x) => new(x, Back.yMin, TabButtonWidth, TabButtonHeight);
