@@ -6,7 +6,8 @@ namespace NotEnoughItems;
 
 internal sealed partial class NeiWindow
 {
-    private (NativeTooltip.Content Content, Vector2 Anchor, Rect Source, Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow)? _drawnItemTip;
+    private (NativeTooltip.Content Content, Vector2 Anchor, Rect Source, Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow, float MaxScroll)? _drawnItemTip;
+    private float _itemTipScroll;
     private (Rect IdRow, string? Id, Rect CategoryRow, string? Category, Rect ModRow, string? Mod)? _supportedCopyId;
     private bool _tooltipCopyPressed;
     private (bool Id, bool Category) _lastTooltipVisibility;
@@ -29,14 +30,20 @@ internal sealed partial class NeiWindow
 
     private void ClearItemTooltipInput()
     {
-        _drawnItemTip = null;
+        ResetDrawnItemTip();
         _supportedCopyId = null;
         _tooltipCopyPressed = false;
     }
 
+    private void ResetDrawnItemTip()
+    {
+        _drawnItemTip = null;
+        _itemTipScroll = 0f;
+    }
+
     private bool ItemTooltipHit(Vector2 pointer) => _drawnItemTip is { } tip && tip.Box.Contains(pointer) && CanCopyTooltip;
 
-    // Consume clicks over tooltip rows before slots and popups underneath receive them.
+    // Handle wheel and clicks before slots and scroll views underneath receive them.
     private void HandleItemTooltipInput(Event e)
     {
         if (!CanUseTooltip)
@@ -49,12 +56,12 @@ internal sealed partial class NeiWindow
         if (_lastTooltipVisibility != visibility)
         {
             _lastTooltipVisibility = visibility;
-            _drawnItemTip = null;
+            ResetDrawnItemTip();
             _supportedCopyId = null;
         }
         Vector2 pointer = e.mousePosition;
         if (_drawnItemTip is { } tip && !TooltipPlacement.KeepItemTip(pointer, tip.Anchor, tip.Source, tip.Box, interactive))
-            _drawnItemTip = null;
+            ResetDrawnItemTip();
 
         if (!interactive)
         {
@@ -70,6 +77,17 @@ internal sealed partial class NeiWindow
         if (e.type == EventType.MouseDown && e.button == 0) _tooltipCopyPressed = false;
 
         bool overItemTip = ItemTooltipHit(pointer);
+        if (e.type == EventType.ScrollWheel && _drawnItemTip is { } pinned)
+        {
+            Rect wheelSource = pinned.MaxScroll > 0f && !e.control && !AltHeld(e) ? pinned.Source : default;
+            if (TooltipPlacement.PinnedWheelHit(pointer, pinned.Box, wheelSource))
+            {
+                _itemTipScroll = TooltipPlacement.ScrollText(_itemTipScroll, pinned.MaxScroll, e.delta.y);
+                e.Use();
+                return;
+            }
+        }
+
         (Rect IdRow, string? Id, Rect CategoryRow, string? Category, Rect ModRow, string? Mod) rows = default;
         if (overItemTip && _drawnItemTip is { } item)
             rows = (item.IdRow, item.Content.Id, item.CategoryRow, item.Content.Category, item.ModRow, item.Content.ModText);
@@ -85,10 +103,10 @@ internal sealed partial class NeiWindow
             Status(L("tooltip.copied", copied));
             e.Use();
         }
-        else if (overItemTip && e.type is (EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.ScrollWheel))
+        else if (overItemTip && e.type is (EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag))
             e.Use();
         else if (e.type is (EventType.MouseDown or EventType.ScrollWheel))
-            _drawnItemTip = null;
+            ResetDrawnItemTip();
     }
 
     internal static string? CopyTooltipValueAt(string? id, Rect idRow, string? category, Rect categoryRow,
@@ -103,28 +121,31 @@ internal sealed partial class NeiWindow
 
     private void DrawQueuedItemTip()
     {
-        // Shift can retain a top-level tip across the gap to its copy rows. A child
-        // preview always follows the current slot and never publishes an input box.
-        bool copyEnabled = TooltipCanInteract(SelectionShiftHeld, CanUseTooltip, nested: _queuedItemTip?.ParentPopup != null);
-        var next = copyEnabled && _drawnItemTip is { } last ? (last.Anchor, last.Source, last.Content, (Rect?)null) : _queuedItemTip;
-        _drawnItemTip = null;
+        // Shift retains a top-level tip and its scroll offset across the gap to
+        // the box. Child previews follow their slot and never publish an input box.
+        bool interactive = TooltipCanInteract(SelectionShiftHeld, CanUseTooltip, nested: _queuedItemTip?.ParentPopup != null);
+        var next = _queuedItemTip;
+        if (interactive && _drawnItemTip is { } last)
+            next = (last.Anchor, last.Source, last.Content, null);
+        else
+            ResetDrawnItemTip();
         if (next is not { } tip) return;
-        var (pointer, source, content, parentPopup) = tip;
-        // Nested previews follow the current mouse position and are not pushed
-        // outside their paint-only parent frame.
-        Vector2 anchor = pointer;
-        var (box, idRow, categoryRow, modRow) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), content,
-            copyIdEnabled: copyEnabled && _showTooltipId.Value, copyCategoryEnabled: copyEnabled, copyModEnabled: copyEnabled);
+        var (anchor, source, content, parentPopup) = tip;
+        var (box, idRow, categoryRow, modRow, maxScroll) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), content,
+            copyIdEnabled: interactive && _showTooltipId.Value, copyCategoryEnabled: interactive, copyModEnabled: interactive,
+            scrollOffset: _itemTipScroll);
         if (parentPopup == null && box.width > 0f)
         {
-            _drawnItemTip = (content, anchor, source, box, idRow, categoryRow, modRow);
+            _itemTipScroll = Math.Min(_itemTipScroll, maxScroll);
+            _drawnItemTip = (content, anchor, source, box, idRow, categoryRow, modRow, maxScroll);
             if (NeiDiagnostics.Enabled)
             {
                 string key = content.Id + "\n" + content.Name + "\n" + content.Category;
                 if (!string.Equals(_debugLastTooltip, key, StringComparison.Ordinal) &&
-                    NeiDiagnostics.CaptureAction("ui.tooltip", $"id={NeiDiagnostics.Value(content.Id)} name={NeiDiagnostics.Value(content.Name)} category={NeiDiagnostics.Value(content.Category)} mod={NeiDiagnostics.Value(content.ModText)} description_length={content.Description.Length} copy_enabled={copyEnabled}"))
+                    NeiDiagnostics.CaptureAction("ui.tooltip", $"id={NeiDiagnostics.Value(content.Id)} name={NeiDiagnostics.Value(content.Name)} category={NeiDiagnostics.Value(content.Category)} mod={NeiDiagnostics.Value(content.ModText)} description_length={content.Description.Length} copy_enabled={interactive}"))
                     _debugLastTooltip = key;
             }
         }
+        else ResetDrawnItemTip();
     }
 }

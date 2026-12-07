@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.43
+
+### English
+- Hold Shift to pin an NEI item or ingredient tooltip and use the mouse wheel to read long descriptions without scrolling the UI behind it. Candidate grids still page with the wheel, and footer values remain copyable.
+
+### 中文
+- 按住 Shift 固定 NEI 物品或候选材料提示后，可以用滚轮读完长说明，不会带动背后的界面。候选格仍可滚轮翻页，底部信息仍可点击复制。
+
 ## 0.2.42
 
 ### English

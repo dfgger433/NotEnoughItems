@@ -34,9 +34,9 @@ internal sealed partial class NeiWindow
 
     private SupportedItems? _supportedItemsHover;
     private SupportedItems? _pinnedItems;
-    private Rect _supportedItemsBox, _supportedItemsGrid;
+    private Rect _supportedItemsBox, _supportedItemsGrid, _supportedItemsDescription;
     private int _supportedItemsPage, _supportedItemsColumns, _supportedItemsStart, _supportedItemsEnd, _supportedItemsPages;
-    private float _supportedItemsCell;
+    private float _supportedItemsCell, _supportedItemsScroll, _supportedItemsMaxScroll;
 
     internal static bool SelectionShiftHeld => Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
@@ -80,9 +80,10 @@ internal sealed partial class NeiWindow
     {
         _supportedItemsHover = null;
         _pinnedItems = null;
-        _supportedItemsBox = _supportedItemsGrid = default;
+        _supportedItemsBox = _supportedItemsGrid = _supportedItemsDescription = default;
         _supportedCopyId = null;
         _supportedItemsPage = _supportedItemsPages = 0;
+        _supportedItemsScroll = _supportedItemsMaxScroll = 0f;
     }
 
     private bool CanUseSupportedItems(SupportedItems items) => !DialogOpen && !_layoutEditing && !_plugin.NativePointerActive && SelectionShiftHeld &&
@@ -100,17 +101,24 @@ internal sealed partial class NeiWindow
             ClearSupportedItemsTip();
             return;
         }
-        // A bookmark slot already owns Shift+wheel; do not consume it even if a
-        // narrow viewport forced the candidate popup to overlap its source.
-        if (e.type == EventType.ScrollWheel && items.Origin == CandidateSource.Bookmark && items.Source.Contains(e.mousePosition))
+        Vector2 pointer = e.mousePosition;
+        bool inside = _supportedItemsBox.Contains(pointer);
+        if (e.type == EventType.ScrollWheel)
         {
-            ClearSupportedItemsTip();
-            return;
-        }
-        if (e.type == EventType.ScrollWheel && (_supportedItemsBox.Contains(e.mousePosition) ||
-            (items.Origin == CandidateSource.Inspector && items.Source.Contains(e.mousePosition))))
-        {
-            if (_supportedItemsPages > 1 && e.delta.y != 0)
+            // A visible popup wins where it overlaps the source. On an exposed
+            // bookmark slot, Shift+wheel still cycles the bookmark variant.
+            if (!inside && items.Origin == CandidateSource.Bookmark && items.Source.Contains(pointer))
+            {
+                ClearSupportedItemsTip();
+                return;
+            }
+            Rect wheelSource = items.Origin == CandidateSource.Inspector ? items.Source : default;
+            var target = TooltipPlacement.CandidateWheelAt(pointer, _supportedItemsBox, wheelSource, _supportedItemsDescription,
+                _supportedItemsMaxScroll > 0f, _supportedItemsPages > 1);
+            if (target == CandidateWheelTarget.None) return;
+            if (target == CandidateWheelTarget.Description)
+                _supportedItemsScroll = TooltipPlacement.ScrollText(_supportedItemsScroll, _supportedItemsMaxScroll, e.delta.y);
+            else if (target == CandidateWheelTarget.Grid && e.delta.y != 0)
             {
                 _supportedItemsPage = Wrap(_supportedItemsPage + Math.Sign(e.delta.y), _supportedItemsPages);
                 // Don't use the old page's hit map if another input arrives before repaint.
@@ -119,7 +127,7 @@ internal sealed partial class NeiWindow
             e.Use();
             return;
         }
-        if (!_supportedItemsBox.Contains(e.mousePosition))
+        if (!inside)
         {
             if (e.type == EventType.MouseDown) ClearSupportedItemsTip();
             return;
@@ -148,8 +156,13 @@ internal sealed partial class NeiWindow
 
         const float margin = 4f, pad = 7f, line = 19f;
         float cell = 32f * IconScale;
+        bool pinned = _pinnedItems != null;
         var viewport = new Rect(margin, margin, _width - 2 * margin, _height - 2 * margin);
-        if (viewport.width < 2 * pad + cell + 4 || viewport.height < 2 * pad + 4 * line + cell + 8) return false;
+        if (viewport.width < 2 * pad + cell + 4 || viewport.height < 2 * pad + 4 * line + cell + 8)
+        {
+            if (pinned) ClearSupportedItemsTip();
+            return false;
+        }
         int columns = Math.Min(10, (int)((viewport.width - 2 * pad - 4) / cell));
         float width = columns * cell + 2 * pad + 4;
         float textWidth = width - 2 * pad;
@@ -167,23 +180,25 @@ internal sealed partial class NeiWindow
         if (nameHeight + footerHeight > available)
         {
             // Use the ordinary tooltip on very small viewports; do not leave an invisible hit map.
-            if (_pinnedItems != null) ClearSupportedItemsTip();
+            if (pinned) ClearSupportedItemsTip();
             return false;
         }
-        float descriptionHeight = body.Rich.Length == 0 ? 0f : Mathf.Min(available - nameHeight - footerHeight,
-            NeiSkin.ItemTextHeight(body.Rich, textWidth, description: true) + 3);
+        float bodyHeight = body.Rich.Length == 0 ? 0f : NeiSkin.ItemTextHeight(body.Rich, textWidth, description: true);
+        float descriptionHeight = Mathf.Min(available - nameHeight - footerHeight, bodyHeight + (bodyHeight > 0f ? 3f : 0f));
         float header = pad + nameHeight + descriptionHeight + line + 4;
         float tail = line + footerHeight + pad + 4;
         int rows = (items.Candidates.Count + columns - 1) / columns;
         var page = TooltipPlacement.ItemListPage(rows, _supportedItemsPage, viewport.height - header - tail, cell);
         int first = page.Start * columns, end = Math.Min(items.Candidates.Count, page.End * columns);
-        var size = new Vector2(width, header + (page.End - page.Start) * cell + tail);
-        bool pinned = _pinnedItems != null;
+        // Keep the popup and its wheel target stationary on a shorter last page.
+        int visibleRows = pinned ? TooltipPlacement.ItemListPage(rows, 0, viewport.height - header - tail, cell).End : page.End - page.Start;
+        var size = new Vector2(width, header + visibleRows * cell + tail);
         Rect box = pinned ? TooltipPlacement.AtSlot(items.Source, size, viewport) : TooltipPlacement.AtPointer(pointer, size, viewport);
         bool chainPreview = items.Origin == CandidateSource.Chain;
         if (chainPreview) _queuedItemTip = null; // Replaces the chain slot's plain fallback.
-        var tray = new Rect(box.x + pad, box.y + header, box.width - 2 * pad, (page.End - page.Start) * cell + 4);
-        var grid = new Rect(tray.x + 2, tray.y + 2, columns * cell, tray.height - 4);
+        var tray = new Rect(box.x + pad, box.y + header, box.width - 2 * pad, visibleRows * cell + 4);
+        var grid = new Rect(tray.x + 2, tray.y + 2, columns * cell, (page.End - page.Start) * cell);
+        var description = new Rect(box.x + pad, box.y + pad + nameHeight, textWidth, descriptionHeight);
 
         if (pinned)
         {
@@ -199,8 +214,15 @@ internal sealed partial class NeiWindow
         int hovered = pinned ? TooltipPlacement.CandidateAt(grid, columns, cell, first, end, pointer) : -1;
         NeiSkin.TooltipBox(box);
         NeiSkin.ItemText(new Rect(box.x + pad, box.y + pad, textWidth, nameHeight), title.Rich, title.Shadow);
+        float maxScroll = 0f;
         if (descriptionHeight > 0f)
-            NeiSkin.ItemText(new Rect(box.x + pad, box.y + pad + nameHeight, textWidth, descriptionHeight), body.Rich, body.Shadow, description: true);
+            maxScroll = NeiSkin.ItemDescription(description, body.Rich, body.Shadow, bodyHeight, pinned ? _supportedItemsScroll : 0f, pinned);
+        if (pinned)
+        {
+            _supportedItemsDescription = description;
+            _supportedItemsMaxScroll = maxScroll;
+            _supportedItemsScroll = Math.Min(_supportedItemsScroll, maxScroll);
+        }
         NeiSkin.Label(new Rect(box.x + pad, tray.y - line - 2, textWidth, line),
             L("recipe.candidates.accepts_count", items.Requirement, items.Candidates.Count), muted: true);
         NeiSkin.BookmarkTint(tray, new Color32(195, 191, 202, 255));

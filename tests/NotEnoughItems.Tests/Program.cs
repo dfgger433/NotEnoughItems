@@ -34,6 +34,8 @@ static int RunTests()
         ("only visible buttons intercept clicks inside the left tool area", LeftToolsLayout),
         ("blank control-free sidebar areas pass pointer and drop hits through", SidebarBlankAreasPassThrough),
         ("item tooltips stay inside the scaled viewport and flip at its right and bottom edges", TooltipBounds),
+        ("pinned tooltip wheel reaches the full description without scrolling the background", PinnedTooltipWheel),
+        ("pinned candidate descriptions scroll independently from candidate pages", CandidateTooltipWheel),
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
@@ -318,6 +320,50 @@ static void TooltipBounds()
         Check(!TooltipPlacement.KeepItemTip(new Vector2(12, 450), anchor, source, box, interactive: true),
             "Moving away from the source and popup must dismiss the pinned item.");
     }
+}
+
+static void PinnedTooltipWheel()
+{
+    var box = new Rect(100, 4, 280, 472);
+    var source = new Rect(60, 30, 30, 30);
+    var footer = new Vector2(box.center.x, box.yMax - 12);
+    var background = new Vector2(450, 240);
+    Check(TooltipPlacement.PinnedWheelHit(footer, box) &&
+        !TooltipPlacement.PinnedWheelHit(source.center, box) &&
+        TooltipPlacement.PinnedWheelHit(source.center, box, source) &&
+        !TooltipPlacement.PinnedWheelHit(background, box, source) &&
+        !TooltipPlacement.PinnedWheelHit(Vector2.zero, default),
+        "The full visible box owns the wheel, even over its footer; only an opted-in source claims it outside the box.");
+
+    float limit = TooltipPlacement.TextScrollLimit(908, 407);
+    float offset = TooltipPlacement.ScrollText(0, limit, 3);
+    Check(limit == 501 && offset > 0 && offset < limit && TooltipPlacement.ScrollText(offset, limit, -3) == 0,
+        "An overflowing description moves in both directions.");
+    Check(TooltipPlacement.ScrollText(offset, limit, 100) == limit && TooltipPlacement.ScrollText(limit, limit, 1) == limit &&
+        TooltipPlacement.ScrollText(0, limit, -1) == 0 && TooltipPlacement.PinnedWheelHit(footer, box),
+        "The last line is reachable and the wheel stays captured at both ends.");
+    Check(TooltipPlacement.TextScrollLimit(32, 32) == 0 && TooltipPlacement.TextScrollLimit(908, 0) == 0 &&
+        TooltipPlacement.ScrollText(offset, 0, 1) == 0,
+        "Short or hidden descriptions cannot retain a stale offset or scroll.");
+}
+
+static void CandidateTooltipWheel()
+{
+    var box = new Rect(100, 0, 250, 300);
+    var description = new Rect(107, 25, 235, 140);
+    var source = new Rect(75, 45, 30, 30); // Partially behind the popup in a narrow window.
+    Vector2 exposedSlot = new(85, 60), coveredSlot = new(102, 60), grid = new(170, 250);
+    CandidateWheelTarget Target(Vector2 point, bool overflow = true, bool multiPage = true, bool inspector = false) =>
+        TooltipPlacement.CandidateWheelAt(point, box, inspector ? source : default, description, overflow, multiPage);
+
+    Check(Target(description.center) == CandidateWheelTarget.Description && Target(grid) == CandidateWheelTarget.Grid,
+        "Scrolling text does not turn candidate pages; the grid can still turn pages on the same popup.");
+    Check(Target(grid, multiPage: false) == CandidateWheelTarget.Description &&
+        Target(grid, overflow: false, multiPage: false) == CandidateWheelTarget.Consume,
+        "A one-page popup scrolls any overflowing text, or still consumes the wheel if it all fits.");
+    Check(Target(exposedSlot) == CandidateWheelTarget.None && Target(coveredSlot) == CandidateWheelTarget.Grid &&
+        Target(exposedSlot, inspector: true) == CandidateWheelTarget.Grid,
+        "Exposed bookmark sources still cycle variants, but visible popup pixels and inspector sources take priority over the background.");
 }
 
 static void RecipeNavigationTooltipBounds()

@@ -778,22 +778,50 @@ internal static class NeiSkin
         return body;
     }
 
-    internal static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow) ItemTooltip(Vector2 anchor, Vector2 guiSize, NativeTooltip.Content content,
-        bool copyIdEnabled, bool copyCategoryEnabled, bool copyModEnabled)
+    internal static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow, float MaxScroll) ItemTooltip(
+        Vector2 anchor, Vector2 guiSize, NativeTooltip.Content content, bool copyIdEnabled, bool copyCategoryEnabled,
+        bool copyModEnabled, float scrollOffset)
     {
         var title = FormatItemText(content.Name);
         var body = FormatItemBody(content);
         return DrawTooltip(anchor, guiSize, title.Rich, body.Rich, title.Shadow, body.Shadow, content,
-            copyIdEnabled, copyCategoryEnabled, copyModEnabled);
+            copyIdEnabled, copyCategoryEnabled, copyModEnabled, scrollOffset);
+    }
+
+    internal static float ItemDescription(Rect viewport, string rich, string shadow, float textHeight, float scrollOffset, bool interactive)
+    {
+        float maxScroll = TooltipPlacement.TextScrollLimit(textHeight, viewport.height);
+        if (maxScroll == 0f)
+        {
+            ItemText(viewport, rich, shadow, description: true);
+            return 0f;
+        }
+        scrollOffset = Mathf.Clamp(scrollOffset, 0f, maxScroll);
+        GUI.BeginGroup(viewport);
+        try
+        {
+            ItemText(new Rect(0f, -scrollOffset, viewport.width, textHeight), rich, shadow, description: true);
+        }
+        finally { GUI.EndGroup(); }
+        if (interactive)
+        {
+            // Paint-only position indicator; the popup handles wheel input before background controls.
+            float thumb = Mathf.Min(viewport.height, Mathf.Max(5f, viewport.height * viewport.height / textHeight));
+            float top = viewport.y + (viewport.height - thumb) * scrollOffset / maxScroll;
+            Fill(new Rect(viewport.xMax + 2f, viewport.y, 2f, viewport.height), Rgb(0x51466A));
+            Fill(new Rect(viewport.xMax + 2f, top, 2f, thumb), TooltipAccent);
+        }
+        return maxScroll;
     }
 
     /// <summary>Draws a non-interactive tooltip with a background; call outside any clipping groups.</summary>
     internal static void Tooltip(Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle = null) =>
         DrawTooltip(mousePosition, guiSize, text, subtitle, null, null, null);
 
-    private static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow) DrawTooltip(Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle,
-        string? titleShadow, string? bodyShadow, NativeTooltip.Content? item, bool copyIdEnabled = false,
-        bool copyCategoryEnabled = false, bool copyModEnabled = false)
+    private static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow, float MaxScroll) DrawTooltip(
+        Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle, string? titleShadow, string? bodyShadow,
+        NativeTooltip.Content? item, bool copyIdEnabled = false, bool copyCategoryEnabled = false,
+        bool copyModEnabled = false, float scrollOffset = 0f)
     {
         if (Event.current.type != EventType.Repaint || string.IsNullOrEmpty(text))
             return default;
@@ -824,13 +852,14 @@ internal static class NeiSkin
         float width = Mathf.Min(Mathf.Clamp(Mathf.Ceil(wanted) + 2 * pad, 58f, 380f), viewport.width);
         float textWidth = width - 2 * pad;
         float titleHeight = Mathf.Ceil(titleStyle.CalcHeight(title, textWidth));
-        float detailHeight = hasDetail ? gap + Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
+        float detailHeight = hasDetail ? Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
         var (idHeight, categoryHeight, modHeight) = ItemFooterHeights(item, textWidth);
         const float footerGap = 6f;
         categoryHeight = Mathf.Min(categoryHeight, Mathf.Max(0f, viewport.height - 2 * pad - footerGap - titleHeight - idHeight - modHeight));
         float footerHeight = idHeight + categoryHeight + modHeight;
         float footerSpace = footerHeight > 0f ? footerHeight + footerGap : 0f;
-        var box = TooltipPlacement.AtPointer(mousePosition, new Vector2(width, titleHeight + detailHeight + 2 * pad + footerSpace), viewport);
+        float height = titleHeight + (hasDetail ? gap + detailHeight : 0f) + 2 * pad + footerSpace;
+        var box = TooltipPlacement.AtPointer(mousePosition, new Vector2(width, height), viewport);
         TooltipBox(box);
 
         float titleY = box.y + pad;
@@ -845,6 +874,7 @@ internal static class NeiSkin
             }
             else ItemText(titleRect, title.text, titleShadow);
         }
+        float maxScroll = 0f;
         float detailY = titleY + titleHeight + gap;
         if (hasDetail && detailY < textBottom)
         {
@@ -854,13 +884,13 @@ internal static class NeiSkin
                 Paint(styles.TooltipDetailShadow, Offset(detailRect), detail);
                 Paint(detailStyle, detailRect, detail);
             }
-            else ItemText(detailRect, detail.text, bodyShadow, description: true);
+            else maxScroll = ItemDescription(detailRect, detail.text, bodyShadow, detailHeight, scrollOffset, copyCategoryEnabled);
         }
         var footer = new Rect(box.x + pad, Mathf.Max(titleY, box.yMax - pad - footerHeight),
             textWidth, Mathf.Min(footerHeight, box.height - 2 * pad));
         var (idRow, categoryRow, modRow) = DrawItemFooter(footer, item, idHeight, categoryHeight,
             copyIdEnabled, copyCategoryEnabled, copyModEnabled);
-        return (box, idRow, categoryRow, modRow);
+        return (box, idRow, categoryRow, modRow, maxScroll);
 
         float FooterWidth(string? value)
         {

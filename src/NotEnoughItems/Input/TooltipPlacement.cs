@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace NotEnoughItems;
 
+internal enum CandidateWheelTarget { None, Consume, Description, Grid }
+
 internal static class TooltipPlacement
 {
     // Only the viewport can displace a hover preview from its normal pointer offset.
@@ -28,6 +30,26 @@ internal static class TooltipPlacement
         return Rect.MinMaxRect(Math.Min(anchor.x, box.xMin) - slop, Math.Min(anchor.y, box.yMin) - slop,
             Math.Max(anchor.x, box.xMax) + slop, Math.Max(anchor.y, box.yMax) + slop).Contains(pointer);
     }
+
+    // A visible pinned box owns its wheel even when no further scrolling is possible.
+    // Only callers with an explicit source shortcut opt in to scrolling from there.
+    internal static bool PinnedWheelHit(Vector2 pointer, Rect box, Rect wheelSource = default) =>
+        box.Contains(pointer) || wheelSource.Contains(pointer);
+
+    internal static CandidateWheelTarget CandidateWheelAt(Vector2 pointer, Rect box, Rect wheelSource, Rect description,
+        bool descriptionOverflows, bool hasMultiplePages)
+    {
+        if (!PinnedWheelHit(pointer, box, wheelSource)) return CandidateWheelTarget.None;
+        if (descriptionOverflows && (description.Contains(pointer) || !hasMultiplePages && box.Contains(pointer)))
+            return CandidateWheelTarget.Description;
+        return hasMultiplePages ? CandidateWheelTarget.Grid : CandidateWheelTarget.Consume;
+    }
+
+    internal static float TextScrollLimit(float textHeight, float viewportHeight) =>
+        viewportHeight > 0f ? Math.Max(0f, textHeight - viewportHeight) : 0f;
+
+    internal static float ScrollText(float offset, float maxOffset, float wheelDelta) =>
+        Math.Clamp(offset + wheelDelta * 18f, 0f, maxOffset);
 
     // Page boundaries are contiguous so large lists can be read without losing the last entries.
     internal static (int Index, int Pages, int Start, int End) ItemListPage(int count, int page, float height, float rowHeight)
