@@ -60,7 +60,7 @@ internal static class HelpGuide
                     new[]
                     {
                         new HelpLegendRow(NeiWindow.BookmarkShortageTint, BookmarkSlotAlert.Missing, T("help.chains.legend_missing")),
-                        new HelpLegendRow(NeiWindow.BookmarkUpstreamTint, BookmarkSlotAlert.BlockedUpstream, T("help.chains.legend_upstream")),
+                        new HelpLegendRow(NeiWindow.BookmarkReadyTint, BookmarkSlotAlert.BlockedUpstream, T("help.chains.legend_upstream")),
                         new HelpLegendRow(NeiWindow.BookmarkReadyTint, BookmarkSlotAlert.None, T("help.chains.legend_product")),
                         new HelpLegendRow(Color.clear, BookmarkSlotAlert.None, T("help.chains.legend_ready_input")),
                     }),

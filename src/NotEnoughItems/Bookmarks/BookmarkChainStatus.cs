@@ -112,7 +112,7 @@ internal sealed class BookmarkChainStatus
 
     internal static bool IsShort(BookmarkChainBalanceAmount amount) => ShortageOf(amount) > 0d;
 
-    // Materials never show green: they are stocked, owed by a recipe, or still missing.
+    // Stocked materials are unmarked. Planned supply and remaining shortages have separate alerts.
     internal static BookmarkSlotAlert MaterialAlert(BookmarkChainBalanceAmount? amount) => amount switch
     {
         null => BookmarkSlotAlert.None,

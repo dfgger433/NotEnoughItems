@@ -71,7 +71,7 @@ internal static class NeiSkin
     internal static void SlotAlert(Rect rect, BookmarkSlotAlert alert)
     {
         if (alert is BookmarkSlotAlert.None or BookmarkSlotAlert.Ready || !CanPaint(rect)) return;
-        Color32 border = alert == BookmarkSlotAlert.Missing ? Rgb(0xE85D53) : Rgb(0xE6C748);
+        Color32 border = alert == BookmarkSlotAlert.Missing ? Rgb(0xE85D53) : Rgb(0x57AF67);
         Outline(rect, border);
         float badgeWidth = Mathf.Min(6f, Mathf.Max(3f, rect.width - 4f));
         float badgeHeight = Mathf.Min(6f, Mathf.Max(3f, rect.height - 4f));
@@ -165,7 +165,6 @@ internal static class NeiSkin
         if (!CanPaint(rect)) return;
         Color tint = !enabled ? Rgb(highlighted ? 0xDAD9E2u : 0x92939Bu) :
             alert == BookmarkSlotAlert.Missing ? Rgb(highlighted ? 0xFF9C93u : 0xE2645Au) :
-            alert == BookmarkSlotAlert.BlockedUpstream ? Rgb(highlighted ? 0xFFE88Au : 0xE6C748u) :
             Rgb(highlighted ? 0x96E6A2u : 0x57AF67u);
         float x = rect.x + 3;
         float top = rect.y + (start ? 2 : 0);

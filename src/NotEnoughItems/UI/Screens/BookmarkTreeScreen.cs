@@ -123,7 +123,7 @@ internal sealed partial class NeiWindow
                     : L("chain.tree.plan_notes_count", plan.Diagnostics.Count);
             if (NeiSkin.Button(bannerRect, banner)) SelectTreeView(TreeView.Bill);
             NeiSkin.BookmarkTint(new Rect(bannerRect.x, bannerRect.yMax - 2f, bannerRect.width, 2f),
-                status.HasShortage ? new Color32(232, 93, 83, 255) : new Color32(230, 199, 72, 255));
+                status.HasShortage ? new Color32(232, 93, 83, 255) : new Color32(91, 164, 111, 255));
             y += 25;
         }
 
@@ -456,12 +456,7 @@ internal sealed partial class NeiWindow
                     NeiSkin.BookmarkTint(rect, new Color32(198, 66, 61, 56));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(232, 93, 83, 255));
                 }
-                else if (row.Alert == BookmarkSlotAlert.BlockedUpstream)
-                {
-                    NeiSkin.BookmarkTint(rect, new Color32(211, 181, 59, 44));
-                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(230, 199, 72, 255));
-                }
-                else if (row.Alert == BookmarkSlotAlert.Ready)
+                else if (row.Alert is BookmarkSlotAlert.BlockedUpstream or BookmarkSlotAlert.Ready)
                 {
                     NeiSkin.BookmarkTint(rect, new Color32(83, 175, 112, 44));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(91, 164, 111, 255));
