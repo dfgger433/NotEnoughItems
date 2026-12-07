@@ -1,2 +1,2 @@
-Crafting chains now color outputs and recipe materials separately. Stocked slots are unmarked. Green outputs can be crafted now, yellow outputs need a prerequisite first, and red outputs are blocked at their own step. Recipe materials are yellow if they need crafting and red if missing. Plain bookmarks no longer count as owned stock for these statuses.
-合成链分别标记待制作产物和配方材料：库存已满足时不着色；产物可直接制作时为绿色，需要先做其他物品时为黄色，本步无法制作时为红色；配方材料仅在需要合成时为黄色、仍缺时为红色。普通书签不算作实际库存。
+Hold Shift and use the wheel over a crafting-chain bracket or its expanded tooltip to scroll through all steps. Ctrl+Shift scrolling on the page-chain summary no longer changes bookmark quantities. Shift-wheel scrolling also works again for item descriptions, candidate lists, and bookmark ingredient variants.
+按住 Shift 展开的合成链悬浮栏现在能用滚轮双向查看完整步骤，从括号或悬浮栏内都能滚动；用 Ctrl＋Shift 展开整页合成链时，滚轮不再误调书签数量。同时修复按住 Shift 时物品说明、候选物品列表和书签材料切换收不到滚轮的问题。

@@ -383,9 +383,10 @@ internal sealed partial class NeiWindow
         }
         if (canDrop && (gridTail != null || rowEdge != null)) NeiSkin.BookmarkTint(dropRect, new Color32(218, 217, 226, 230));
 
-        if (e.type == EventType.ScrollWheel && rect.Contains(e.mousePosition) && e.delta.y != 0)
+        float wheel = e.type == EventType.ScrollWheel ? TooltipPlacement.VerticalWheelDelta(e.delta, SelectionShiftHeld) : 0f;
+        if (wheel != 0f && rect.Contains(e.mousePosition))
         {
-            int direction = e.delta.y < 0 ? 1 : -1;
+            int direction = wheel < 0 ? 1 : -1;
             if (pages > 1 && drag is { Gesture: BookmarkGesture.SortSlot } && !drag.Cell.Entry.IsRecipe)
             {
                 // Rolling back already turns this press into a reorder, even if the pointer hasn't moved.
@@ -527,11 +528,19 @@ internal sealed partial class NeiWindow
                 if (changed) SaveBookmarks();
                 e.Use();
             }
-            else if (e.type == EventType.ScrollWheel && e.control && e.delta.y != 0 && _bookmarkDrag == null)
+            else if (e.type == EventType.ScrollWheel && e.control && _bookmarkDrag == null)
             {
-                int direction = e.delta.y < 0 ? 1 : -1;
-                if (AdjustBookmarkGroup("", direction * (AltHeld(e) ? BookmarkQuantity : 1))) SaveBookmarks();
-                e.Use();
+                bool alt = AltHeld(e);
+                bool shift = SelectionShiftHeld;
+                float wheel = TooltipPlacement.VerticalWheelDelta(e.delta, shift);
+                // Ctrl+Shift opens the page summary. Do not adjust quantities if the
+                // first wheel event arrives before that summary's first repaint.
+                if (wheel != 0f && (alt || !CanPinChainTip || !PageChainEnabled()))
+                {
+                    int direction = wheel < 0 ? 1 : -1;
+                    if (AdjustBookmarkGroup("", direction * (alt ? BookmarkQuantity : 1))) SaveBookmarks();
+                    e.Use();
+                }
             }
         }
         if (NeiSkin.Button(middle, $"{_bookmarkPage + 1}/{pages}", selected: !_book.IsCompact(_group)))

@@ -532,10 +532,19 @@ internal sealed partial class NeiWindow
     private void BookmarkChainTip(string title, IEnumerable<string> groups, bool details, Rect source, bool? craftPage = null)
     {
         var e = Event.current;
-        if (_pinnedChainTip != null || SupportedItemsHit(e.mousePosition)) return;
-        if (e.type == EventType.ScrollWheel && !e.control && !AltHeld(e) && source.Equals(_chainTipDrawnSource) && _chainTipMaxOffset > 0)
+        if (SupportedItemsHit(e.mousePosition)) return;
+        if (_pinnedChainTip is { } pinned)
         {
-            ScrollChainTip(e.delta.y);
+            // Adding Ctrl over the page number upgrades the pinned ungrouped view
+            // to the page summary; it must work whichever modifier was pressed first.
+            if (e.type != EventType.Repaint || pinned.CraftPage != true || craftPage != null || !source.Equals(_chainTipSource)) return;
+            ClearChainTip();
+        }
+        if (e.type == EventType.ScrollWheel && source.Equals(_chainTipDrawnSource) &&
+            TooltipPlacement.ChainWheelHit(e.mousePosition, default, source, pinned: false,
+                overflow: _chainTipMaxOffset > 0, control: e.control, alt: AltHeld(e), pageSummary: false))
+        {
+            ScrollChainTip(TooltipPlacement.VerticalWheelDelta(e.delta, SelectionShiftHeld));
             e.Use();
             return;
         }
@@ -676,7 +685,7 @@ internal sealed partial class NeiWindow
         return new ChainTip(key, details, title, hint, craftPage, tipAlert, blocks);
     }
 
-    private bool CanPinChainTip => ShowLeft && !DialogOpen && !_plugin.IsCrafting && !_plugin.NativePointerActive &&
+    private bool CanPinChainTip => ShowLeft && !DialogOpen && !_layoutEditing && !_plugin.IsCrafting && !_plugin.NativePointerActive &&
         _bookmarkDrag == null && SelectionShiftHeld;
 
     private void ClearChainTip()
@@ -698,20 +707,22 @@ internal sealed partial class NeiWindow
 
     private void ScrollChainTip(float delta)
     {
-        if (delta == 0) return;
-        _chainTipOffset = Math.Clamp(_chainTipOffset + Math.Sign(delta), 0, _chainTipMaxOffset);
+        int offset = BookmarkBoardPaging.ScrollRow(_chainTipOffset, _chainTipMaxOffset, delta);
+        if (offset == _chainTipOffset) return;
+        _chainTipOffset = offset;
         // The previous page's item geometry must not be used before the next repaint.
         _chainTipItems.Clear();
     }
 
     private void HandleChainTipInput(Event e)
     {
-        if (_pinnedChainTip == null) return;
+        if (_pinnedChainTip is not { } tip) return;
         if (!CanPinChainTip) { ClearChainTip(); return; }
-        bool inside = ChainTipHit(e.mousePosition);
-        if (e.type == EventType.ScrollWheel && (inside || _chainTipMaxOffset > 0 && _chainTipSource.Contains(e.mousePosition) && !e.control && !AltHeld(e)))
+        bool inside = _chainTipBox.Contains(e.mousePosition);
+        if (e.type == EventType.ScrollWheel && TooltipPlacement.ChainWheelHit(e.mousePosition, _chainTipBox, _chainTipSource,
+            pinned: true, overflow: _chainTipMaxOffset > 0, control: e.control, alt: AltHeld(e), pageSummary: tip.CraftPage == null))
         {
-            ScrollChainTip(e.delta.y);
+            ScrollChainTip(TooltipPlacement.VerticalWheelDelta(e.delta, shiftHeld: true));
             e.Use();
             return;
         }

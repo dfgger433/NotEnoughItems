@@ -15,6 +15,9 @@ internal static class BookmarkBoardPaging
         bool tailContinuesFromAbove = false) => targetPage < startPage
             ? !tailContinuesFromAbove && (!tailCanPack || tailSlots >= columns) : null;
 
+    internal static int ScrollRow(int offset, int maxOffset, float wheelDelta) =>
+        Math.Clamp(offset + Math.Sign(wheelDelta), 0, maxOffset);
+
     internal static IEnumerable<(int Section, int Start, int Count)> Rows(IReadOnlyList<int> counts, int columns)
     {
         if (columns <= 0) throw new ArgumentOutOfRangeException(nameof(columns));

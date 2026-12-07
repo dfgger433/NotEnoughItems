@@ -693,7 +693,7 @@ internal sealed partial class NeiWindow
                 else if (_bookmarkHelp is { } help && !ChainTipHit(e.mousePosition) && !SupportedItemsHit(e.mousePosition))
                 {
                     // Hidden popups must not intercept clicks while the shortcut help is displayed.
-                    _chainTipBox = _supportedItemsBox = default;
+                    _chainTipDrawnSource = _chainTipBox = _supportedItemsBox = default;
                     _chainTipItems.Clear();
                     NeiSkin.Tooltip(e.mousePosition, guiSize, help.Title, help.Rows);
                 }

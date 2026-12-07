@@ -36,6 +36,7 @@ static int RunTests()
         ("item tooltips stay inside the scaled viewport and flip at its right and bottom edges", TooltipBounds),
         ("pinned tooltip wheel reaches the full description without scrolling the background", PinnedTooltipWheel),
         ("pinned candidate descriptions scroll independently from candidate pages", CandidateTooltipWheel),
+        ("Shift wheel on either IMGUI axis scrolls expanded chains without leaking to bookmarks", ChainTooltipWheel),
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
@@ -336,8 +337,9 @@ static void PinnedTooltipWheel()
         "The full visible box owns the wheel, even over its footer; only an opted-in source claims it outside the box.");
 
     float limit = TooltipPlacement.TextScrollLimit(908, 407);
-    float offset = TooltipPlacement.ScrollText(0, limit, 3);
-    Check(limit == 501 && offset > 0 && offset < limit && TooltipPlacement.ScrollText(offset, limit, -3) == 0,
+    float down = TooltipPlacement.VerticalWheelDelta(new Vector2(3, 0), shiftHeld: true);
+    float offset = TooltipPlacement.ScrollText(0, limit, down);
+    Check(limit == 501 && offset == 54 && TooltipPlacement.ScrollText(offset, limit, -down) == 0,
         "An overflowing description moves in both directions.");
     Check(TooltipPlacement.ScrollText(offset, limit, 100) == limit && TooltipPlacement.ScrollText(limit, limit, 1) == limit &&
         TooltipPlacement.ScrollText(0, limit, -1) == 0 && TooltipPlacement.PinnedWheelHit(footer, box),
@@ -364,6 +366,40 @@ static void CandidateTooltipWheel()
     Check(Target(exposedSlot) == CandidateWheelTarget.None && Target(coveredSlot) == CandidateWheelTarget.Grid &&
         Target(exposedSlot, inspector: true) == CandidateWheelTarget.Grid,
         "Exposed bookmark sources still cycle variants, but visible popup pixels and inspector sources take priority over the background.");
+}
+
+static void ChainTooltipWheel()
+{
+    var box = new Rect(46, 6, 350, 460);
+    var bracket = new Rect(16, 60, 24, 32);
+    var page = new Rect(16, 8, 24, 22);
+    var blank = new Vector2(box.xMax - 10, box.yMax - 9);
+    var behind = new Vector2(15, 350);
+    bool Hit(Vector2 pointer, Rect source, bool pinned = true, bool overflow = true, bool ctrl = false,
+        bool alt = false, bool summary = false) => TooltipPlacement.ChainWheelHit(pointer, box, source, pinned, overflow, ctrl, alt, summary);
+
+    Check(Hit(blank, bracket) && Hit(blank, bracket, overflow: false) && Hit(bracket.center, bracket) &&
+        Hit(bracket.center, bracket, overflow: false) && !Hit(behind, bracket),
+        "The drawn popup and its source own the wheel even in blank space or at the scroll limits.");
+    Check(Hit(bracket.center, bracket, pinned: false) && !Hit(blank, bracket, pinned: false) &&
+        !Hit(bracket.center, bracket, pinned: false, overflow: false),
+        "A hover-only chain preview can scroll at its source when needed but never blocks the covered panel.");
+    Check(Hit(page.center, page, ctrl: true, summary: true) && !Hit(bracket.center, bracket, ctrl: true) &&
+        !Hit(bracket.center, bracket, alt: true) && Hit(blank, bracket, ctrl: true, alt: true),
+        "Ctrl+Shift on the page summary scrolls; Ctrl/Alt on an exposed bracket keep their other actions.");
+    Check(!TooltipPlacement.ChainWheelHit(bracket.center, default, bracket, pinned: true, overflow: true,
+        control: false, alt: false, pageSummary: false), "A hidden popup cannot keep its source wheel hit.");
+
+    float Delta(float x, float y, bool shift = true) => TooltipPlacement.VerticalWheelDelta(new Vector2(x, y), shift);
+    Check(Delta(3, 0) == 3 && Delta(-3, 0) == -3 && Delta(-2, 3) == 3 && Delta(3, 0, shift: false) == 0,
+        "Unity's Shift-transposed wheel retains direction; ordinary vertical input still wins.");
+    var rows = BookmarkBoardPaging.Rows(new[] { 1, 100, 0, 1 }, 11).ToArray();
+    int last = rows.Length - 1, offset = 0;
+    for (int i = 0; i <= last; i++) offset = BookmarkBoardPaging.ScrollRow(offset, last, Delta(3, 0));
+    Check(offset == last && rows[offset] == (3, 0, 1), "Shift+wheel down reaches the final detail and stops.");
+    for (int i = 0; i <= last; i++) offset = BookmarkBoardPaging.ScrollRow(offset, last, Delta(-3, 0));
+    Check(offset == 0 && BookmarkBoardPaging.ScrollRow(0, 0, Delta(3, 0)) == 0,
+        "Shift+wheel up returns to the first row; a short popup never moves.");
 }
 
 static void RecipeNavigationTooltipBounds()

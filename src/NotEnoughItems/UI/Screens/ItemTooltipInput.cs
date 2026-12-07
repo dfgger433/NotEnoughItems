@@ -82,7 +82,8 @@ internal sealed partial class NeiWindow
             Rect wheelSource = pinned.MaxScroll > 0f && !e.control && !AltHeld(e) ? pinned.Source : default;
             if (TooltipPlacement.PinnedWheelHit(pointer, pinned.Box, wheelSource))
             {
-                _itemTipScroll = TooltipPlacement.ScrollText(_itemTipScroll, pinned.MaxScroll, e.delta.y);
+                float delta = TooltipPlacement.VerticalWheelDelta(e.delta, shiftHeld: true);
+                _itemTipScroll = TooltipPlacement.ScrollText(_itemTipScroll, pinned.MaxScroll, delta);
                 e.Use();
                 return;
             }
