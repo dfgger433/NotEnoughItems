@@ -57,6 +57,7 @@ internal static class ButtonVisualTests
         var hit = new Rect(20, 32, 16, 16);
         var spriteTints = new HashSet<Color>();
         var symbolInks = new HashSet<Color32>();
+        Span<Rect> helpStrokes = stackalloc Rect[6];
         foreach (var (enabled, inside, phase, offset) in new[]
         {
             (true, false, ButtonPhase.Idle, 0f),
@@ -74,6 +75,14 @@ internal static class ButtonVisualTests
             Check(sprite.center == face.center && bar.center == face.center && stem.center == face.center &&
                 bar == minus && noStem == default && bar.width == stem.height && bar.height == stem.width,
                 "Sprites, plus and minus stay centered on the moving face; plus/minus share the same bar.");
+            int strokeCount = BuiltInControlArt.HelpSymbol(face, 14f, helpStrokes);
+            Check(BuiltInControlArt.IsHelpSymbol("help") && !BuiltInControlArt.IsHelpSymbol("add") && strokeCount == 6,
+                "The built-in Help question mark draws six pixel strokes without requiring a separate texture.");
+            for (int i = 0; i < strokeCount; i++)
+                Check(helpStrokes[i].width > 0f && helpStrokes[i].height > 0f &&
+                    helpStrokes[i].xMin >= face.xMin && helpStrokes[i].xMax <= face.xMax &&
+                    helpStrokes[i].yMin >= face.yMin && helpStrokes[i].yMax <= face.yMax,
+                    "Every Help symbol stroke must fit inside the shifted button face.");
             Check(spriteTints.Add(state.SpriteTint) && symbolInks.Add(state.SymbolInk),
                 "Idle, hovered and disabled states must all visibly affect the icon (not just its backplate).");
         }

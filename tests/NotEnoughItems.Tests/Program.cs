@@ -32,6 +32,7 @@ static int RunTests()
         ("catalog controls and history stay in the footer below the item grid", CatalogPanelLayout),
         ("history and quantity use the requested catalog footer bounds", HistoryCatalogTests.Run),
         ("only visible buttons intercept clicks inside the left tool area", LeftToolsLayout),
+        ("blank control-free sidebar areas pass pointer and drop hits through", SidebarBlankAreasPassThrough),
         ("item tooltips stay inside the scaled viewport and flip at its right and bottom edges", TooltipBounds),
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
@@ -177,6 +178,8 @@ static int RunTests()
         ("temporary bottles hold only the selected liquid at native capacity", FullTemporaryBottle),
         ("multiplayer IV bags replace the default liquid and respect native capacity", TogetherCheatSmoke.FullIvBag),
         ("bookmark chain reports raw requirements and reuses byproducts across targets", BookmarkChainBalances),
+        ("chain shortages highlight stuck steps, upstream waits and missing stock counts", ChainShortageVisualsAndBottleneckSteps),
+        ("in-game help guide renders static bilingual tabs and layered modal dismissal", WindowSidebarPassThroughAndHelpModal),
         ("chain tooltip and dependency tree follow explicit language changes", BookmarkParityTests.ChainNotesFollowInterfaceLanguage),
         ("production and usage methods retain alternative rows in index order", RecipeMethodsTests.AlternateRows),
         ("method navigation is independent of recipe pagination", RecipeMethodsTests.MethodNavigationIsIndependentOfRecipePages),
@@ -453,14 +456,17 @@ static void CloseOverlayLayout()
 
 static void LayeredClosePolicy()
 {
-    Check(CloseLayerPolicy.Resolve(layoutEditing: true, options: false, treeOpen: false, recipeOpen: false, returnToTree: false) == CloseLayerAction.ExitLayoutEditing &&
+    Check(CloseLayerPolicy.Resolve(layoutEditing: true, options: false, treeOpen: false, recipeOpen: false, returnToTree: false, help: true) == CloseLayerAction.ExitLayoutEditing &&
         CloseLayerPolicy.TooltipKey(CloseLayerAction.ExitLayoutEditing) == "overlay.close_layout",
         "Layout editing is the highest close layer.");
-    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: true, treeOpen: false, recipeOpen: true, returnToTree: false) == CloseLayerAction.CloseOptions &&
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: true, treeOpen: false, recipeOpen: true, returnToTree: false, help: true) == CloseLayerAction.CloseOptions &&
         CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseOptions) == "overlay.close_options",
         "Options opened over a recipe view close options first without dismissing the recipe view.");
     Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: true, treeOpen: true, recipeOpen: false, returnToTree: false) == CloseLayerAction.CloseOptions,
         "Options opened over a crafting tree close options first.");
+    Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: false, treeOpen: true, recipeOpen: true, returnToTree: false, help: true) == CloseLayerAction.CloseHelp &&
+        CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseHelp) == "help.close",
+        "Help opened over a tree or recipe view closes Help first without losing the underlying view.");
     Check(CloseLayerPolicy.Resolve(layoutEditing: false, options: false, treeOpen: true, recipeOpen: false, returnToTree: false) == CloseLayerAction.CloseTree &&
         CloseLayerPolicy.TooltipKey(CloseLayerAction.CloseTree) == "chain.tree.close",
         "An open crafting tree exits the tree layer before hiding NEI.");
@@ -547,18 +553,72 @@ static void LeftToolsLayout()
 {
     var (bookmarks, _, area, _) = NeiLayout.Overlay(1280, 720);
     var buttons = new NeiLayout.ToolButtons(area);
-    Check(ContainsRect(area, buttons.Settings) && ContainsRect(area, buttons.Bookmarks) && !area.Overlaps(bookmarks),
-        "Both buttons fit in the separate tool area.");
+    Check(ContainsRect(area, buttons.Settings) && ContainsRect(area, buttons.Bookmarks) &&
+        ContainsRect(area, buttons.Help) && !area.Overlaps(bookmarks),
+        "Settings, bookmarks and help buttons all fit in the separate tool area.");
     Check(buttons.Settings.size == new Vector2(30, 30) && buttons.Settings.size == buttons.Bookmarks.size &&
-        buttons.Settings.y == buttons.Bookmarks.y && NeiLayout.BookmarkCellSize == 34f && NeiLayout.BookmarkControlSize == 28f,
-        "Settings and bookmarks have enlarged, aligned tools, with larger bookmark cells and page controls.");
-    var compact = new NeiLayout.ToolButtons(new Rect(0, 0, 45, 19));
-    Check(compact.Settings.size == new Vector2(19, 19) && compact.Bookmarks.xMax <= 45,
-        "Both tools scale down when the reserved area is compact.");
-    Check(!buttons.Settings.Overlaps(buttons.Bookmarks) && buttons.Hit(buttons.Settings.center, false) &&
-        buttons.Hit(buttons.Bookmarks.center, true) && !buttons.Hit(buttons.Bookmarks.center, false) && !buttons.Hit(area.center, true) &&
-        !buttons.Hit(new Vector2(buttons.Settings.xMax + 1, buttons.Settings.center.y), true),
+        buttons.Bookmarks.size == buttons.Help.size && buttons.Settings.y == buttons.Bookmarks.y &&
+        buttons.Bookmarks.y == buttons.Help.y && NeiLayout.BookmarkCellSize == 34f && NeiLayout.BookmarkControlSize == 28f,
+        "Settings, bookmarks and help share enlarged, aligned 30×30 frames.");
+    var heightConstrained = new NeiLayout.ToolButtons(new Rect(0, 0, 69, 19));
+    var widthConstrained = new NeiLayout.ToolButtons(new Rect(0, 0, 45, 19));
+    Check(heightConstrained.Settings.size == new Vector2(19, 19) && heightConstrained.Help.xMax <= 69 &&
+        widthConstrained.Settings.size == new Vector2(13, 13) && widthConstrained.Help.xMax <= 45,
+        "All three tools scale down when the reserved area is compact.");
+    Check(!buttons.Settings.Overlaps(buttons.Bookmarks) && !buttons.Bookmarks.Overlaps(buttons.Help) &&
+        buttons.Hit(buttons.Settings.center, false) && buttons.Hit(buttons.Help.center, false) &&
+        buttons.Hit(buttons.Bookmarks.center, true) && !buttons.Hit(buttons.Bookmarks.center, false) &&
+        !buttons.Hit(area.center, true) && !buttons.Hit(new Vector2(buttons.Settings.xMax + 1, buttons.Settings.center.y), true) &&
+        !buttons.Hit(new Vector2(buttons.Bookmarks.xMax + 1, buttons.Bookmarks.center.y), true),
         "Unused space and a hidden bookmark button do not capture the pointer.");
+}
+
+static void SidebarBlankAreasPassThrough()
+{
+    var (bookmarks, catalog, _, footer) = NeiLayout.Overlay(1280, 720);
+    var catalogPanel = new NeiLayout.CatalogPanel(catalog, footer, showHistory: true);
+
+    // Empty catalog and empty history: only the actual navigation and search/quantity controls hit.
+    Check(catalogPanel.Hit(catalogPanel.Previous.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        catalogPanel.Hit(catalogPanel.Next.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        catalogPanel.Hit(catalogPanel.Search.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        catalogPanel.Hit(catalogPanel.Quantity.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        catalogPanel.Hit(catalogPanel.Increase.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        catalogPanel.Hit(catalogPanel.Decrease.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0),
+        "Catalog navigation, search and quantity controls remain interactive.");
+    Check(!catalogPanel.Hit(catalogPanel.Page.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        !catalogPanel.Hit(catalogPanel.Grid.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        !catalogPanel.Hit(catalogPanel.History.center, 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0) &&
+        !catalogPanel.Hit(new Vector2(footer.center.x, footer.yMax - 4f), 1f, filteredCount: 0, page: 0, visibleHistoryCount: 0),
+        "Blank catalog grid, empty history strip, page-label gap and footer bottom padding pass through.");
+
+    // Partially populated catalog and history: populated cells hit; trailing cells and rows pass through.
+    var firstCatalogCell = new Vector2(catalogPanel.Grid.x + 10f, catalogPanel.Grid.y + 10f);
+    var thirdCatalogCell = new Vector2(catalogPanel.Grid.x + 2f * 28f + 10f, catalogPanel.Grid.y + 10f);
+    var secondCatalogRow = new Vector2(catalogPanel.Grid.x + 10f, catalogPanel.Grid.y + 28f + 10f);
+    var firstHistoryCell = new Vector2(catalogPanel.History.x + 10f, catalogPanel.History.y + 10f);
+    var thirdHistoryCell = new Vector2(catalogPanel.History.x + 2f * 28f + 10f, catalogPanel.History.y + 10f);
+    Check(catalogPanel.Hit(firstCatalogCell, 1f, filteredCount: 2, page: 0, visibleHistoryCount: 1) &&
+        !catalogPanel.Hit(thirdCatalogCell, 1f, filteredCount: 2, page: 0, visibleHistoryCount: 1) &&
+        !catalogPanel.Hit(secondCatalogRow, 1f, filteredCount: 2, page: 0, visibleHistoryCount: 1) &&
+        catalogPanel.Hit(firstHistoryCell, 1f, filteredCount: 2, page: 0, visibleHistoryCount: 1) &&
+        !catalogPanel.Hit(thirdHistoryCell, 1f, filteredCount: 2, page: 0, visibleHistoryCount: 1),
+        "Only populated catalog and history slots intercept the pointer; empty grid cells pass drops through.");
+
+    // Bookmark rows: left gutter and occupied cells hit; empty columns to the right and empty rows below pass through.
+    var entries = new Rect(bookmarks.x + 3f, bookmarks.y + 33f, bookmarks.width - 6f, 440f);
+    var (cell, _, _) = NeiLayout.BookmarkGrid(entries, 1f);
+    Check(!NeiLayout.BookmarkRowHit(entries, cell, visibleRows: 0, _ => 0, entries.center),
+        "An empty bookmark panel passes pointer and item-drop events through its entire grid.");
+    var gutterPoint = new Vector2(entries.x + 6f, entries.y + 10f);
+    var secondBookmarkSlot = new Vector2(entries.x + NeiLayout.BookmarkGutter + cell + 10f, entries.y + 10f);
+    var blankRightColumn = new Vector2(entries.x + NeiLayout.BookmarkGutter + 2f * cell + 5f, entries.y + 10f);
+    var blankSecondRow = new Vector2(entries.x + NeiLayout.BookmarkGutter + 10f, entries.y + cell + 10f);
+    Check(NeiLayout.BookmarkRowHit(entries, cell, visibleRows: 1, _ => 2, gutterPoint) &&
+        NeiLayout.BookmarkRowHit(entries, cell, visibleRows: 1, _ => 2, secondBookmarkSlot) &&
+        !NeiLayout.BookmarkRowHit(entries, cell, visibleRows: 1, _ => 2, blankRightColumn) &&
+        !NeiLayout.BookmarkRowHit(entries, cell, visibleRows: 1, _ => 2, blankSecondRow),
+        "Bookmark gutter and occupied cells intercept input while blank columns and lower rows pass through.");
 }
 
 static void BookmarkMigration()
@@ -1509,5 +1569,260 @@ static void RecipeSourceReplacement()
         RecipeApi.ClearSource(source);
         RecipeApi.ClearSource(neighboringSource);
     }
+}
+
+static void ChainShortageVisualsAndBottleneckSteps()
+{
+    const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    const System.Reflection.BindingFlags staticFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+    var assembly = typeof(Catalog).Assembly;
+    Type TypeOf(string name) => assembly.GetType("NotEnoughItems." + name, throwOnError: true)!;
+    object Prop(object target, string name) => target.GetType().GetProperty(name, instance | System.Reflection.BindingFlags.Public)!.GetValue(target)!;
+    object? Field(object target, string name) => target.GetType().GetField(name, instance | System.Reflection.BindingFlags.Public)!.GetValue(target);
+
+    var catalog = new Catalog();
+    catalog.RegisterItem(new CatalogItem("ore", "Iron Ore"));
+    catalog.RegisterItem(new CatalogItem("ingot", "Iron Ingot"));
+    catalog.RegisterItem(new CatalogItem("oil", "Machine Oil", kind: CatalogItemKind.Liquid));
+    catalog.RegisterItem(new CatalogItem("plate", "Steel Plate"));
+    catalog.RegisterItem(new CatalogItem("hammer", "Forging Hammer"));
+    catalog.RegisterItem(new CatalogItem("armor", "Plate Armor"));
+
+    var smelt = new ProviderRecipe("test.chain.smelt", "test.work",
+        [new RecipeIngredient("ore", 2)],
+        [new RecipeOutput("ingot", 2)], name: "Smelt Ingot");
+    var press = new ProviderRecipe("test.chain.press", "test.work",
+        [new RecipeIngredient("ingot", 2), new RecipeIngredient("oil", 50, isLiquid: true)],
+        [new RecipeOutput("plate", 1)], name: "Press Plate");
+    var forge = new ProviderRecipe("test.chain.forge", "test.work",
+        [new RecipeIngredient("plate", 1), new RecipeIngredient("hammer", isCatalyst: true)],
+        [new RecipeOutput("armor", 1)], name: "Forge Armor");
+    foreach (var r in new[] { smelt, press, forge }) catalog.RegisterRecipe(r);
+
+    string Key(ProviderRecipe r) => "recipe/" + r.Source + "/" + r.Id;
+    string path = Path.Combine(Path.GetTempPath(), $"nei-chain-shortage-{Guid.NewGuid():N}.cfg");
+    try
+    {
+        var config = new BepInEx.Configuration.ConfigFile(path, saveOnInit: false) { SaveOnConfigSet = false };
+        var language = config.Bind("NotEnoughItems", "Language", "zh-CN");
+        var pluginType = TypeOf("Plugin");
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(pluginType);
+        pluginType.GetField("_language", instance)!.SetValue(plugin, language);
+        pluginType.GetField("_bookmark", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "BookmarkKey", KeyCode.A));
+
+        var windowType = TypeOf("NeiWindow");
+        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config], null)!;
+        windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
+        // Stock covers Machine Oil (for step #2) and Forging Hammer (for step #3), but only 1 of 2 Iron Ore (for step #1).
+        windowType.GetField("_bookmarkStock", instance)!.SetValue(window, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["item:ore"] = 1,
+            ["liquid:oil"] = 100,
+            ["item:hammer"] = 1,
+        });
+
+        var book = windowType.GetField("_book", instance)!.GetValue(window)!;
+        var addMethod = book.GetType().GetMethod("Add", instance)!;
+        var forgeEntry = addMethod.Invoke(book, ["0", Key(forge), 1, "g", true, "item:armor", true])!;
+        var pressEntry = addMethod.Invoke(book, ["0", Key(press), 1, "g", true, "item:plate", true])!;
+        var smeltEntry = addMethod.Invoke(book, ["0", Key(smelt), 1, "g", true, "item:ingot", true])!;
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "g"]);
+
+        // 1. Pure status analyzer identifies #1 Smelt as BlockedHere and #2/#3 as BlockedUpstream waiting on #1.
+        var balanceTuple = windowType.GetMethod("BookmarkBalance", instance)!.Invoke(window, ["g"])!;
+        var plan = Field(balanceTuple, "Item1")!;
+        var status = Field(balanceTuple, "Item2")!;
+        var steps = ((System.Collections.IEnumerable)Prop(status, "Steps")).Cast<object>().ToArray();
+        var bottlenecks = ((System.Collections.IEnumerable)Prop(status, "Bottlenecks")).Cast<object>().ToArray();
+        Check(steps.Length == 3 && bottlenecks.Length == 1 && (int)Prop(bottlenecks[0], "Number") == 1,
+            "Only producer step #1 is directly short; it is reported as the root bottleneck.");
+        Check(Prop(steps[0], "Health").ToString() == "BlockedHere" &&
+            Prop(steps[1], "Health").ToString() == "BlockedUpstream" &&
+            Prop(steps[2], "Health").ToString() == "BlockedUpstream",
+            "Downstream steps whose own extra inputs are satisfied are classified as BlockedUpstream.");
+        var blockersOfArmor = ((System.Collections.IEnumerable)Prop(steps[2], "UpstreamBlockers")).Cast<int>().ToArray();
+        Check(blockersOfArmor.SequenceEqual(new[] { 0 }), "Transitive downstream steps point directly to root bottleneck #1.");
+
+        // 2. Bookmark sidebar cells color missing inputs red (not green), mark upstream-blocked outputs amber, and keep IsNetProduct for folded groups.
+        Color shortageTint = (Color)windowType.GetField("BookmarkShortageTint", staticFlags)!.GetValue(null)!;
+        Color upstreamTint = (Color)windowType.GetField("BookmarkUpstreamTint", staticFlags)!.GetValue(null)!;
+        Color materialTint = (Color)windowType.GetField("BookmarkMaterialTint", staticFlags)!.GetValue(null)!;
+        var cellsFor = windowType.GetMethod("CellsForBookmark", instance)!;
+        object[] Cells(object entry) => ((System.Collections.IEnumerable)cellsFor.Invoke(window, [entry, false, true])!).Cast<object>().ToArray();
+
+        var smeltCells = Cells(smeltEntry);
+        Check(Equals(Prop(smeltCells[0], "Tint"), shortageTint) && Prop(smeltCells[0], "Alert").ToString() == "Missing" &&
+            ((string)Prop(smeltCells[0], "Details")).Contains("#1") && ((string)Prop(smeltCells[0], "Details")).Contains("Iron Ore"),
+            "Stuck step #1 output slot is tinted red with a Missing alert and names the missing input.");
+        Check(Equals(Prop(smeltCells[1], "Tint"), shortageTint) && Prop(smeltCells[1], "Alert").ToString() == "Missing" &&
+            ((string)Prop(smeltCells[1], "Details")).Contains("1 /") && ((string)Prop(smeltCells[1], "Details")).Contains("#1"),
+            "Short input slot is tinted red (never green) and reports Have / Need / Short plus step #1.");
+
+        var pressCells = Cells(pressEntry);
+        Check(Equals(Prop(pressCells[0], "Tint"), upstreamTint) && Prop(pressCells[0], "Alert").ToString() == "BlockedUpstream" &&
+            Equals(Prop(pressCells[2], "Tint"), materialTint) && Prop(pressCells[2], "Alert").ToString() == "None",
+            "Step #2 output is amber (upstream-blocked) while its satisfied Machine Oil input stays green.");
+
+        var forgeCells = Cells(forgeEntry);
+        Check((bool)Prop(forgeCells[0], "IsNetProduct") && Equals(Prop(forgeCells[0], "Tint"), upstreamTint) &&
+            ((string)Prop(forgeCells[0], "Details")).Contains("#1 Smelt Ingot"),
+            "Final target retains IsNetProduct while displaying its amber upstream-blocked state and root bottleneck #1.");
+
+        book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);
+        var collapsedRows = ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!.Invoke(window, [4])!).Cast<object>().ToArray();
+        var summaryCells = ((System.Collections.IEnumerable)Field(collapsedRows.Single(), "Cells")!).Cast<object>().ToArray();
+        Check(summaryCells.Length == 1 && (string)Prop(summaryCells[0], "Id") == "item:armor" &&
+            Prop(summaryCells[0], "Alert").ToString() == "BlockedUpstream",
+            "Folding a blocked chain into one summary row still keeps the final target product and its blocked alert.");
+        book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);
+
+        // 3. Chain hover tooltip and Crafting Tree (Steps, Step, Bill) surface bottleneck steps and missing counts in both languages.
+        var buildTip = windowType.GetMethod("BuildChainTip", instance)!;
+        var buildTree = windowType.GetMethod("BuildTreeRows", instance)!;
+        var treeViewField = windowType.GetField("_treeView", instance)!;
+        var treeStepField = windowType.GetField("_treeStep", instance)!;
+        foreach (var (lang, stuckWord, waitWord) in new[] { ("zh-CN", "卡在", "等待上游"), ("en", "Stuck", "Waiting on") })
+        {
+            language.Value = lang;
+            var tip = buildTip.Invoke(window, ["k", "Chain", new[] { "g" }, true, null])!;
+            var tipBlocks = ((System.Collections.IEnumerable)Field(tip, "Blocks")!).Cast<System.Runtime.CompilerServices.ITuple>()
+                .Select(b => (string)b[0]!).ToArray();
+            Check(Field(tip, "Alert")!.ToString() == "Missing" &&
+                tipBlocks.Any(t => t.Contains(stuckWord) && t.Contains("#1 Smelt Ingot")) &&
+                tipBlocks.Any(t => t.Contains("#2") && t.Contains(waitWord)),
+                $"Chain tooltip must expose bottleneck banner and per-step status in {lang}.");
+
+            treeViewField.SetValue(window, Enum.Parse(treeViewField.FieldType, "Steps"));
+            buildTree.Invoke(window, [plan]);
+            var stepRows = ((System.Collections.IEnumerable)Field(window, "_treeRows")!).Cast<object>().ToArray();
+            Check(stepRows.Any(r => ((string)Field(r, "Title")!).Contains("#1  Smelt Ingot") &&
+                    Field(r, "Alert")!.ToString() == "Missing" && ((string)Field(r, "Note")!).Contains("Iron Ore")) &&
+                stepRows.Any(r => ((string)Field(r, "Title")!).Contains("#3  Forge Armor") &&
+                    Field(r, "Alert")!.ToString() == "BlockedUpstream" && ((string)Field(r, "Note")!).Contains("#1 Smelt Ingot")),
+                $"Tree Steps tab must distinguish BlockedHere (#1) from BlockedUpstream (#3) in {lang}.");
+
+            treeViewField.SetValue(window, Enum.Parse(treeViewField.FieldType, "Bill"));
+            buildTree.Invoke(window, [plan]);
+            var billRows = ((System.Collections.IEnumerable)Field(window, "_treeRows")!).Cast<object>().ToArray();
+            Check(billRows.Any(r => ((string)Field(r, "Title")!).Contains("#1  Smelt Ingot") &&
+                    (int)Field(r, "Step")! == 2 && Field(r, "Alert")!.ToString() == "Missing") &&
+                billRows.Any(r => (string?)Field(r, "Item") == "item:ore" &&
+                    ((string)Field(r, "Note")!).Contains("#1 Smelt Ingot") && Field(r, "Alert")!.ToString() == "Missing"),
+                $"Tree Balance tab must list clickable blocked steps and annotate missing items with step #1 in {lang}.");
+
+            treeViewField.SetValue(window, Enum.Parse(treeViewField.FieldType, "Step"));
+            treeStepField.SetValue(window, 0); // Forge Armor entry index
+            buildTree.Invoke(window, [plan]);
+            var linkRows = ((System.Collections.IEnumerable)Field(window, "_treeRows")!).Cast<object>().ToArray();
+            Check(linkRows.Any(r => (int)Field(r, "Step")! == 2 && Field(r, "Alert")!.ToString() == "BlockedUpstream"),
+                $"Inspecting downstream step #3 in {lang} offers a direct jump row to bottleneck step #1 (entry 2).");
+        }
+    }
+    finally { if (File.Exists(path)) File.Delete(path); }
+}
+
+static void WindowSidebarPassThroughAndHelpModal()
+{
+    const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    const System.Reflection.BindingFlags staticFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+    var assembly = typeof(Catalog).Assembly;
+    Type TypeOf(string name) => assembly.GetType("NotEnoughItems." + name, throwOnError: true)!;
+
+    // 1. Static HelpGuide covers all four tabs in both languages and substitutes rebound/unbound keys.
+    var helpGuide = TypeOf("HelpGuide");
+    var helpTabType = TypeOf("HelpTab");
+    var sectionsMethod = helpGuide.GetMethod("Sections", staticFlags)!;
+    foreach (bool chinese in new[] { false, true })
+    {
+        foreach (object tab in Enum.GetValues(helpTabType))
+        {
+            var sections = ((System.Collections.IEnumerable)sectionsMethod.Invoke(null,
+                [tab, chinese, "O", "R", "U", "A", "B"])!).Cast<object>().ToArray();
+            Check(sections.Length >= 3, $"Help tab {tab} must provide structured guide sections.");
+            foreach (var section in sections)
+            {
+                string heading = (string)section.GetType().GetProperty("Heading", instance)!.GetValue(section)!;
+                string body = (string)section.GetType().GetProperty("Body", instance)!.GetValue(section)!;
+                Check(!string.IsNullOrWhiteSpace(heading) && !string.IsNullOrWhiteSpace(body) &&
+                    !heading.StartsWith("help.", StringComparison.Ordinal) && !body.StartsWith("help.", StringComparison.Ordinal),
+                    $"Help tab {tab} has unresolved localization in chinese={chinese}.");
+            }
+            if (tab.ToString() == "Chains")
+            {
+                var legend = (System.Collections.IEnumerable?)sections[0].GetType().GetProperty("Legend", instance)!.GetValue(sections[0]);
+                Check(legend != null && legend.Cast<object>().Count() == 4,
+                    "The Chains help tab must include all four shortage/status color legend swatches.");
+            }
+        }
+    }
+
+    // 2. NeiWindow.Hit passes blank left/right sidebar space through while hitting controls and the Help modal.
+    string path = Path.Combine(Path.GetTempPath(), $"nei-window-hit-{Guid.NewGuid():N}.cfg");
+    try
+    {
+        var config = new BepInEx.Configuration.ConfigFile(path, saveOnInit: false) { SaveOnConfigSet = false };
+        var pluginType = TypeOf("Plugin");
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(pluginType);
+        pluginType.GetField("_language", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "Language", "zh-CN"));
+        pluginType.GetField("_toggle", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "Toggle", KeyCode.O));
+        pluginType.GetField("_recipes", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "RecipesKey", KeyCode.R));
+        pluginType.GetField("_usages", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "UsagesKey", KeyCode.U));
+        pluginType.GetField("_bookmark", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "BookmarkKey", KeyCode.A));
+        pluginType.GetField("_toggleBookmarks", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "ToggleBookmarks", KeyCode.B));
+        var activeField = pluginType.GetField("_active", instance)!;
+        activeField.SetValue(plugin, Enum.Parse(activeField.FieldType, "Inventory"));
+
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("bandage", "Bandage"));
+        var windowType = TypeOf("NeiWindow");
+        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config], null)!;
+        windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
+        windowType.GetField("_scale", instance)!.SetValue(window, 1f);
+        windowType.GetField("_width", instance)!.SetValue(window, 1280f);
+        windowType.GetField("_height", instance)!.SetValue(window, 720f);
+        windowType.GetField("_center", instance)!.SetValue(window, new Rect(343, 68, 594, 601));
+        windowType.GetField("_closeOverlayButton", instance)!.SetValue(window, NeiLayout.CloseOverlayButton(1280f));
+        windowType.GetMethod("PositionPanels", instance)!.Invoke(window, null);
+
+        var hitMethod = windowType.GetMethod("Hit", instance)!;
+        bool Hit(Vector2 pt) => (bool)hitMethod.Invoke(window, [pt])!;
+
+        var left = (Rect)windowType.GetField("_left", instance)!.GetValue(window)!;
+        var right = (Rect)windowType.GetField("_right", instance)!.GetValue(window)!;
+        var catalogControls = (Rect)windowType.GetField("_catalogControls", instance)!.GetValue(window)!;
+        var tools = windowType.GetField("_leftTools", instance)!.GetValue(window)!;
+        var helpButton = (Rect)tools.GetType().GetField("Help", instance)!.GetValue(tools)!;
+        var catalogLayout = windowType.GetField("_catalogLayout", instance)!.GetValue(window)!;
+        var catalogGrid = (Rect)catalogLayout.GetType().GetField("Grid", instance)!.GetValue(catalogLayout)!;
+        var catalogSearch = (Rect)catalogLayout.GetType().GetField("Search", instance)!.GetValue(catalogLayout)!;
+
+        Check(!Hit(left.center) && !Hit(right.center) && !Hit(new Vector2(catalogControls.center.x, catalogControls.yMax - 4f)),
+            "Blank areas of both sidebars and below the catalog search row must not block pointer or item drops.");
+        Check(Hit(new Vector2(left.center.x, left.y + 10f)) && Hit(new Vector2(left.center.x, left.yMax - 12f)),
+            "Bookmark top paging bar and bottom page bar still capture clicks.");
+        Check(Hit(new Vector2(catalogGrid.x + 10f, catalogGrid.y + 10f)) && Hit(catalogSearch.center) && Hit(helpButton.center),
+            "Populated catalog slot, search bar and the new Help tool button still capture clicks.");
+
+        // Add one bookmark: slot (0,0) hits, while blank space below it stays pass-through.
+        windowType.GetMethod("ToggleBookmark", instance)!.Invoke(window, ["item:bandage", 1]);
+        Check(Hit(new Vector2(left.x + 25f, left.y + 45f)) && !Hit(left.center),
+            "Adding a bookmark makes only its occupied row interactive; remaining sidebar space stays pass-through.");
+
+        // Toggle Help over an open crafting tree and close Help first without closing the tree.
+        windowType.GetField("_treeOpen", instance)!.SetValue(window, true);
+        windowType.GetMethod("ToggleHelp", instance)!.Invoke(window, null);
+        var optionsBounds = (Rect)windowType.GetField("_optionsBounds", instance)!.GetValue(window)!;
+        Check((bool)windowType.GetProperty("HelpOpen", instance)!.GetValue(window)! &&
+            (bool)windowType.GetProperty("ModalOpen", instance)!.GetValue(window)! &&
+            Hit(optionsBounds.center) &&
+            (bool)windowType.GetMethod("OptionsHit", instance)!.Invoke(window, [optionsBounds.center])!,
+            "Opening Help activates its centered modal bounds.");
+        var closeAction = windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!;
+        Check(closeAction.ToString() == "CloseHelp" &&
+            !(bool)windowType.GetProperty("HelpOpen", instance)!.GetValue(window)! &&
+            (bool)windowType.GetField("_treeOpen", instance)!.GetValue(window)!,
+            "Closing Help exits only the Help layer and leaves the underlying crafting tree open.");
+    }
+    finally { if (File.Exists(path)) File.Delete(path); }
 }
 #endif

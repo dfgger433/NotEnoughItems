@@ -1,2 +1,2 @@
-The recipe inspector’s close button sits next to the right method-tab paging arrow, with the same gap as Back on the left. With one page, Close sits next to the last tab.
-配方查询顶部的关闭按钮紧贴制作方式页签的右翻页箭头，间距与左侧返回按钮一致。只有一页时，关闭按钮紧贴最后一个页签。
+Strengthened crafting-chain shortage visuals and bottleneck prompts with red exclamation alerts for stuck steps, amber upstream-wait highlights, Have/Need/Short counts, and clickable bottleneck jumps in the crafting tree; added an in-game static Help guide button beside the wrench and allowed item drops to pass through blank control-free areas of both sidebars.
+强化合成链缺料与卡点提示（红底叹号标出直接缺料格子与步骤、橙框标出等待上游步骤，并在悬浮框与依赖树显示已有／需／仍缺和可跳转的卡点步骤序号），左下角新增局内静态操作指南（帮助）按钮，且两侧侧栏无控件的空白区域不再阻挡拖拽丢弃物品。
