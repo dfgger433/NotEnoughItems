@@ -507,9 +507,9 @@ static void InspectorLayout()
             recipe.Content.xMin == inner.xMin && recipe.Content.xMax == inner.xMax &&
             recipe.Method.yMax < recipe.Pages.yMin && recipe.Pages.yMax < recipe.Content.yMin,
             "The inset method and page controls align with the diagram area below them.");
-        var firstTab = recipe.Tab(0);
-        var lastTab = recipe.Tab(recipe.TabsPerPage - 1);
-        var close = recipe.CloseButton(0, recipe.TabsPerPage + 1);
+        var firstTab = recipe.Tab(0, 0, recipe.TabsPerPage + 1);
+        var lastTab = recipe.Tab(recipe.TabsPerPage - 1, 0, recipe.TabsPerPage + 1);
+        var close = recipe.Close;
         Check(ContainsRect(recipe.NavigationBounds, recipe.Back) && ContainsRect(recipe.NavigationBounds, close) &&
             ContainsRect(recipe.NavigationBounds, firstTab) && ContainsRect(recipe.NavigationBounds, lastTab) &&
             ContainsRect(recipe.Frame, recipe.Method) &&
