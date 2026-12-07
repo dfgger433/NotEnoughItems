@@ -122,7 +122,8 @@ internal sealed partial class NeiWindow
         float height = PrepareRecipePage(panel.Content, page, jump >= 0 && delta == 0 && ingredientToExpand >= 0 ? jump : -1);
         // Candidate popups handle input before the inspector. Resolve the favorite
         // button ahead of paging and Unity's scroll view using the same clipped rect as its tooltip.
-        if (e.type == EventType.ScrollWheel && e.delta.y != 0 && !HandleRecipeFavoriteWheel(panel.Content, page, e))
+        if (e.type == EventType.ScrollWheel && e.delta.y != 0 && panel.Bounds.Contains(e.mousePosition) &&
+            GUI.enabled && GUIUtility.hotControl == 0 && !HandleRecipeFavoriteWheel(panel.Content, page, e))
         {
             delta = panel.PageWheelDirection(e.mousePosition, e.delta.y, _recipePages.Count, height);
             if (delta != 0)
@@ -130,6 +131,24 @@ internal sealed partial class NeiWindow
                 e.Use();
                 page = NavigateRecipePage(page, delta);
                 height = PrepareRecipePage(panel.Content, page, -1);
+            }
+            else if (panel.OverflowWheelOutsideContent(e.mousePosition, height))
+            {
+                const float wheelScrollSpeed = 20f; // Match Unity's scroll view inside the viewport.
+                _recipeScroll.y = Mathf.Clamp(_recipeScroll.y + e.delta.y * wheelScrollSpeed, 0f, height - panel.Content.height);
+                e.Use();
+            }
+            else if (height <= panel.Content.height)
+            {
+                // With nothing to scroll or page through, browse the available crafting methods.
+                int methodDelta = panel.MethodWheelDirection(e.mousePosition, e.delta.y, methods.Length, wholePanel: true);
+                if (methodDelta != 0)
+                {
+                    _method = methods[RecipeMethods.Cycle(selected, methodDelta, methods.Length)].Id;
+                    ResetRecipePosition();
+                    e.Use();
+                    return;
+                }
             }
         }
         DrawPageTitle(panel, page + 1, _recipePages.Count);
@@ -240,7 +259,7 @@ internal sealed partial class NeiWindow
             _previewMethodChinese = chinese;
         }
         var methods = _previewMethods;
-        int selected = DrawMethodNavigation(panel, methods, RecipeMethods.SelectedIndex(methods, _previewMethod));
+        int selected = DrawMethodNavigation(panel, methods, RecipeMethods.SelectedIndex(methods, _previewMethod), preview: true);
         if (selected < 0) return;
         _previewMethod = methods[selected].Id;
         NeiSkin.CenteredPanelCaption(panel.MethodTitle, methods[selected].Name);
@@ -256,14 +275,14 @@ internal sealed partial class NeiWindow
         L("recipe.previous_method"), L("recipe.next_method"));
 
     // Returns -1 when the close button dismisses the inspector during this event.
-    private int DrawMethodNavigation(RecipePanelLayout panel, RecipeMethod[] methods, int selected, bool reveal = false)
+    private int DrawMethodNavigation(RecipePanelLayout panel, RecipeMethod[] methods, int selected, bool reveal = false, bool preview = false)
     {
         int methodDelta = DrawMethodArrows(panel, RecipeMethods.CanSwitch(methods.Length));
         var e = Event.current;
         bool canNavigate = GUI.enabled && GUIUtility.hotControl == 0;
         if (canNavigate && e.type == EventType.ScrollWheel)
         {
-            methodDelta = panel.MethodWheelDirection(e.mousePosition, e.delta.y, methods.Length);
+            methodDelta = panel.MethodWheelDirection(e.mousePosition, e.delta.y, methods.Length, preview);
             if (methodDelta != 0) e.Use();
         }
         selected = RecipeMethods.Cycle(selected, methodDelta, methods.Length);

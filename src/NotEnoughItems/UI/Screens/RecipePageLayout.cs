@@ -94,14 +94,28 @@ internal readonly struct RecipePanelLayout
         return Rect.MinMaxRect(previous.xMin, Bounds.yMin, next.xMax, Bounds.yMin + TabSize);
     }
 
-    internal int MethodWheelDirection(Vector2 pointer, float deltaY, int methodCount) =>
-        methodCount > 1 && Method.Contains(pointer) ? Math.Sign(deltaY) : 0;
-
-    // The page bar always offers paging. A clipped diagram needs the wheel over
-    // its viewport even at the scroll limits, so all of that recipe stays reachable.
-    internal int PageWheelDirection(Vector2 pointer, float deltaY, int pageCount, float contentHeight) =>
-        pageCount > 1 && (Pages.Contains(pointer) || contentHeight <= Content.height && Content.Contains(pointer))
+    internal int MethodWheelDirection(Vector2 pointer, float deltaY, int methodCount, bool wholePanel = false)
+    {
+        if (methodCount < 2) return 0;
+        if (!wholePanel) return Method.Contains(pointer) ? Math.Sign(deltaY) : 0;
+        // When no recipe page can turn or scroll, let the panel switch methods.
+        // The tab rail still owns the wheel when it can turn its own page.
+        return Bounds.Contains(pointer) && !Back.Contains(pointer) && !Close.Contains(pointer) &&
+            !(TabPageCount(methodCount) > 1 && TabWheelBounds(methodCount).Contains(pointer))
             ? Math.Sign(deltaY) : 0;
+    }
+
+    // Called after the tab rail and method row have had a chance to handle the wheel.
+    // A page that fits can turn from anywhere on the panel. For a clipped page,
+    // keep the page bar as an explicit way to page without scrolling the diagram.
+    internal int PageWheelDirection(Vector2 pointer, float deltaY, int pageCount, float contentHeight) =>
+        pageCount > 1 && Bounds.Contains(pointer) && !Back.Contains(pointer) && !Close.Contains(pointer) &&
+        (Pages.Contains(pointer) || contentHeight <= Content.height) ? Math.Sign(deltaY) : 0;
+
+    // The scroll view already handles wheel input inside the viewport.
+    internal bool OverflowWheelOutsideContent(Vector2 pointer, float contentHeight) =>
+        contentHeight > Content.height && Bounds.Contains(pointer) && !Content.Contains(pointer) &&
+        !Back.Contains(pointer) && !Close.Contains(pointer);
 }
 
 /// <summary>Greedily fit complete recipes on a page. An oversized recipe gets a page of its own.</summary>

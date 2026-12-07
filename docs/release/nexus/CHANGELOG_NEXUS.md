@@ -4,6 +4,14 @@
 
 ---
 
+## 0.2.44
+
+### English
+- Expanded mouse wheel navigation in the recipe inspector and debug preview. Borders and blank space now scroll long recipes or turn recipe pages. If the selected method has just one page and it fits, the wheel can switch methods.
+
+### 中文
+- 扩大配方查询和调试预览的滚轮响应范围。面板边框和空白处也可滚动长配方或翻配方页。当前页放得下且只有一页时，滚轮可切换到其他制作方式。
+
 ## 0.2.43
 
 ### English

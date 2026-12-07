@@ -92,11 +92,25 @@ internal static class RecipeListLayoutTests
         float clipped = fits + 1;
         Check(panel.PageWheelDirection(panel.Content.center, -3, 4, fits) == -1);
         Check(panel.PageWheelDirection(panel.Content.center, 5, 4, fits) == 1);
-        Check(panel.PageWheelDirection(panel.Content.center, 0, 4, fits) == 0);
-        Check(panel.PageWheelDirection(panel.Content.center, 3, 1, fits) == 0);
-        Check(panel.PageWheelDirection(panel.Content.center, 3, 4, clipped) == 0);
+        var rim = new Vector2(panel.Bounds.xMin + 1f, panel.Content.center.y);
+        var gap = new Vector2(panel.Content.center.x, panel.Content.yMin - 1f);
+        var outside = new Vector2(panel.Bounds.xMin - 1f, panel.Content.center.y);
+        Check(panel.PageWheelDirection(rim, 5, 4, fits) == 1 &&
+            panel.PageWheelDirection(gap, -3, 4, fits) == -1 &&
+            panel.PageWheelDirection(panel.MethodTitle.center, 3, 4, fits) == 1,
+            "When no dedicated handler consumes the wheel, the frame, gaps, and title can all turn pages.");
+        Check(panel.PageWheelDirection(outside, 3, 4, fits) == 0);
+        Check(panel.PageWheelDirection(rim, 0, 4, fits) == 0);
+        Check(panel.PageWheelDirection(rim, 3, 1, fits) == 0);
+        Check(panel.PageWheelDirection(panel.Content.center, 3, 4, clipped) == 0 &&
+            panel.PageWheelDirection(rim, 3, 4, clipped) == 0);
         Check(panel.PageWheelDirection(panel.Pages.center, 3, 4, clipped) == 1);
-        Check(panel.PageWheelDirection(panel.Method.center, 3, 4, fits) == 0);
+        Check(panel.OverflowWheelOutsideContent(rim, clipped) &&
+            panel.OverflowWheelOutsideContent(gap, clipped) &&
+            !panel.OverflowWheelOutsideContent(panel.Content.center, clipped) &&
+            !panel.OverflowWheelOutsideContent(outside, clipped) &&
+            !panel.OverflowWheelOutsideContent(rim, fits),
+            "An overflowing page scrolls from the frame and gaps, with viewport scrolling handled by Unity.");
         Check(panel.MethodWheelDirection(panel.MethodTitle.center, -3f, 2) == -1 &&
             panel.MethodWheelDirection(panel.NextMethod.center, 3f, 2) == 1,
             "The method row switches one method per vertical wheel event.");
@@ -106,6 +120,13 @@ internal static class RecipeListLayoutTests
             panel.MethodWheelDirection(panel.Pages.center, 3f, 2) == 0 &&
             panel.MethodWheelDirection(panel.Content.center, 3f, 2) == 0,
             "Method switching must leave the tab rail, page row and recipe content to their own handlers.");
+        int previewCount = panel.TabsPerPage * 2;
+        Check(panel.MethodWheelDirection(rim, -2f, previewCount, wholePanel: true) == -1 &&
+            panel.MethodWheelDirection(panel.Content.center, 2f, previewCount, wholePanel: true) == 1 &&
+            panel.MethodWheelDirection(panel.Tab(0, 0, previewCount).center, 2f, previewCount, wholePanel: true) == 0 &&
+            panel.MethodWheelDirection(panel.Back.center, 2f, previewCount, wholePanel: true) == 0 &&
+            panel.MethodWheelDirection(outside, 2f, previewCount, wholePanel: true) == 0,
+            "The debug preview can switch methods across its panel, while the paged tab rail and corner controls keep priority.");
 
         var viewport = new Rect(15, 100, 220, 80);
         var offset = viewport.position - new Vector2(0, 130);
