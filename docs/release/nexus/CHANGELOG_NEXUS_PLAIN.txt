@@ -1,2 +1,2 @@
-Added a close button to the top-right corner of the recipe inspector panel, mirroring the top-left back arrow, to close the current recipe view or return to the crafting tree; the method tab strip reserves space on the right so tabs and paging arrows stay clear.
-配方查询面板右上角新增与左上角返回箭头对称的关闭按钮，点击可直接关闭当前配方查询或在从合成链依赖树进入时退回依赖树；顶部方式页签栏同步预留右侧空间，避免页签和翻页箭头重叠。
+The recipe inspector’s close button sits next to the right method-tab paging arrow, with the same gap as Back on the left. With one page, Close sits next to the last tab.
+配方查询顶部的关闭按钮紧贴制作方式页签的右翻页箭头，间距与左侧返回按钮一致。只有一页时，关闭按钮紧贴最后一个页签。

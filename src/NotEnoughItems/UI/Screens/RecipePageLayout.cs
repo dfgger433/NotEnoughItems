@@ -8,10 +8,10 @@ namespace NotEnoughItems;
 internal readonly struct RecipePanelLayout
 {
     internal const float DiagramInset = 23, ScrollbarAllowance = 17f;
-    internal readonly Rect Bounds, Frame, Back, Close, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
+    internal readonly Rect Bounds, Frame, Back, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
         PageTitle, PreviousPage, NextPage, Content, Catalyst;
     internal readonly int TabsPerPage;
-    private const float TabSize = 24f, TabArrowWidth = 16f, TabArrowHeight = 20f;
+    private const float TabSize = 24f, TabButtonWidth = 16f, TabButtonHeight = 20f, TabButtonGap = 2f;
     private readonly float _tabX;
 
     internal RecipePanelLayout(Rect available, float? centerX = null)
@@ -27,10 +27,10 @@ internal readonly struct RecipePanelLayout
         float left = x + inset, right = Bounds.xMax - inset;
 
         const float rowHeight = 19, arrowWidth = 18, gap = 2;
-        _tabX = x + 36;
-        Back = new Rect(x + 2, y + 2, 16, 20);
-        Close = new Rect(Bounds.xMax - 18, y + 2, 16, 20);
-        TabsPerPage = Math.Clamp((int)((Close.xMin - 2f - TabArrowWidth - _tabX) / TabSize), 1, 7);
+        Back = new Rect(x + TabButtonGap, y + TabButtonGap, TabButtonWidth, TabButtonHeight);
+        _tabX = Back.xMax + TabButtonGap + TabButtonWidth;
+        float tabRoom = Bounds.xMax - _tabX - 2f * (TabButtonWidth + TabButtonGap);
+        TabsPerPage = Math.Clamp((int)(tabRoom / TabSize), 1, 7);
         Frame = Rect.MinMaxRect(x, y + TabSize - NeiAssets.RecipeBackgroundTransparentInset - 2, Bounds.xMax, Bounds.yMax);
 
         Method = new Rect(left, Frame.y + inset, right - left, rowHeight);
@@ -61,10 +61,19 @@ internal readonly struct RecipePanelLayout
     internal (Rect Previous, Rect Next) TabArrows(int page, int methodCount)
     {
         int visible = TabPageEnd(page, methodCount) - TabPageStart(page);
-        float y = Bounds.yMin + 2f;
-        return (new Rect(_tabX - TabArrowWidth, y, TabArrowWidth, TabArrowHeight),
-            new Rect(Tab(visible).xMin, y, TabArrowWidth, TabArrowHeight));
+        return (TabButton(_tabX - TabButtonWidth), TabButton(Tab(visible).xMin));
     }
+
+    // Follow the visible tab rail, including a short final page. An empty rail
+    // leaves Close in the corner; a single page has no arrows to leave room for.
+    internal Rect CloseButton(int page, int methodCount)
+    {
+        if (methodCount == 0) return TabButton(Bounds.xMax - TabButtonGap - TabButtonWidth);
+        float edge = TabPageCount(methodCount) > 1 ? TabArrows(page, methodCount).Next.xMax : Tab(methodCount).xMin;
+        return TabButton(edge + TabButtonGap);
+    }
+
+    private Rect TabButton(float x) => new(x, Back.yMin, TabButtonWidth, TabButtonHeight);
 
     internal int TabPageCount(int methodCount) => TabsPerPage > 0 ? (methodCount + TabsPerPage - 1) / TabsPerPage : 0;
     internal int TabPageStart(int page) => page * TabsPerPage;

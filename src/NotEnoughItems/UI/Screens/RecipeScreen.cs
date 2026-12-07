@@ -41,15 +41,10 @@ internal sealed partial class NeiWindow
             NavigateBack();
             return;
         }
-        if (NeiSkin.IconButton(panel.Close, "close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)), maxIconSize: 12f))
-        {
-            CloseCurrentLayer();
-            return;
-        }
         if (_propertyQuery is { } property)
         {
-            DrawMethodNavigation(panel, Array.Empty<RecipeMethod>(), 0);
-            DrawPropertyResults(panel, property);
+            if (DrawMethodNavigation(panel, Array.Empty<RecipeMethod>(), 0) >= 0)
+                DrawPropertyResults(panel, property);
             return;
         }
         if (_previewMethodTabs)
@@ -74,7 +69,7 @@ internal sealed partial class NeiWindow
 
         if (methods.Length == 0)
         {
-            DrawMethodNavigation(panel, methods, 0);
+            if (DrawMethodNavigation(panel, methods, 0) < 0) return;
             DrawPageArrows(panel, false);
             NeiSkin.CenteredPanelCaption(panel.MethodTitle, _item is { } subject ? Display(subject) : L("recipe.recipes"));
             DrawPageTitle(panel, 0, 0);
@@ -83,6 +78,7 @@ internal sealed partial class NeiWindow
         }
 
         int selected = DrawMethodNavigation(panel, methods, current, reveal: jump >= 0);
+        if (selected < 0) return;
         NeiSkin.CenteredPanelCaption(panel.MethodTitle, methods[selected].Name);
         if (selected != current) jump = -1;
         RecipeMethod method = methods[selected];
@@ -245,6 +241,7 @@ internal sealed partial class NeiWindow
         }
         var methods = _previewMethods;
         int selected = DrawMethodNavigation(panel, methods, RecipeMethods.SelectedIndex(methods, _previewMethod));
+        if (selected < 0) return;
         _previewMethod = methods[selected].Id;
         NeiSkin.CenteredPanelCaption(panel.MethodTitle, methods[selected].Name);
         if (panel.MethodTitle.Contains(Event.current.mousePosition))
@@ -258,19 +255,25 @@ internal sealed partial class NeiWindow
         panel.PreviousMethod, panel.NextMethod, enabled,
         L("recipe.previous_method"), L("recipe.next_method"));
 
+    // Returns -1 when the close button dismisses the inspector during this event.
     private int DrawMethodNavigation(RecipePanelLayout panel, RecipeMethod[] methods, int selected, bool reveal = false)
     {
         int methodDelta = DrawMethodArrows(panel, RecipeMethods.CanSwitch(methods.Length));
         selected = RecipeMethods.Cycle(selected, methodDelta, methods.Length);
         _methodTabs.Show(panel, methods, selected, reveal || methodDelta != 0);
-        if (methods.Length == 0) return 0;
-
-        int pageCount = panel.TabPageCount(methods.Length);
         var e = Event.current;
         // Page the rail on the press, before drawing the new tab range. No MouseUp or control ID is needed.
         if (e.type == EventType.MouseDown && GUI.enabled && GUIUtility.hotControl == 0 &&
             _methodTabs.TurnOnPress(panel, methods.Length, e.type, e.button, e.mousePosition)) e.Use();
 
+        Rect close = panel.CloseButton(_methodTabs.Page, methods.Length);
+        if (NeiSkin.IconButton(close, "close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)), maxIconSize: 12f))
+        {
+            CloseCurrentLayer();
+            return -1;
+        }
+
+        int pageCount = panel.TabPageCount(methods.Length);
         int start = panel.TabPageStart(_methodTabs.Page);
         int end = panel.TabPageEnd(_methodTabs.Page, methods.Length);
         if (pageCount > 1)

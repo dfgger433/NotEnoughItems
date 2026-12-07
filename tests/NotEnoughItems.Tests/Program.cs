@@ -503,11 +503,12 @@ static void InspectorLayout()
             "The inset method and page controls align with the diagram area below them.");
         var firstTab = recipe.Tab(0);
         var lastTab = recipe.Tab(recipe.TabsPerPage - 1);
-        Check(ContainsRect(recipe.NavigationBounds, recipe.Back) && ContainsRect(recipe.NavigationBounds, recipe.Close) &&
+        var close = recipe.CloseButton(0, recipe.TabsPerPage + 1);
+        Check(ContainsRect(recipe.NavigationBounds, recipe.Back) && ContainsRect(recipe.NavigationBounds, close) &&
             ContainsRect(recipe.NavigationBounds, firstTab) && ContainsRect(recipe.NavigationBounds, lastTab) &&
             ContainsRect(recipe.Frame, recipe.Method) &&
             !recipe.Back.Overlaps(firstTab) && !recipe.Back.Overlaps(recipe.Method) &&
-            !recipe.Close.Overlaps(lastTab) && !recipe.Close.Overlaps(recipe.Method) &&
+            !close.Overlaps(lastTab) && !close.Overlaps(recipe.Method) &&
             recipe.PreviousMethod.xMin == recipe.Pages.xMin && recipe.NextMethod.xMax == recipe.Pages.xMax,
             "The lower arrows share inset edges; the tabs, Back, and Close stay in the protected header.");
         var diagram = RecipePanelLayout.DiagramArea(recipe.Content, 0);

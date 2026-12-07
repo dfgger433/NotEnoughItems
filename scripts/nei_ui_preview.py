@@ -232,14 +232,14 @@ class Preview:
         self.fill(method, "#a5a6ac")
         self.fill(pages, "#a5a6ac")
         self.button(Rect(x + 2, y + 2, 16, 20), "back", maximum=12)
-        self.button(Rect(bounds.right - 18, y + 2, 16, 20), "close", maximum=12)
+        tab = self.record("recipe_tab", Rect(x + 36, y, 24, 24))
+        self.button(Rect(tab.right + 2, y + 2, 16, 20), "close", maximum=12)
         for bar, title, color in [(method, self.lang["method.crafting"], DARK),
                                   (pages, self.lang["recipe.page"].format(1, 1), INK)]:
             self.button(Rect(left, bar.y, 18, 19), "previous", enabled=False)
             self.button(Rect(right - 18, bar.y, 18, 19), "next", enabled=False)
             self.label(Rect(left + 18, bar.y, bar.w - 36, 19), title, color, shadow=bar == pages)
 
-        tab = self.record("recipe_tab", Rect(x + 36, y, 24, 24))
         seam = top + transparent + 1
         src = self.textures.frame("recipe_tab_selected")
         stripe = c["RecipeTabHighlightRow"]

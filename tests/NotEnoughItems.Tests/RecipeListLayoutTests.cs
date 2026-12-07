@@ -17,7 +17,7 @@ internal static class RecipeListLayoutTests
         Check(pages.Count == 1 && pages.Range(0) == (0, 1));
 
         var panel = new RecipePanelLayout(new Rect(13, 5, 250, 440));
-        Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.Close.center) &&
+        Check(panel.Bounds.Contains(panel.Back.center) && panel.Bounds.Contains(panel.CloseButton(0, 0).center) &&
             panel.Bounds.Contains(panel.Method.center) && panel.Bounds.Contains(panel.Pages.center) &&
             panel.Bounds.Contains(panel.Content.center));
         var slot = panel.Tab(0);
@@ -57,18 +57,26 @@ internal static class RecipeListLayoutTests
         foreach (float width in new[] { 104f, 120.5f, 140f, 180f, 228f })
         {
             var layout = new RecipePanelLayout(new Rect(13.3f, 0, width, 400));
+            var emptyClose = layout.CloseButton(0, 0);
+            Check(Near(layout.Bounds.xMax - emptyClose.xMax, 2f), "Close stays in the corner when there are no tabs.");
             for (int visible = 1; visible <= layout.TabsPerPage; visible++)
             {
-                var (left, right) = layout.TabArrows(1, layout.TabsPerPage + visible);
-                Check(layout.Back.size == new Vector2(16f, 20f) && layout.Back.xMax < left.xMin &&
-                    layout.Close.size == layout.Back.size && Near(layout.Close.yMin, layout.Back.yMin) &&
-                    Near(layout.Bounds.xMax - layout.Close.xMax, layout.Back.xMin - layout.Bounds.xMin) &&
-                    right.xMax < layout.Close.xMin &&
-                    left.size == new Vector2(16f, 20f) && right.size == left.size && Near(Mathf.Min(right.xMax, layout.Bounds.xMax), right.xMax) &&
-                    left.yMin == layout.Bounds.yMin + 2f && right.yMin == left.yMin &&
+                int methodCount = layout.TabsPerPage + visible;
+                var (left, right) = layout.TabArrows(1, methodCount);
+                var close = layout.CloseButton(1, methodCount);
+                float backGap = left.xMin - layout.Back.xMax;
+                Check(layout.Back.size == new Vector2(16f, 20f) && Near(backGap, 2f) &&
+                    close.size == layout.Back.size && Near(close.yMin, layout.Back.yMin) &&
+                    Near(close.xMin - right.xMax, backGap) && close.xMax <= layout.Bounds.xMax &&
+                    left.size == layout.Back.size && right.size == left.size &&
+                    Near(left.yMin, layout.Back.yMin) && Near(right.yMin, layout.Back.yMin) &&
                     layout.NavigationBounds.Contains(left.center) && layout.NavigationBounds.Contains(right.center) &&
-                    layout.NavigationBounds.Contains(layout.Close.center),
-                    "Both paging controls retain the narrow 16×20 positions beside the visible tab range and leave Back and Close clear.");
+                    layout.NavigationBounds.Contains(close.center),
+                    "Close follows the next-page arrow with the same gap as Back, including on a partial page.");
+                var unpagedClose = layout.CloseButton(0, visible);
+                Check(Near(unpagedClose.xMin - layout.Tab(visible - 1).xMax, backGap) &&
+                    unpagedClose.xMax <= layout.Bounds.xMax,
+                    "A single page places Close directly after its last tab.");
 
                 float edge = left.xMax;
                 for (int i = 0; i < visible; i++)

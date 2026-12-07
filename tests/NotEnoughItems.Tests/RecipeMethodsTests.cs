@@ -120,9 +120,11 @@ internal static class RecipeMethodsTests
                 panel.TabPageEnd(pager.Page, partialThirdPage.Length) - panel.TabPageStart(pager.Page) == 1,
                 "Previous from the first page wraps backward to a partial third page, not forward to the second.");
             var (_, partialNext) = panel.TabArrows(pager.Page, partialThirdPage.Length);
+            var close = panel.CloseButton(pager.Page, partialThirdPage.Length);
             Check((capacity == 1 || !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, next)) &&
-                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, panel.Tab(0).center) && pager.Page == 2,
-                "The old full-page button position and the adjacent tab are not hits on a partial page.");
+                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, panel.Tab(0).center) &&
+                !pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, close.center) && pager.Page == 2,
+                "Only the relocated arrow turns a partial page. The adjacent tab and Close are separate hits.");
             Check(pager.TurnOnPress(panel, partialThirdPage.Length, EventType.MouseDown, 0, partialNext.center) && pager.Page == 0,
                 "The relocated next button beside the last visible tab wraps to the first page.");
         }
