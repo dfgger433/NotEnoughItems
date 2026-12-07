@@ -1,2 +1,2 @@
-Centered the crafting method strip rather than its visible tabs. Tabs fill from the left even on a short page, and the paging arrows stay in place in the recipe inspector and debug preview.
-配方查询和调试预览只居中制作方式的显示区域；页签从左端依次排列，不足一页时也不往中间移，翻页箭头位置保持不变。
+Crafting chains now color outputs and recipe materials separately. Stocked slots are unmarked. Green outputs can be crafted now, yellow outputs need a prerequisite first, and red outputs are blocked at their own step. Recipe materials are yellow if they need crafting and red if missing. Plain bookmarks no longer count as owned stock for these statuses.
+合成链分别标记待制作产物和配方材料：库存已满足时不着色；产物可直接制作时为绿色，需要先做其他物品时为黄色，本步无法制作时为红色；配方材料仅在需要合成时为黄色、仍缺时为红色。普通书签不算作实际库存。

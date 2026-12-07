@@ -1689,12 +1689,14 @@ static void ChainShortageVisualsAndBottleneckSteps()
         var blockersOfArmor = ((System.Collections.IEnumerable)Prop(steps[2], "UpstreamBlockers")).Cast<int>().ToArray();
         Check(blockersOfArmor.SequenceEqual(new[] { 0 }), "Transitive downstream steps point directly to root bottleneck #1.");
 
-        // 2. Bookmark sidebar cells color missing inputs red (not green), mark upstream-blocked outputs amber, and keep IsNetProduct for folded groups.
+        // 2. Production statuses and recipe material statuses use different rules.
         Color shortageTint = (Color)windowType.GetField("BookmarkShortageTint", staticFlags)!.GetValue(null)!;
         Color upstreamTint = (Color)windowType.GetField("BookmarkUpstreamTint", staticFlags)!.GetValue(null)!;
-        Color materialTint = (Color)windowType.GetField("BookmarkMaterialTint", staticFlags)!.GetValue(null)!;
+        Color readyTint = (Color)windowType.GetField("BookmarkReadyTint", staticFlags)!.GetValue(null)!;
         var cellsFor = windowType.GetMethod("CellsForBookmark", instance)!;
         object[] Cells(object entry) => ((System.Collections.IEnumerable)cellsFor.Invoke(window, [entry, false, true])!).Cast<object>().ToArray();
+        void AssertStatus(object cell, string alert, Color? tint, string message) =>
+            Check(Equals(Prop(cell, "Tint"), tint) && Prop(cell, "Alert").ToString() == alert, message);
 
         var smeltCells = Cells(smeltEntry);
         Check(Equals(Prop(smeltCells[0], "Tint"), shortageTint) && Prop(smeltCells[0], "Alert").ToString() == "Missing" &&
@@ -1705,9 +1707,9 @@ static void ChainShortageVisualsAndBottleneckSteps()
             "Short input slot is tinted red (never green) and reports Have / Need / Short plus step #1.");
 
         var pressCells = Cells(pressEntry);
-        Check(Equals(Prop(pressCells[0], "Tint"), upstreamTint) && Prop(pressCells[0], "Alert").ToString() == "BlockedUpstream" &&
-            Equals(Prop(pressCells[2], "Tint"), materialTint) && Prop(pressCells[2], "Alert").ToString() == "None",
-            "Step #2 output is amber (upstream-blocked) while its satisfied Machine Oil input stays green.");
+        AssertStatus(pressCells[0], "BlockedUpstream", upstreamTint, "Production: the press waits for another recipe.");
+        AssertStatus(pressCells[1], "BlockedUpstream", upstreamTint, "Materials: the ingot slot is yellow because it needs crafting.");
+        AssertStatus(pressCells[2], "None", null, "Materials: stocked Machine Oil has no color or alert.");
 
         var forgeCells = Cells(forgeEntry);
         Check((bool)Prop(forgeCells[0], "IsNetProduct") && Equals(Prop(forgeCells[0], "Tint"), upstreamTint) &&
@@ -1742,11 +1744,43 @@ static void ChainShortageVisualsAndBottleneckSteps()
         catalog.RegisterRecipe(unrelated);
         addMethod.Invoke(book, ["0", Key(unrelated), 1, "g", true, "item:unrelated", true]);
         Invalidate();
-        Check((string)Prop(Cells(forgeEntry)[0], "Details") == "Can craft",
-            "A ready target shows only the result even when another target in the group lacks stock.");
+        Check((string)Prop(Cells(forgeEntry)[0], "Details") == "Craft prerequisites first",
+            "When the route can run, the target hover still explains that prerequisites must be made first.");
         book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book,
             [((System.Collections.IEnumerable)book.GetType().GetMethod("Page", instance)!.Invoke(book, ["0"])!).Cast<object>()
                 .Single(entry => (string)Prop(entry, "Id") == Key(unrelated))]);
+        // Production: a leaf is green when it can run, and its consumer remains yellow
+        // until enough intermediate stock actually exists.
+        Invalidate();
+        AssertStatus(Cells(smeltEntry)[0], "Ready", readyTint, "Production: sufficient ore makes the leaf green.");
+        AssertStatus(Cells(pressEntry)[0], "BlockedUpstream", upstreamTint, "Production: a ready upstream recipe still needs to run first.");
+        stock["item:ingot"] = 1;
+        Invalidate();
+        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", upstreamTint, "Materials: partial inventory plus planned supply is yellow.");
+        stock["item:ingot"] = 2;
+        Invalidate();
+        AssertStatus(Cells(pressEntry)[0], "Ready", readyTint, "Production: stocked prerequisites make the press green.");
+        AssertStatus(Cells(pressEntry)[1], "None", null, "Materials: sufficient on-hand ingots remove the yellow status.");
+        AssertStatus(Cells(smeltEntry)[0], "None", null, "Production: no status when existing ingots replaced all smelting.");
+
+        stock["item:armor"] = 1;
+        stock.Remove("item:hammer");
+        Invalidate();
+        AssertStatus(Cells(forgeEntry)[0], "None", null, "Production: an already-owned result has no status even with missing inputs.");
+        Check(string.IsNullOrEmpty((string?)Prop(Cells(forgeEntry)[0], "Details")), "An already-owned result has no production hint.");
+        AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "Materials: a missing tool still has its own red status.");
+        var toolBookmark = addMethod.Invoke(book, ["0", "item:hammer", 1, "g", false, null, false])!;
+        Invalidate();
+        AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "Materials: an item bookmark is not a replacement for an owned tool.");
+        book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [toolBookmark]);
+        var nearby = (Dictionary<string, int>)Field(window, "_bookmarkNearby")!;
+        stock.Remove("item:armor");
+        nearby["item:armor"] = 1;
+        Invalidate();
+        AssertStatus(Cells(forgeEntry)[0], "Missing", shortageTint, "Production: nearby output does not count toward owned stock.");
+        nearby.Clear();
+        stock["item:hammer"] = 1;
+        stock.Remove("item:ingot");
         stock["item:ore"] = 1;
         Invalidate();
 

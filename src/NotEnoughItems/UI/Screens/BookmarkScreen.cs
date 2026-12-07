@@ -542,7 +542,7 @@ internal sealed partial class NeiWindow
         {
             BookmarkSlotAlert ungroupedAlert = BookmarkGroupAlert("");
             Color underline = ungroupedAlert == BookmarkSlotAlert.Missing ? new Color32(232, 93, 83, 255) :
-                ungroupedAlert == BookmarkSlotAlert.BlockedUpstream ? new Color32(227, 162, 59, 255) :
+                ungroupedAlert == BookmarkSlotAlert.BlockedUpstream ? new Color32(230, 199, 72, 255) :
                 new Color32(87, 175, 103, 255);
             NeiSkin.BookmarkTint(new Rect(middle.x + 3, middle.yMax - 3, middle.width - 6, 1.5f), underline);
         }

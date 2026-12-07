@@ -49,7 +49,7 @@ internal sealed class BookmarkChainBalanceEntry
 
 /// <summary>A typed material amount in the summary or one recipe step.</summary>
 internal sealed class BookmarkChainBalanceAmount(string itemId, double quantity, double netQuantity, double availableQuantity,
-    bool liquid, bool requirement = false, RecipeIngredient? ingredient = null, int ingredientIndex = -1)
+    bool liquid, bool requirement = false, RecipeIngredient? ingredient = null, int ingredientIndex = -1, double plannedSupply = 0)
 {
     /// <summary>The item, liquid, or generic requirement browse ID.</summary>
     public string ItemId { get; } = itemId;
@@ -57,8 +57,10 @@ internal sealed class BookmarkChainBalanceAmount(string itemId, double quantity,
     public double Quantity { get; } = quantity;
     /// <summary>External input or remaining output for a step; categorized amount for a summary row.</summary>
     public double NetQuantity { get; } = netQuantity;
-    /// <summary>Supply from bookmarked or carried materials; step inputs also include in-chain production.</summary>
+    /// <summary>Allocated supply for an input, or unused physical stock credited to a step output.</summary>
     public double AvailableQuantity { get; } = availableQuantity;
+    /// <summary>Amount at this ingredient slot allocated from recipe output that has yet to be made.</summary>
+    internal double PlannedSupply { get; } = plannedSupply;
     /// <summary>Whether the amount is in liquid units.</summary>
     public bool IsLiquid { get; } = liquid;
     /// <summary>Whether a generic requirement has no concrete item selected.</summary>
@@ -149,6 +151,12 @@ internal static class BookmarkChainBalance
     public static BookmarkChainBalanceResult Calculate(Catalog catalog, IEnumerable<BookmarkChainBalanceEntry> entries,
         IReadOnlyDictionary<string, int>? available = null, IReadOnlyCollection<string>? favoriteMaterials = null) =>
         new Calculator(catalog, entries, ToDouble(available), favoriteMaterials: favoriteMaterials).Run(null, 0);
+
+    // In the live status display, a plain bookmark is not an owned item.
+    internal static BookmarkChainBalanceResult CalculateStatusBalance(Catalog catalog, IEnumerable<BookmarkChainBalanceEntry> entries,
+        IReadOnlyDictionary<string, int> available, IReadOnlyDictionary<string, int> nearby, IReadOnlyCollection<string> favoriteMaterials) =>
+        new Calculator(catalog, entries, ToDouble(available), craftMode: true, favoriteMaterials: favoriteMaterials,
+            nearbyForDisplay: ToDouble(nearby)).Run(null, 0);
 
     /// <summary>
     /// Creates a pure crafting plan from one bookmark group. Unlike <see cref="Calculate"/>,
@@ -293,6 +301,7 @@ internal static class BookmarkChainBalance
         private readonly Dictionary<string, List<Output>> _producers = new(Ids);
         private readonly Dictionary<string, double> _bookmarked = new(Ids);
         private readonly Dictionary<string, double> _available = new(Ids);
+        private readonly Dictionary<string, double> _nearbyForDisplay = new(Ids);
         private readonly HashSet<string> _useCarriedFirst = new(Ids);
         private readonly Dictionary<string, double> _production = new(Ids);
         private readonly Dictionary<string, double> _reserved = new(Ids);
@@ -308,7 +317,7 @@ internal static class BookmarkChainBalance
 
         internal Calculator(Catalog catalog, IEnumerable<BookmarkChainBalanceEntry> entries,
             IReadOnlyDictionary<string, double>? available = null, bool craftMode = false,
-            IReadOnlyCollection<string>? favoriteMaterials = null)
+            IReadOnlyCollection<string>? favoriteMaterials = null, IReadOnlyDictionary<string, double>? nearbyForDisplay = null)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _craftMode = craftMode;
@@ -318,6 +327,15 @@ internal static class BookmarkChainBalance
                 foreach (var pair in available)
                     if (!string.IsNullOrWhiteSpace(pair.Key) && pair.Value > 0)
                         Add(_available, Normalize(pair.Key), pair.Value);
+
+            if (nearbyForDisplay != null)
+                foreach (var pair in nearbyForDisplay)
+                    if (!string.IsNullOrWhiteSpace(pair.Key) && pair.Value > 0)
+                    {
+                        string key = Normalize(pair.Key);
+                        Add(_nearbyForDisplay, key, pair.Value);
+                        Add(_available, key, pair.Value);
+                    }
 
             int index = -1;
             foreach (var entry in entries)
@@ -690,6 +708,7 @@ internal static class BookmarkChainBalance
                 foreach (var pair in _available) Add(initial, pair.Key, pair.Value);
             var carried = _targetOnly && !_craftMode ? new Dictionary<string, double>(Ids) :
                 new Dictionary<string, double>(_available, Ids);
+            var nearby = new Dictionary<string, double>(_nearbyForDisplay, Ids);
             var required = new Dictionary<(string Key, bool Catalyst), Total>();
 
             foreach (var node in active)
@@ -708,8 +727,12 @@ internal static class BookmarkChainBalance
                 onHand += Take(carried, input.Key, external - bookmarked - onHand);
                 double available = bookmarked + onHand;
                 if (bookmarked > Epsilon) _links.Add(new(null, input.Owner.Index, input.ItemId, bookmarked, false));
-                if (onHand > Epsilon) _links.Add(new(null, input.Owner.Index, input.ItemId, onHand, true));
-                input.Amount = input.CreateAmount(gross, external, available + internalSupply);
+                if (onHand > Epsilon)
+                {
+                    Take(nearby, input.Key, onHand);
+                    _links.Add(new(null, input.Owner.Index, input.ItemId, onHand, true));
+                }
+                input.Amount = input.CreateAmount(gross, external, available + internalSupply, internalSupply);
                 Accumulate(input, external, available);
             }
             // Retained tools are reused by every slot and every batch of a recipe, matching the
@@ -722,13 +745,15 @@ internal static class BookmarkChainBalance
                 double stock = At(initial, first.Key) + At(carried, first.Key);
                 // A retained copy is never consumed, so ask for production only when no real
                 // copy exists; taking it once keeps the producer link and its batches correct.
-                bool available = stock > Epsilon || TakeProduction(first, 1, consume: false) > Epsilon;
+                double planned = stock > Epsilon ? 0 : TakeProduction(first, 1, consume: false);
+                double supplied = stock > Epsilon ? 1 : planned;
                 foreach (var input in group)
-                    input.Amount = input.CreateAmount(1, available ? 0 : 1, available ? 1 : 0);
+                    input.Amount = input.CreateAmount(1, supplied > Epsilon ? 0 : 1, supplied, planned);
                 var key = (first.Key, true);
                 if (!required.TryGetValue(key, out var total)) required[key] = total = new Total(first);
                 total.Quantity = Math.Max(total.Quantity, 1);
-                if (!available) total.Missing = Math.Max(total.Missing, 1);
+                total.Missing = Math.Max(total.Missing, 1 - supplied);
+                total.PlannedSupply = Math.Max(total.PlannedSupply, planned);
             }
 
             var results = OutputAmounts(active.Where(node => node.IsResult));
@@ -739,12 +764,17 @@ internal static class BookmarkChainBalance
                     "chain.diag.no_concrete_item", total.Input.ItemId, total.Input.Owner.Recipe.Id));
             var steps = OrderSteps(active).Select(node => new BookmarkChainBalanceStep(node.Index, node.Recipe, node.Batches,
                 Array.AsReadOnly(node.Inputs.Select(input => input.Amount!).ToArray()), Array.AsReadOnly(node.Outputs.Select(output =>
-                    new BookmarkChainBalanceAmount(output.Key, output.Yield * node.Batches, output.Remaining, 0, output.RecipeOutput.IsLiquid)).ToArray()), node.IsResult)).ToArray();
+                    new BookmarkChainBalanceAmount(output.Key, output.Yield * node.Batches, output.Remaining,
+                        // Only unallocated carried items count as owned outputs, never nearby inputs.
+                        Take(carried, output.Key, Math.Min(output.Remaining,
+                            Math.Max(0, At(carried, output.Key) - At(nearby, output.Key)))),
+                        output.RecipeOutput.IsLiquid)).ToArray()), node.IsResult)).ToArray();
             foreach (var node in active)
                 foreach (var output in node.Outputs.Where(o => o.Reserved > Epsilon))
                     _links.Add(new(node.Index, null, output.Key, output.Reserved, false));
             return new(results,
-                Array.AsReadOnly(inputs.Select(total => total.Input.CreateAmount(total.Quantity, total.Quantity, total.Quantity - total.Missing)).ToArray()), surplus,
+                Array.AsReadOnly(inputs.Select(total => total.Input.CreateAmount(total.Quantity, total.Quantity,
+                    total.Quantity - total.Missing, total.PlannedSupply)).ToArray()), surplus,
                 Array.AsReadOnly(inputs.Where(total => total.Missing > Epsilon).Select(total => total.Input.CreateAmount(total.Missing, total.Missing, 0)).ToArray()),
                 Array.AsReadOnly(steps), _diagnostics.AsReadOnly(), _resultEntryIndices.OrderBy(i => i).ToArray(), _links.AsReadOnly());
 
@@ -865,8 +895,8 @@ internal static class BookmarkChainBalance
         internal Node[] Producers { get; set; } = Array.Empty<Node>();
         internal BookmarkChainBalanceAmount? Amount { get; set; }
 
-        internal BookmarkChainBalanceAmount CreateAmount(double quantity, double net, double available) =>
-            new(ItemId, quantity, Math.Max(0, net), Math.Max(0, available), Ingredient.IsLiquid, IsRequirement, Ingredient, Index);
+        internal BookmarkChainBalanceAmount CreateAmount(double quantity, double net, double available, double plannedSupply = 0) =>
+            new(ItemId, quantity, Math.Max(0, net), Math.Max(0, available), Ingredient.IsLiquid, IsRequirement, Ingredient, Index, plannedSupply);
     }
 
     private sealed class Total(Input input)
@@ -874,5 +904,6 @@ internal static class BookmarkChainBalance
         internal Input Input { get; } = input;
         internal double Quantity { get; set; }
         internal double Missing { get; set; }
+        internal double PlannedSupply { get; set; }
     }
 }

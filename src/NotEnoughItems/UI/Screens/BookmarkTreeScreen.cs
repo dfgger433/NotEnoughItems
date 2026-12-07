@@ -123,7 +123,7 @@ internal sealed partial class NeiWindow
                     : L("chain.tree.plan_notes_count", plan.Diagnostics.Count);
             if (NeiSkin.Button(bannerRect, banner)) SelectTreeView(TreeView.Bill);
             NeiSkin.BookmarkTint(new Rect(bannerRect.x, bannerRect.yMax - 2f, bannerRect.width, 2f),
-                status.HasShortage ? new Color32(232, 93, 83, 255) : new Color32(227, 162, 59, 255));
+                status.HasShortage ? new Color32(232, 93, 83, 255) : new Color32(230, 199, 72, 255));
             y += 25;
         }
 
@@ -305,19 +305,18 @@ internal sealed partial class NeiWindow
             BookmarkBook.Entry? bookmark = step.EntryIndex >= 0 && step.EntryIndex < entries.Length ? entries[step.EntryIndex] : null;
             foreach (var input in step.Inputs)
             {
-                double supplied = Math.Max(0, input.AvailableQuantity - (input.Quantity - input.NetQuantity));
-                double missing = Math.Max(0, input.Quantity - input.AvailableQuantity);
-                bool shortInput = missing > 1e-7;
-                string note = L("chain.tree.input_breakdown", TreeQty(input, input.Quantity - input.NetQuantity),
-                    TreeQty(input, supplied), TreeQty(input, missing));
+                var alert = BookmarkChainStatus.MaterialAlert(input);
+                string note = L("chain.tree.input_breakdown", TreeQty(input, input.PlannedSupply),
+                    TreeQty(input, input.AvailableQuantity - input.PlannedSupply), TreeQty(input, BookmarkChainStatus.ShortageOf(input)));
                 if (input.IsCatalyst) note = L("chain.tree.retained_input", note);
                 _treeRows.Add(new TreeRow(TreeAmountTitle(input), note, input.ItemId, ingredient: input.Ingredient,
                     entry: input.Ingredient?.MatchesAny == true ? bookmark : null, ingredientIndex: input.IngredientIndex,
-                    alert: shortInput ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None));
+                    alert: alert));
             }
             TreeHeading(L("chain.tree.outputs"));
             foreach (var output in step.Outputs)
-                _treeRows.Add(new TreeRow(TreeAmountTitle(output), L("chain.tree.output_remaining", TreeQty(output, output.NetQuantity)), output.ItemId));
+                _treeRows.Add(new TreeRow(TreeAmountTitle(output), L("chain.tree.output_remaining", TreeQty(output, output.NetQuantity)),
+                    output.ItemId, alert: stepStatus?.OutputAlertFor(output) ?? BookmarkSlotAlert.None));
         }
         FilterTreeRows();
 
@@ -327,7 +326,8 @@ internal sealed partial class NeiWindow
             foreach (var amount in amounts)
             {
                 if (first) { TreeHeading(heading); first = false; }
-                bool shortItem = stock && BookmarkChainStatus.IsShort(amount);
+                var alert = stock ? BookmarkChainStatus.MaterialAlert(amount) : BookmarkSlotAlert.None;
+                bool shortItem = alert == BookmarkSlotAlert.Missing;
                 string note = stock ? L("chain.tree.stock_breakdown", TreeQty(amount, amount.AvailableQuantity),
                     TreeQty(amount, amount.Quantity - amount.AvailableQuantity)) : heading;
                 if (shortItem)
@@ -335,8 +335,8 @@ internal sealed partial class NeiWindow
                     var blocked = status.BlockedStepsFor(amount);
                     if (blocked.Count > 0) note += "  ·  " + L("chain.status.blocks_steps", FormatStepRefs(blocked));
                 }
-                _treeRows.Add(new TreeRow(TreeAmountTitle(amount), note, amount.ItemId, ingredient: amount.Ingredient,
-                    alert: shortItem ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None));
+                else if (alert == BookmarkSlotAlert.BlockedUpstream) note = L("chain.status.input_needs_crafting");
+                _treeRows.Add(new TreeRow(TreeAmountTitle(amount), note, amount.ItemId, ingredient: amount.Ingredient, alert: alert));
             }
         }
     }
@@ -362,10 +362,11 @@ internal sealed partial class NeiWindow
                     if (id != step.EntryIndex) target = id;
                     label = $"#{i + 1}  {plan.Steps[i].Recipe.Name}";
                     if (id == step.EntryIndex) label = L("chain.tree.loop", label);
-                    if (incoming && status.ForOrdinal(i) is { OutputAlert: not BookmarkSlotAlert.None } producerStatus)
+                    if (incoming)
                     {
-                        linkAlert = producerStatus.OutputAlert;
-                        statusSuffix = "  ·  " + DescribeStepShortStatus(status, producerStatus);
+                        linkAlert = BookmarkSlotAlert.BlockedUpstream;
+                        if (status.ForOrdinal(i) is { } producer && producer.Health != BookmarkChainStepHealth.Ready)
+                            statusSuffix = "  ·  " + DescribeStepShortStatus(status, producer);
                     }
                 }
                 else label = !incoming ? L("chain.tree.final_reservation") : edge.FromCarried ? L("chain.tree.carried_stock") : L("chain.tree.bookmarked_stock");
@@ -444,7 +445,7 @@ internal sealed partial class NeiWindow
                 var rect = new Rect(0, i * pitch, content.width, pitch - 1);
                 if (row.Heading)
                 {
-                    NeiSkin.BookmarkTint(new Rect(1, rect.y + 21, 12, 2), BookmarkMaterialTint);
+                    NeiSkin.BookmarkTint(new Rect(1, rect.y + 21, 12, 2), BookmarkReadyTint);
                     NeiSkin.Label(new Rect(18, rect.y + 9, rect.width - 20, 25), row.Title);
                     continue;
                 }
@@ -457,15 +458,20 @@ internal sealed partial class NeiWindow
                 }
                 else if (row.Alert == BookmarkSlotAlert.BlockedUpstream)
                 {
-                    NeiSkin.BookmarkTint(rect, new Color32(198, 140, 48, 44));
-                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(227, 162, 59, 255));
+                    NeiSkin.BookmarkTint(rect, new Color32(211, 181, 59, 44));
+                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(230, 199, 72, 255));
+                }
+                else if (row.Alert == BookmarkSlotAlert.Ready)
+                {
+                    NeiSkin.BookmarkTint(rect, new Color32(83, 175, 112, 44));
+                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(91, 164, 111, 255));
                 }
                 if (hover) NeiSkin.Slot(rect, true);
                 float indent = Math.Min(row.Depth, 6) * 7;
                 if (indent > 0)
                 {
-                    NeiSkin.BookmarkTint(new Rect(indent - 4, rect.y - 1, 1, 19), BookmarkMaterialTint);
-                    NeiSkin.BookmarkTint(new Rect(indent - 4, rect.y + 17, 7, 1), BookmarkMaterialTint);
+                    NeiSkin.BookmarkTint(new Rect(indent - 4, rect.y - 1, 1, 19), BookmarkReadyTint);
+                    NeiSkin.BookmarkTint(new Rect(indent - 4, rect.y + 17, 7, 1), BookmarkReadyTint);
                 }
                 float start = indent + 4;
                 if (row.Item != null)

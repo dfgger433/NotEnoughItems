@@ -16,7 +16,8 @@ internal enum BookmarkChainStepHealth
 internal enum BookmarkSlotAlert
 {
     None,
-    BlockedUpstream,
+    Ready,
+    BlockedUpstream, // Another recipe must run first, even if it is ready now.
     Missing,
 }
 
@@ -37,7 +38,7 @@ internal sealed class BookmarkChainInputShortage(string itemId, double required,
 
 /// <summary>Bottleneck diagnosis for one planned recipe step.</summary>
 internal sealed class BookmarkChainStepStatus(int ordinal, BookmarkChainBalanceStep step,
-    IReadOnlyList<BookmarkChainInputShortage> directShortages, IReadOnlyList<int> upstreamBlockers)
+    IReadOnlyList<BookmarkChainInputShortage> directShortages, IReadOnlyList<int> upstreamBlockers, bool invalid)
 {
     internal int Ordinal { get; } = ordinal;
     internal int Number => Ordinal + 1;
@@ -48,12 +49,18 @@ internal sealed class BookmarkChainStepStatus(int ordinal, BookmarkChainBalanceS
     internal BookmarkChainStepHealth Health => DirectShortages.Count > 0 ? BookmarkChainStepHealth.BlockedHere :
         UpstreamBlockers.Count > 0 ? BookmarkChainStepHealth.BlockedUpstream : BookmarkChainStepHealth.Ready;
 
-    internal BookmarkSlotAlert OutputAlert => Health switch
+    // Production readiness is independent of the diagnostic health of ancestors.
+    internal BookmarkSlotAlert OutputAlertFor(BookmarkChainBalanceAmount? output)
     {
-        BookmarkChainStepHealth.BlockedHere => BookmarkSlotAlert.Missing,
-        BookmarkChainStepHealth.BlockedUpstream => BookmarkSlotAlert.BlockedUpstream,
-        _ => BookmarkSlotAlert.None,
-    };
+        if (output == null || output.NetQuantity > 0 && output.AvailableQuantity >= output.NetQuantity)
+            return BookmarkSlotAlert.None;
+        if (invalid || DirectShortages.Count > 0) return BookmarkSlotAlert.Missing;
+        return WaitsForProduction ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.Ready;
+    }
+
+    internal BookmarkSlotAlert OutputAlert => OutputAlertFor(Step.Outputs.FirstOrDefault());
+
+    internal bool WaitsForProduction => Step.Inputs.Any(input => input.PlannedSupply > 1e-7);
 }
 
 /// <summary>Identifies missing-item deficits and exact bottleneck positions across a balanced crafting chain.</summary>
@@ -105,6 +112,15 @@ internal sealed class BookmarkChainStatus
 
     internal static bool IsShort(BookmarkChainBalanceAmount amount) => ShortageOf(amount) > 0d;
 
+    // Materials never show green: they are stocked, owed by a recipe, or still missing.
+    internal static BookmarkSlotAlert MaterialAlert(BookmarkChainBalanceAmount? amount) => amount switch
+    {
+        null => BookmarkSlotAlert.None,
+        _ when IsShort(amount) => BookmarkSlotAlert.Missing,
+        _ when amount.PlannedSupply > Epsilon => BookmarkSlotAlert.BlockedUpstream,
+        _ => BookmarkSlotAlert.None,
+    };
+
     internal BookmarkChainBalanceAmount? TotalInputFor(BookmarkChainBalanceAmount missing) =>
         Plan.Inputs.FirstOrDefault(input => MatchesBucket(input.ItemId, input.IsRequirement, input.IsLiquid, input.IsCatalyst,
             missing.ItemId, missing.IsRequirement, missing.IsLiquid, missing.IsCatalyst));
@@ -151,6 +167,8 @@ internal sealed class BookmarkChainStatus
                 incoming[consumer].Add(producer);
         }
 
+        var invalidEntries = plan.Diagnostics.Where(d => d.Code is BookmarkChainDiagnosticCode.Cycle or BookmarkChainDiagnosticCode.InvalidRecipe)
+            .Select(d => d.EntryIndex).ToHashSet();
         var statuses = new BookmarkChainStepStatus[count];
         var visited = new HashSet<int>();
         var queue = new Queue<int>();
@@ -169,7 +187,8 @@ internal sealed class BookmarkChainStatus
                     if (parent != i && visited.Add(parent)) queue.Enqueue(parent);
             }
             blockers.Sort();
-            statuses[i] = new BookmarkChainStepStatus(i, plan.Steps[i], directByOrdinal[i], blockers);
+            var step = plan.Steps[i];
+            statuses[i] = new BookmarkChainStepStatus(i, step, directByOrdinal[i], blockers, invalidEntries.Contains(step.EntryIndex));
         }
         return new BookmarkChainStatus(plan, statuses);
     }

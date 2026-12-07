@@ -61,8 +61,8 @@ internal static class HelpGuide
                     {
                         new HelpLegendRow(NeiWindow.BookmarkShortageTint, BookmarkSlotAlert.Missing, T("help.chains.legend_missing")),
                         new HelpLegendRow(NeiWindow.BookmarkUpstreamTint, BookmarkSlotAlert.BlockedUpstream, T("help.chains.legend_upstream")),
-                        new HelpLegendRow(NeiWindow.BookmarkMaterialTint, BookmarkSlotAlert.None, T("help.chains.legend_ready_input")),
-                        new HelpLegendRow(NeiWindow.BookmarkProductTint, BookmarkSlotAlert.None, T("help.chains.legend_product")),
+                        new HelpLegendRow(NeiWindow.BookmarkReadyTint, BookmarkSlotAlert.None, T("help.chains.legend_product")),
+                        new HelpLegendRow(Color.clear, BookmarkSlotAlert.None, T("help.chains.legend_ready_input")),
                     }),
                 new HelpSection(T("help.chains.locate_heading"),
                     T("help.chains.locate_body")),
