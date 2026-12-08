@@ -60,8 +60,11 @@ internal static class NativeCampfireFavoritesTests
             object?[] args = favorite ? [catalog, library, Fire, quantity, stock, null, null, new[] { Board }] :
                 [catalog, library, Fire, quantity, stock, null, null];
             plan = methods.Single(m => m.GetParameters().Length == args.Length).Invoke(null, args)!;
-            Check(Rows(plan, "Missing").Length == 0 && Rows(plan, "Diagnostics").Length == 0,
-                "An impossible preferred branch must not introduce shortages or diagnostics into an otherwise feasible order.");
+            var missing = Rows(plan, "Missing");
+            var diagnostics = Rows(plan, "Diagnostics");
+            Check(missing.Length == 0 && diagnostics.Length == 0,
+                $"The {quantity}-fire order has an eligible allocation. Missing: {string.Join(", ", missing.Select(s => $"{Prop<string>(s, "ItemId")} × {Prop<double>(s, "Quantity")}"))}; " +
+                $"diagnostics: {string.Join(", ", diagnostics.Select(d => $"{Prop<object>(d, "Code")}: {Prop<string>(d, "ItemId")}"))}.");
             var route = args[5]!;
             Check(ReferenceEquals(routeForSession.Invoke(null, [route, true]), route), "Offline execution must receive the approved route.");
             var online = ((IEnumerable)routeForSession.Invoke(null, [route, false])!).Cast<object>();
