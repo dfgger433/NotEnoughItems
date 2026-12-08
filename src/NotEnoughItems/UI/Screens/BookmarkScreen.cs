@@ -334,11 +334,6 @@ internal sealed partial class NeiWindow
                         ClickBookmark(current, 1, e.shift, AltHeld(e));
                         e.Use();
                     }
-                    else if (e.type == EventType.MouseDown && e.button == 2)
-                    {
-                        if (_book.Remove(current.Entry)) SaveBookmarks();
-                        e.Use();
-                    }
                 }
                 if (repaint) _bookmarkCells.Add((slot, current));
                 string? details = null;
