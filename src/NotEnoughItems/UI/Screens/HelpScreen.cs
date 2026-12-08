@@ -33,6 +33,7 @@ internal static class HelpGuide
         string toggleKey, string recipeKey, string usageKey, string bookmarkKey, string bookmarksToggleKey)
     {
         string T(string key, params object[] args) => NeiText.Get(key, chinese, args);
+        HelpLegendRow Row(BookmarkSlotAlert alert, string key) => new(NeiWindow.ChainSlotTint(alert) ?? Color.clear, alert, T(key));
         return tab switch
         {
             HelpTab.Basics => new[]
@@ -59,9 +60,10 @@ internal static class HelpGuide
                     T("help.chains.legend_intro"),
                     new[]
                     {
-                        new HelpLegendRow(NeiWindow.BookmarkShortageTint, BookmarkSlotAlert.Missing, T("help.chains.legend_group_missing")),
-                        new HelpLegendRow(NeiWindow.BookmarkReadyTint, BookmarkSlotAlert.Ready, T("help.chains.legend_group_ready")),
-                        new HelpLegendRow(Color.clear, BookmarkSlotAlert.None, T("help.chains.legend_group_satisfied")),
+                        Row(BookmarkSlotAlert.Missing, "help.chains.legend_group_missing"),
+                        Row(BookmarkSlotAlert.Ready, "help.chains.legend_group_ready"),
+                        Row(BookmarkSlotAlert.BlockedUpstream, "help.chains.legend_item_upstream"),
+                        Row(BookmarkSlotAlert.None, "help.chains.legend_group_satisfied"),
                     }),
                 new HelpSection(T("help.chains.locate_heading"),
                     T("help.chains.locate_body")),

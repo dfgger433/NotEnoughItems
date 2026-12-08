@@ -456,7 +456,12 @@ internal sealed partial class NeiWindow
                     NeiSkin.BookmarkTint(rect, new Color32(198, 66, 61, 56));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(232, 93, 83, 255));
                 }
-                else if (row.Alert is BookmarkSlotAlert.BlockedUpstream or BookmarkSlotAlert.Ready)
+                else if (row.Alert == BookmarkSlotAlert.BlockedUpstream)
+                {
+                    NeiSkin.BookmarkTint(rect, new Color32(211, 181, 59, 44));
+                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(230, 199, 72, 255));
+                }
+                else if (row.Alert == BookmarkSlotAlert.Ready)
                 {
                     NeiSkin.BookmarkTint(rect, new Color32(83, 175, 112, 44));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(91, 164, 111, 255));
