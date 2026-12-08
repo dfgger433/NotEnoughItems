@@ -159,20 +159,26 @@ internal static class NeiSkin
         if (CanPaint(rect)) Fill(rect, tint);
     }
 
+    internal static Color? BookmarkStatusColor(BookmarkSlotAlert alert, bool highlighted = false) => alert switch
+    {
+        BookmarkSlotAlert.Missing => Rgb(highlighted ? 0xFF9C93u : 0xE2645Au),
+        BookmarkSlotAlert.Ready => Rgb(highlighted ? 0x96E6A2u : 0x57AF67u),
+        _ => null,
+    };
+
     internal static void BookmarkBracket(Rect rect, bool start, bool end, bool enabled, bool highlighted,
         BookmarkSlotAlert alert = BookmarkSlotAlert.None)
     {
         if (!CanPaint(rect)) return;
         Color tint = !enabled ? Rgb(highlighted ? 0xDAD9E2u : 0x92939Bu) :
-            alert == BookmarkSlotAlert.Missing ? Rgb(highlighted ? 0xFF9C93u : 0xE2645Au) :
-            Rgb(highlighted ? 0x96E6A2u : 0x57AF67u);
+            BookmarkStatusColor(alert, highlighted) ?? (Color)Rgb(highlighted ? 0xDAD9E2u : 0x92939Bu);
         float x = rect.x + 3;
         float top = rect.y + (start ? 2 : 0);
         float bottom = rect.yMax - (end ? 2 : 0);
         Fill(new Rect(x, top, 1.5f, bottom - top), tint);
         if (start) Fill(new Rect(x, top, 6, 1.5f), tint);
         if (end) Fill(new Rect(x, bottom - 1.5f, 6, 1.5f), tint);
-        if (enabled && start && (alert is BookmarkSlotAlert.Missing or BookmarkSlotAlert.BlockedUpstream) && rect.width >= 13f && rect.height >= 8f)
+        if (start && alert == BookmarkSlotAlert.Missing && rect.width >= 13f && rect.height >= 8f)
             Fill(new Rect(x + 7.5f, top, 3f, 3f), tint);
     }
 
