@@ -38,7 +38,7 @@ internal sealed class BookmarkChainInputShortage(string itemId, double required,
 
 /// <summary>Bottleneck diagnosis for one planned recipe step.</summary>
 internal sealed class BookmarkChainStepStatus(int ordinal, BookmarkChainBalanceStep step,
-    IReadOnlyList<BookmarkChainInputShortage> directShortages, IReadOnlyList<int> upstreamBlockers, bool invalid)
+    IReadOnlyList<BookmarkChainInputShortage> directShortages, IReadOnlyList<int> upstreamBlockers, bool invalid, bool invalidUpstream)
 {
     internal int Ordinal { get; } = ordinal;
     internal int Number => Ordinal + 1;
@@ -48,6 +48,9 @@ internal sealed class BookmarkChainStepStatus(int ordinal, BookmarkChainBalanceS
     internal IReadOnlyList<int> UpstreamBlockers { get; } = upstreamBlockers;
     internal BookmarkChainStepHealth Health => DirectShortages.Count > 0 ? BookmarkChainStepHealth.BlockedHere :
         UpstreamBlockers.Count > 0 ? BookmarkChainStepHealth.BlockedUpstream : BookmarkChainStepHealth.Ready;
+
+    /// <summary>Whether this step and all of its required producers can complete the planned work.</summary>
+    internal bool CanComplete => Health == BookmarkChainStepHealth.Ready && !invalid && !invalidUpstream;
 
     // Production readiness is independent of the diagnostic health of ancestors.
     internal BookmarkSlotAlert OutputAlertFor(BookmarkChainBalanceAmount? output)
@@ -177,18 +180,21 @@ internal sealed class BookmarkChainStatus
             visited.Clear();
             queue.Clear();
             var blockers = new List<int>();
+            bool invalidUpstream = false;
             foreach (int upstream in incoming[i])
                 if (visited.Add(upstream)) queue.Enqueue(upstream);
             while (queue.Count > 0)
             {
                 int current = queue.Dequeue();
+                if (invalidEntries.Contains(plan.Steps[current].EntryIndex)) invalidUpstream = true;
                 if (directByOrdinal[current].Count > 0) blockers.Add(current);
                 foreach (int parent in incoming[current])
                     if (parent != i && visited.Add(parent)) queue.Enqueue(parent);
             }
             blockers.Sort();
             var step = plan.Steps[i];
-            statuses[i] = new BookmarkChainStepStatus(i, step, directByOrdinal[i], blockers, invalidEntries.Contains(step.EntryIndex));
+            statuses[i] = new BookmarkChainStepStatus(i, step, directByOrdinal[i], blockers,
+                invalidEntries.Contains(step.EntryIndex), invalidUpstream);
         }
         return new BookmarkChainStatus(plan, statuses);
     }
