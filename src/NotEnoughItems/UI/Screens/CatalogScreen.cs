@@ -62,7 +62,7 @@ internal sealed partial class NeiWindow
             }
         }
         DrawSearch(layout.Search);
-        DrawCatalogQuantity(layout.Quantity, layout.Increase, layout.Decrease);
+        if (layout.Quantity.width > 0f) DrawCatalogQuantity(layout.Quantity, layout.Increase, layout.Decrease);
     }
 
     private bool CatalogSidebarHit(Vector2 pointer)

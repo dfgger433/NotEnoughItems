@@ -4,6 +4,16 @@
 
 ---
 
+## 0.3.3
+
+### English
+- Encode production recipes into local patterns next to the DLL. Order mode expands only those patterns and previews stock allocations, batches and shortages before crafting.
+- Switch between an item list and a connected dependency tree for orders and bookmark chains. The new mode uses Modernity-GTNH pattern icons with the current NEI theme.
+
+### 中文
+- 新增下单模式：将生产配方编码为 DLL 同级目录中的本地样板，下单时只沿已编码的样板展开，制作前可核对库存分配、批数和缺料。
+- 订单与书签合成链均可切换物料清单和连线依赖树；下单按钮使用 Modernity-GTNH 的样板图标，并沿用当前 NEI 主题。
+
 ## 0.3.2
 
 ### English

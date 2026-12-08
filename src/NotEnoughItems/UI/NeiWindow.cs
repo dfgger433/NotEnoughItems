@@ -57,7 +57,9 @@ internal sealed partial class NeiWindow
     private Rect _itemTipSource;
     private float _statusUntil;
     private RecipePanelLayout _recipePanel;
-    private Rect ActiveInspectorBounds => _options ? CurrentOptionsBounds : _helpOpen ? _optionsBounds : !_treeOpen && _open ? _recipePanel.Bounds : _inspector;
+    private Rect OrderTerminalBounds => _orderPage == OrderPage.Amount ? NeiLayout.OrderAmountBounds(_inspector) : _inspector;
+    private Rect ActiveInspectorBounds => _options ? CurrentOptionsBounds : _helpOpen ? _optionsBounds :
+        !_treeOpen && _open ? _recipePanel.Bounds : OrderTerminalVisible ? OrderTerminalBounds : _inspector;
     private Rect RecipeNavigationBounds => _open && !DialogOpen && !_treeOpen && !_layoutEditing && !_plugin.IsCrafting
         ? _recipePanel.NavigationBounds : default;
     private int _expandedRequirement = -1;
@@ -76,13 +78,14 @@ internal sealed partial class NeiWindow
     private bool OrderTerminalVisible => _orderMode && !_open && !_treeOpen && !DialogOpen && !_layoutEditing;
     internal bool ModalOpen => _orderMode || _open || DialogOpen || _treeOpen || _layoutEditing;
     internal bool OrderTerminalHit(Vector2 pointer) => OrderTerminalVisible && !_plugin.IsCrafting &&
-        _inspector.Contains(pointer / Mathf.Max(.01f, _scale));
+        OrderTerminalBounds.Contains(pointer / Mathf.Max(.01f, _scale));
 
     private void ToggleOrderMode()
     {
         bool entering = !_orderMode;
         ResetView(); // The order browser is independent of the recipe/cheat permission switch.
         _orderMode = entering;
+        RefreshCatalogLayout();
         if (entering) ReloadOrderPatterns();
         _skipFocusFrame = true;
     }
@@ -105,7 +108,6 @@ internal sealed partial class NeiWindow
         _bookmarkX = OffsetOption("BookmarkX"); _bookmarkY = OffsetOption("BookmarkY");
         _catalogX = OffsetOption("CatalogX"); _catalogY = OffsetOption("CatalogY");
         _book.Load(_saved.Value);
-        InitOrderTerminal();
 
         ConfigEntry<int> OffsetOption(string key) => LayoutOption(key, 0, -1000, 1000, "Drag offset in thousandths of the viewport. Managed by NEI.");
 
@@ -148,7 +150,7 @@ internal sealed partial class NeiWindow
         _right = NeiLayout.Translate(catalog, _rightOffset);
         _catalogControls = NeiLayout.Translate(catalogControls, _rightOffset);
         _leftTools = new NeiLayout.ToolButtons(NeiLayout.Translate(tools, _leftOffset));
-        _catalogLayout = new NeiLayout.CatalogPanel(_right, _catalogControls, _showHistory.Value);
+        RefreshCatalogLayout();
         _inspector = NeiLayout.InspectorBetween(_center, _left, _right, _width, _height);
         (_optionsBounds, _optionsZoom) = NeiLayout.OptionsBetween(_center, _left, _right, _width, _height);
         _recipePanel = new RecipePanelLayout(Rect.MinMaxRect(_left.xMax + 5, 8, _right.xMin - 5, _height - 8), _width * .5f);
@@ -156,6 +158,9 @@ internal sealed partial class NeiWindow
         ClearChainTip();
         ClearItemTooltipInput();
     }
+
+    private void RefreshCatalogLayout() => _catalogLayout = new NeiLayout.CatalogPanel(
+        _right, _catalogControls, _showHistory.Value, _orderMode);
 
     internal void Hide()
     {
@@ -706,7 +711,7 @@ internal sealed partial class NeiWindow
                 if (_options) DrawOptions(CurrentOptionsBounds);
                 else if (_helpOpen) DrawHelp(_optionsBounds);
                 else if (_treeOpen) DrawBookmarkTree(_inspector);
-                else if (OrderTerminalVisible) DrawOrderTerminal(_inspector);
+                else if (OrderTerminalVisible) DrawOrderTerminal(OrderTerminalBounds);
                 else DrawInspector(_recipePanel);
             }
             FinishDeferredOptionMenuDismiss(wasMouseUp, optionMenuBeforeDraw);

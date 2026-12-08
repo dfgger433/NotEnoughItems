@@ -135,6 +135,7 @@ internal static class NeiAssets
         StatesAtlas or WidgetsAtlas or RecipeBackgroundTexture or DropDownAtlas => (256, 256),
         TextFieldAtlas => (128, 128),
         CheckboxAtlas => (64, 64),
+        SpritesDirectory + "order_pattern.png" or SpritesDirectory + "order_pattern_encoded.png" => (16, 16),
         _ => null
     };
 

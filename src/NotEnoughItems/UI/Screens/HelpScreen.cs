@@ -67,6 +67,7 @@ internal static class HelpGuide
                     }),
                 new HelpSection(T("help.chains.locate_heading"),
                     T("help.chains.locate_body")),
+                new HelpSection(T("order.mode.enter"), T("order.help")),
                 new HelpSection(T("help.chains.order_heading"),
                     T("help.chains.order_body", bookmarkKey)),
             },

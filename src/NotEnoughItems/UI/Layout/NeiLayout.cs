@@ -141,17 +141,18 @@ internal static class NeiLayout
             Settings = new Rect(area.x, y, side, side);
             Bookmarks = new Rect(Settings.xMax + gap, y, side, side);
             Help = new Rect(Bookmarks.xMax + gap, y, side, side);
+            Order = new Rect(Help.xMax + gap, y, side, side);
         }
 
         internal bool Hit(Vector2 pointer, bool showBookmarks) =>
-            Settings.Contains(pointer) || (showBookmarks && Bookmarks.Contains(pointer)) || Help.Contains(pointer);
+            Settings.Contains(pointer) || (showBookmarks && Bookmarks.Contains(pointer)) || Help.Contains(pointer) || Order.Contains(pointer);
     }
 
     internal readonly struct CatalogPanel
     {
         internal readonly Rect Previous, Page, Next, Grid, Search, Quantity, Increase, Decrease, History, HistoryDivider;
 
-        internal CatalogPanel(Rect panel, Rect controls, bool showHistory = true)
+        internal CatalogPanel(Rect panel, Rect controls, bool showHistory = true, bool orderMode = false)
         {
             const float gap = 2f, padding = 3f;
             float panelLeft = panel.x + padding, panelRight = panel.xMax - padding, panelTop = panel.y + 2f;
@@ -179,7 +180,8 @@ internal static class NeiLayout
             Decrease = new Rect(right - buttonWidth, editorTop, buttonWidth, rowHeight);
             Increase = new Rect(Decrease.x - gap - buttonWidth, editorTop, buttonWidth, rowHeight);
             Quantity = new Rect(Increase.x - gap - amountWidth, editorTop, amountWidth, rowHeight);
-            Search = Rect.MinMaxRect(left, editorTop, Quantity.x - gap, editorTop + rowHeight);
+            Search = Rect.MinMaxRect(left, editorTop, orderMode ? right : Quantity.x - gap, editorTop + rowHeight);
+            if (orderMode) Quantity = Increase = Decrease = default; // Order quantities are edited on the amount page.
         }
 
         internal bool Hit(Vector2 pointer, float iconScale, int filteredCount, int page, int visibleHistoryCount)
@@ -197,6 +199,7 @@ internal static class NeiLayout
                         return true;
                 }
             }
+            if (Quantity.width <= 0f) return Search.Contains(pointer);
             Rect controls = Rect.MinMaxRect(Search.xMin, Search.yMin, Decrease.xMax, Mathf.Max(Search.yMax, Decrease.yMax));
             return controls.width > 0f && controls.height > 0f && controls.Contains(pointer);
         }
@@ -220,6 +223,13 @@ internal static class NeiLayout
             inspector.x = Mathf.Clamp(center.center.x - inspector.width / 2, start, end - inspector.width);
         }
         return inspector;
+    }
+
+    // AE2's amount selector is a small dialog, not an empty full-height planning terminal.
+    internal static Rect OrderAmountBounds(Rect inspector)
+    {
+        var size = new Vector2(Mathf.Min(inspector.width, 350f), Mathf.Min(inspector.height, 244f));
+        return new Rect(inspector.center - size * .5f, size);
     }
 
     internal const float OptionsZoom = 1.2f;

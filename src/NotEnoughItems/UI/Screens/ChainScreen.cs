@@ -483,7 +483,7 @@ internal sealed partial class NeiWindow
                 _plugin.OpenCrafting(native);
             return;
         }
-        if (BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
+        if (!_orderMode && BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
         {
             GiveSlot(item, button, "bookmark");
             return;
@@ -765,7 +765,7 @@ internal sealed partial class NeiWindow
     }
 
     private CatalogItem? ChainTipGiveItem(string id, bool isRequirement, int button, bool alt, bool canGive) =>
-        SlotGiveItem(id, button, shift: false, alt, canGive && !isRequirement);
+        SlotGiveItem(id, button, shift: false, alt, !_orderMode && canGive && !isRequirement);
 
     private bool DrawBookmarkChainTip(Vector2 mouse)
     {
@@ -813,7 +813,7 @@ internal sealed partial class NeiWindow
             bool showPageMarker = _chainTipMaxOffset > 0 && width >= 148;
             NeiSkin.Label(new Rect(pad, 4, width - 2 * pad - (showPageMarker ? 81 : 0), 20), tip.Title);
             NeiSkin.Label(new Rect(pad, 22, width - 2 * pad, 18), pinned ?
-                L(NeiActions.CanGive ? "chain.tip.pinned_cheat_hint" : "chain.tip.pinned_hint") : tip.Hint, muted: true);
+                L(!_orderMode && NeiActions.CanGive ? "chain.tip.pinned_cheat_hint" : "chain.tip.pinned_hint") : tip.Hint, muted: true);
             NeiSkin.Text(new Rect(pad, 39, width - 2 * pad, helpHeight), help);
             float top = rowsTop;
             int previous = -1;
@@ -905,7 +905,7 @@ internal sealed partial class NeiWindow
     internal bool OrderFavoriteAt(Vector2 pointer)
     {
         pointer /= _scale;
-        if (!ShowRight || !_right.Contains(pointer) || DialogOpen) return false;
+        if (_orderMode || !ShowRight || !_right.Contains(pointer) || DialogOpen) return false;
         var hit = _itemTargets.FindLast(t => t.Rect.Contains(pointer));
         if (hit.Id == null) return false;
         var recipe = FavoriteForProduct(hit.Id);
@@ -916,7 +916,7 @@ internal sealed partial class NeiWindow
 
     internal bool OrderAndInspectAt(Vector2 pointer)
     {
-        if (!_open || DialogOpen) return false;
+        if (_orderMode || !_open || DialogOpen) return false;
         pointer /= Mathf.Max(.01f, _scale);
         var recipe = _recipeTargets.Find(target => target.Actions.CanOrderAt(pointer)).Recipe;
         if (recipe == null) return false;

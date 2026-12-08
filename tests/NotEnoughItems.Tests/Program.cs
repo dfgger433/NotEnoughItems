@@ -134,7 +134,10 @@ static int RunTests()
         ("neiadmin matches one exact player or numeric ID and rejects ambiguous names", MultiplayerPlayerSelection),
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
-        ("NEI exposes only recipe and cheat modes", NeiModeContract),
+        ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),
+        ("plan previews summarize allocations and connect actual dependencies", PlanPreviewTests.Run),
+        ("order terminal validates units, navigation and the confirmed snapshot", OrderTerminalTests.Run),
+        ("order planning does not add a cheat permission mode", NeiModeContract),
         ("the installed Together binds the directional NEI cheat callbacks and native console input hook", TogetherCheatSmoke.Run),
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
@@ -539,6 +542,11 @@ static void CloseOverlayLayout()
 
 static void LayeredClosePolicy()
 {
+    Check(CloseLayerPolicy.Resolve(false, false, false, false, false, order: true, orderHome: false) == CloseLayerAction.BackOrder &&
+        CloseLayerPolicy.Resolve(false, false, false, false, false, order: true) == CloseLayerAction.ExitOrder &&
+        CloseLayerPolicy.Resolve(false, false, false, true, false, order: true) == CloseLayerAction.CloseRecipe &&
+        CloseLayerPolicy.Resolve(false, true, false, false, false, order: true) == CloseLayerAction.CloseOptions,
+        "Order review backs up one page, while recipe encoding and settings close above the library.");
     Check(CloseLayerPolicy.Resolve(layoutEditing: true, options: false, treeOpen: false, recipeOpen: false, returnToTree: false, help: true) == CloseLayerAction.ExitLayoutEditing &&
         CloseLayerPolicy.TooltipKey(CloseLayerAction.ExitLayoutEditing) == "overlay.close_layout",
         "Layout editing is the highest close layer.");
@@ -573,6 +581,9 @@ static void InspectorLayout()
     var narrow = new Rect(30, 20, 200, 320);
     RectEqual(new Rect(8, 8, 244, 344), NeiLayout.Inspector(narrow, 260, 360, 1),
         "narrow screen constrains both dimensions without a negative rectangle");
+    var amount = NeiLayout.OrderAmountBounds(panel);
+    Check(amount.center == panel.center && amount.size == new Vector2(350f, 244f) && ContainsRect(panel, amount),
+        "The compact amount dialog is centered inside the available inspector.");
     var displaced = new RecipePanelLayout(new Rect(150, 8, 300, 300), centerX: 280);
     var clamped = new RecipePanelLayout(new Rect(150, 8, 300, 300), centerX: 100);
     Check(displaced.Bounds.center.x == 280 && clamped.Bounds.xMin == 150,
@@ -616,6 +627,10 @@ static void CatalogPanelLayout()
         float scale = NeiLayout.GuiScale(width, height, zoom);
         var (_, catalog, _, footer) = NeiLayout.Overlay(width / scale, height / scale);
         var layout = new NeiLayout.CatalogPanel(catalog, footer);
+        var order = new NeiLayout.CatalogPanel(catalog, footer, orderMode: true);
+        Check(order.Quantity.width == 0 && order.Increase.width == 0 && order.Decrease.width == 0 &&
+            order.Search.width > layout.Search.width && order.Hit(layout.Quantity.center, 1f, 0, 0, 0),
+            "Order mode keeps the full-width search editor instead of presenting two unrelated quantity inputs.");
         Rect[] regions = [layout.Search, layout.Quantity, layout.Increase, layout.Decrease, layout.History];
         for (int i = 0; i < regions.Length; i++)
         {
@@ -637,18 +652,19 @@ static void LeftToolsLayout()
     var (bookmarks, _, area, _) = NeiLayout.Overlay(1280, 720);
     var buttons = new NeiLayout.ToolButtons(area);
     Check(ContainsRect(area, buttons.Settings) && ContainsRect(area, buttons.Bookmarks) &&
-        ContainsRect(area, buttons.Help) && !area.Overlaps(bookmarks),
-        "Settings, bookmarks and help buttons all fit in the separate tool area.");
+        ContainsRect(area, buttons.Help) && ContainsRect(area, buttons.Order) && !area.Overlaps(bookmarks),
+        "Settings, bookmarks, help and order mode fit in the separate tool area.");
     Check(buttons.Settings.size == new Vector2(30, 30) && buttons.Settings.size == buttons.Bookmarks.size &&
-        buttons.Bookmarks.size == buttons.Help.size && buttons.Settings.y == buttons.Bookmarks.y &&
+        buttons.Help.size == buttons.Order.size && buttons.Bookmarks.size == buttons.Help.size && buttons.Settings.y == buttons.Bookmarks.y &&
         buttons.Bookmarks.y == buttons.Help.y && NeiLayout.BookmarkCellSize == 34f && NeiLayout.BookmarkControlSize == 28f,
         "Settings, bookmarks and help share enlarged, aligned 30×30 frames.");
-    var heightConstrained = new NeiLayout.ToolButtons(new Rect(0, 0, 69, 19));
+    var heightConstrained = new NeiLayout.ToolButtons(new Rect(0, 0, 85, 19));
     var widthConstrained = new NeiLayout.ToolButtons(new Rect(0, 0, 45, 19));
-    Check(heightConstrained.Settings.size == new Vector2(19, 19) && heightConstrained.Help.xMax <= 69 &&
-        widthConstrained.Settings.size == new Vector2(13, 13) && widthConstrained.Help.xMax <= 45,
-        "All three tools scale down when the reserved area is compact.");
+    Check(heightConstrained.Settings.size == new Vector2(19, 19) && heightConstrained.Order.xMax <= 85 &&
+        widthConstrained.Settings.size == new Vector2(9, 9) && widthConstrained.Order.xMax <= 45,
+        "All four tools scale down when the reserved area is compact.");
     Check(!buttons.Settings.Overlaps(buttons.Bookmarks) && !buttons.Bookmarks.Overlaps(buttons.Help) &&
+        !buttons.Help.Overlaps(buttons.Order) && buttons.Hit(buttons.Order.center, false) &&
         buttons.Hit(buttons.Settings.center, false) && buttons.Hit(buttons.Help.center, false) &&
         buttons.Hit(buttons.Bookmarks.center, true) && !buttons.Hit(buttons.Bookmarks.center, false) &&
         !buttons.Hit(area.center, true) && !buttons.Hit(new Vector2(buttons.Settings.xMax + 1, buttons.Settings.center.y), true) &&
@@ -1241,7 +1257,8 @@ static void EmbeddedGuiTextures()
     var assembly = typeof(Catalog).Assembly;
     Span<byte> header = stackalloc byte[24];
     foreach (string path in new[] { NeiAssets.StatesAtlas, NeiAssets.WidgetsAtlas, NeiAssets.TextFieldAtlas,
-        NeiAssets.DropDownAtlas, NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas })
+        NeiAssets.DropDownAtlas, NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas,
+        ModernityFrames.Find("order_pattern")!.Value.ResourcePath, ModernityFrames.Find("order_pattern_encoded")!.Value.ResourcePath })
     {
         using var png = assembly.GetManifestResourceStream(NeiAssets.ResourceName(path));
         Check(png != null, "Missing namespaced resource: " + path);
@@ -2124,6 +2141,15 @@ static void WindowSidebarPassThroughAndHelpModal()
             !DragBlocks(new Vector2(left.center.x, left.yMax - 12f)) && !DragBlocks(helpButton.center) &&
             !DragBlocks(catalogSlot) && !DragBlocks(catalogSearch.center) && !DragBlocks(closeButton.center),
             "Occupied bookmark/catalog slots, sidebar bars, tool buttons and the close button must not block item drops.");
+
+        // The order terminal is a center modal, not a persistent rewrite of the catalog or cheat settings.
+        windowType.GetMethod("ToggleOrderMode", instance)!.Invoke(window, null);
+        var inspector = (Rect)windowType.GetField("_inspector", instance)!.GetValue(window)!;
+        Check((bool)windowType.GetProperty("OrderTerminalVisible", instance)!.GetValue(window)! && Hit(inspector.center) &&
+            DragBlocks(inspector.center) && !DragBlocks(catalogSlot) &&
+            windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!.ToString() == "ExitOrder" &&
+            !(bool)windowType.GetProperty("ModalOpen", instance)!.GetValue(window)!,
+            "Order mode captures only its center dialog for drops and exits without hiding NEI.");
 
         // Toggle Help over an open crafting tree and close Help first without closing the tree.
         windowType.GetField("_treeOpen", instance)!.SetValue(window, true);

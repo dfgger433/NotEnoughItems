@@ -23,6 +23,7 @@ internal sealed class PlanPreviewModel
         internal int Step { get; } = step;
         internal BookmarkSlotAlert Alert { get; } = alert;
         internal bool Goal { get; } = goal;
+        internal bool HasChildren { get; set; }
         internal double Quantity { get; } = quantity;
     }
 
@@ -40,10 +41,10 @@ internal sealed class PlanPreviewModel
 
     private static IReadOnlyList<Material> Summarize(BookmarkChainBalanceResult plan)
     {
-        var buckets = new Dictionary<(string Id, bool Liquid, bool Requirement, bool Tool), Material>();
+        var buckets = new Dictionary<(string Id, bool Liquid, bool Requirement), Material>();
         Material Row(BookmarkChainBalanceAmount a)
         {
-            var key = (a.ItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst);
+            var key = (a.ItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement);
             if (!buckets.TryGetValue(key, out var row)) buckets.Add(key, row = new Material(a));
             return row;
         }
@@ -83,6 +84,8 @@ internal sealed class PlanPreviewModel
             pending.Push((step, step.Outputs[0], step.Outputs[0].Quantity, -1));
             Drain();
         }
+        foreach (var node in nodes)
+            if (node.Parent >= 0) nodes[node.Parent].HasChildren = true;
         return nodes;
 
         void Drain()

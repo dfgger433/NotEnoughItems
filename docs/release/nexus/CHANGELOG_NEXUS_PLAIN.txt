@@ -1,2 +1,2 @@
-Fixed the left bookmark panel, right catalog panel, and sidebar buttons blocking item drops so releasing a dragged item anywhere over either sidebar drops it to the world while open center modals still cancel drags safely.
-修复两侧书签栏、目录栏及侧栏按钮阻挡物品丢弃的问题，拖动物品在两侧界面松手可直接丢到地面，在中间打开的弹窗上松手仍安全取消拖动。
+Order mode saves local recipe patterns beside the DLL, expands them into a material plan and shows allocations, batches and shortages. Switch between an item list and a dependency tree for orders and bookmark chains.
+新增下单模式，在 DLL 同级目录保存配方样板，按样板展开合成计划并显示库存分配、批数和缺料。订单和书签合成链均可切换物料清单与依赖树。

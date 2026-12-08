@@ -12,7 +12,7 @@ internal sealed partial class NeiWindow
     // Entry indices identify nodes, not recipe or item IDs: different pins and co-products
     // can legitimately give the same recipe more than one role in a saved chain.
     private sealed class TreeRow(string title, string note, string? item = null, int step = -1,
-        bool heading = false, string? terms = null, int depth = 0, RecipeIngredient? ingredient = null,
+        bool heading = false, string? terms = null, RecipeIngredient? ingredient = null,
         BookmarkBook.Entry? entry = null, int ingredientIndex = -1, BookmarkSlotAlert alert = BookmarkSlotAlert.None)
     {
         internal readonly string Title = title, Note = note;
@@ -21,7 +21,7 @@ internal sealed partial class NeiWindow
         internal readonly RecipeIngredient? Ingredient = ingredient;
         internal readonly BookmarkBook.Entry? Entry = entry;
         internal readonly int IngredientIndex = ingredientIndex;
-        internal readonly int Step = step, Depth = depth;
+        internal readonly int Step = step;
         internal readonly bool Heading = heading;
         internal readonly BookmarkSlotAlert Alert = alert;
     }
@@ -37,6 +37,7 @@ internal sealed partial class NeiWindow
     private ILookup<int?, BookmarkChainBalanceLink> _treeIncoming = null!, _treeOutgoing = null!;
     private readonly List<TreeRow> _treeRows = new(), _treeFiltered = new();
     private Vector2 _treeScroll;
+    private readonly PlanPreviewState _chainPreview = new();
 
     internal bool OpenBookmarkTree(Vector2 pointer)
     {
@@ -61,6 +62,7 @@ internal sealed partial class NeiWindow
         _treeQuery = "";
         _treeScroll = Vector2.zero;
         _treeView = TreeView.Steps;
+        _chainPreview.Reset();
         _open = _options = _helpOpen = _returnToTree = _searchFocused = _treePanning = false;
         _focusSearch = null;
         _back.Clear();
@@ -91,11 +93,14 @@ internal sealed partial class NeiWindow
         NeiSkin.Label(new Rect(x, y, w - 28, 22), L("chain.tree.title", scope));
         if (NeiSkin.IconButton(new Rect(x + w - 22, y, 22, 22), "close", L("chain.tree.close"))) { Back(); return; }
         y += 27;
-        float tab = (w - 6) / 3f;
-        if (NeiSkin.Tab(new Rect(x, y, tab, 22), L("chain.tree.steps_tab", plan.Steps.Count), _treeView == TreeView.Steps)) SelectTreeView(TreeView.Steps);
-        if (NeiSkin.Tab(new Rect(x + tab + 3, y, tab, 22), L("chain.tree.links_tab"), _treeView == TreeView.Step, _treeStep >= 0)) SelectTreeView(TreeView.Step);
+        bool stackedTabs = w < 410;
+        float tab = stackedTabs ? (w - 3) / 2f : (w - 9) / 4f;
+        if (DrawPlanModes(new Rect(x, y, 2 * tab + 3, 22), _chainPreview, _treeView == TreeView.Steps)) SelectTreeView(TreeView.Steps);
+        if (stackedTabs) y += 25;
+        float detailX = stackedTabs ? x : x + 2 * (tab + 3);
+        if (NeiSkin.Tab(new Rect(detailX, y, tab, 22), L("chain.tree.links_tab"), _treeView == TreeView.Step, _treeStep >= 0)) SelectTreeView(TreeView.Step);
         string billLabel = status.HasShortage ? L("chain.tree.balance_tab_short", Math.Max(plan.Missing.Count, status.Bottlenecks.Count)) : L("chain.tree.balance_tab");
-        if (NeiSkin.Tab(new Rect(x + 2 * (tab + 3), y, tab, 22), billLabel, _treeView == TreeView.Bill)) SelectTreeView(TreeView.Bill);
+        if (NeiSkin.Tab(new Rect(detailX + tab + 3, y, tab, 22), billLabel, _treeView == TreeView.Bill)) SelectTreeView(TreeView.Bill);
         y += 26;
         _searchRect = new Rect(x, y, w, 22);
         string query = DrawSearchInput(_searchRect, _treeQuery, L("chain.tree.search_hint"));
@@ -146,6 +151,12 @@ internal sealed partial class NeiWindow
             if (expanded && panel.Contains(Event.current.mousePosition))
                 _bookmarkHelp = (L("chain.tree.help_title"), BookmarkHelp.TreeRows(_plugin.Chinese,
                     ShowLeft && ShowSpawnMissingHelp, BoundKey(_plugin.RecipeKey), BoundKey(_plugin.UsageKey)));
+        }
+        if (_treeView == TreeView.Steps)
+        {
+            PreparePlanPreview(_chainPreview, plan, status);
+            DrawPlanBody(viewport, _chainPreview, _treeQuery, bookmark: true);
+            return;
         }
         if (_treeFiltered.Count == 0)
         {
@@ -258,29 +269,7 @@ internal sealed partial class NeiWindow
         }
         else if (_treeView == TreeView.Steps)
         {
-            // Draw a spanning forest in goal → material order. Shared branches appear once;
-            // every original edge (including cycles and splits) remains accessible in Links.
-            var seen = new HashSet<int>();
-            var pending = new Stack<(int Entry, int Depth)>();
-            foreach (var root in plan.Steps.Where(s => s.IsResult).Concat(plan.Steps))
-            {
-                pending.Push((root.EntryIndex, 0));
-                while (pending.Count > 0)
-                {
-                    var (id, depth) = pending.Pop();
-                    if (!seen.Add(id) || !_treeOrdinals.TryGetValue(id, out int i)) continue;
-                    var step = plan.Steps[i];
-                    var stepStatus = status.ForOrdinal(i);
-                    string role = step.IsResult ? L("chain.tree.product") : L("chain.tree.intermediate");
-                    string healthNote = stepStatus != null ? "  ·  " + DescribeStepShortStatus(status, stepStatus) : string.Empty;
-                    string terms = RecipeKey(step.Recipe) + " " + string.Join(" ", step.Inputs.Concat(step.Outputs).Select(a => a.ItemId + " " + TreeName(a)));
-                    _treeRows.Add(new TreeRow($"#{i + 1}  {step.Recipe.Name}", $"{role}  ·  {TreeBatches(step)}{healthNote}",
-                        step.Outputs.FirstOrDefault()?.ItemId, id, terms: terms, depth: depth,
-                        alert: stepStatus?.OutputAlert ?? BookmarkSlotAlert.None));
-                    foreach (var edge in _treeIncoming[id].Reverse())
-                        if (edge.ProducerEntryIndex is int source && !seen.Contains(source)) pending.Push((source, depth + 1));
-                }
-            }
+            foreach (var step in status.Steps) _treeRows.Add(PreviewStepRow(status, step));
         }
         else if (_treeOrdinals.TryGetValue(_treeStep, out int ordinal))
         {
@@ -376,6 +365,16 @@ internal sealed partial class NeiWindow
         }
     }
 
+    private TreeRow PreviewStepRow(BookmarkChainStatus status, BookmarkChainStepStatus stepStatus)
+    {
+        var step = stepStatus.Step;
+        string role = L(step.IsResult ? "chain.tree.product" : "chain.tree.intermediate");
+        string terms = RecipeKey(step.Recipe) + " " + string.Join(" ", step.Inputs.Concat(step.Outputs).Select(a => a.ItemId + " " + TreeName(a)));
+        return new TreeRow($"#{stepStatus.Number}  {step.Recipe.Name}",
+            $"{role}  ·  {TreeBatches(step)}  ·  {DescribeStepShortStatus(status, stepStatus)}",
+            step.Outputs.FirstOrDefault()?.ItemId, step.EntryIndex, terms: terms, alert: stepStatus.OutputAlert);
+    }
+
     private string TreeBatches(BookmarkChainBalanceStep step) => L("chain.tree.batches", step.Batches);
     private string TreeName(BookmarkChainBalanceAmount a) => a.IsRequirement && a.Ingredient != null ? RequirementTitle(a.Ingredient) : Display(a.ItemId);
     private static string TreeQty(BookmarkChainBalanceAmount a, double quantity) => BookmarkAmount(a.ItemId, Math.Max(0, quantity)) +
@@ -467,22 +466,16 @@ internal sealed partial class NeiWindow
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(91, 164, 111, 255));
                 }
                 if (hover) NeiSkin.Slot(rect, true);
-                float indent = Math.Min(row.Depth, 6) * 7;
-                if (indent > 0)
-                {
-                    NeiSkin.BookmarkTint(new Rect(indent - 4, rect.y - 1, 1, 19), BookmarkReadyTint);
-                    NeiSkin.BookmarkTint(new Rect(indent - 4, rect.y + 17, 7, 1), BookmarkReadyTint);
-                }
-                float start = indent + 4;
+                float start = 4;
                 if (row.Item != null)
                 {
                     _catalog.TryGetItem(row.Item, out var item);
-                    var icon = new Rect(indent + 3, rect.y + (rect.height - iconSize) / 2, iconSize, iconSize);
+                    var icon = new Rect(3, rect.y + (rect.height - iconSize) / 2, iconSize, iconSize);
                     string name = row.Ingredient is { MatchesAny: true } requirement && SameId(row.Item, requirement.BrowseId)
                         ? RequirementTitle(requirement) : item?.DisplayName ?? row.Item;
                     if (row.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(icon, row.Alert);
                     DrawItemSprite(icon, row.Item, item, name, row.Ingredient);
-                    start = indent + iconSize + 8;
+                    start = iconSize + 8;
                     var iconHit = RecipeListLayout.VisibleHit(icon, visible, offset);
                     bool onItem = iconHit.Contains(e.mousePosition + offset);
                     if (e.type == EventType.Repaint && rowHit.width > 0 && rowHit.height > 0)

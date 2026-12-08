@@ -24,6 +24,7 @@ internal static class CloseLayerPolicy
         if (help) return CloseLayerAction.CloseHelp;
         if (treeOpen) return CloseLayerAction.CloseTree;
         if (recipeOpen) return returnToTree ? CloseLayerAction.CloseRecipeToTree : CloseLayerAction.CloseRecipe;
+        if (order) return orderHome ? CloseLayerAction.ExitOrder : CloseLayerAction.BackOrder;
         return CloseLayerAction.HideOverlay;
     }
 
@@ -32,6 +33,8 @@ internal static class CloseLayerPolicy
         CloseLayerAction.ExitLayoutEditing => "overlay.close_layout",
         CloseLayerAction.CloseOptions => "overlay.close_options",
         CloseLayerAction.CloseHelp => "help.close",
+        CloseLayerAction.BackOrder => "recipe.back",
+        CloseLayerAction.ExitOrder => "order.mode.exit",
         CloseLayerAction.CloseTree => "chain.tree.close",
         CloseLayerAction.CloseRecipe or CloseLayerAction.CloseRecipeToTree => "overlay.close_recipe",
         _ => "overlay.close"

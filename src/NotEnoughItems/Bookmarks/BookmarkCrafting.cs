@@ -11,7 +11,7 @@ namespace NotEnoughItems;
 /// <summary>Runs bookmark batches through the game's recipe or Together's normal crafting flow.</summary>
 internal static class BookmarkCrafting
 {
-    private const int OrderLimit = 10000;
+    internal const int OrderLimit = 10000;
     private const float ReceiptWaitSeconds = 20f;
     private const float HostProbeWaitSeconds = 4f;
     private const float IngredientSyncWaitSeconds = 5f;

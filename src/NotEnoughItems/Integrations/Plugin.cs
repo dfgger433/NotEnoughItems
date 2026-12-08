@@ -114,7 +114,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             if (!OverlayActive) return false;
             var point = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            return _window.CloseOverlayHit(point) || _window.OptionsHit(point) || _window.RecipeNavigationHit(point) || _window.CandidatePopupHit(point) ||
+            return _window.CloseOverlayHit(point) || _window.OptionsHit(point) || _window.OrderTerminalHit(point) || _window.RecipeNavigationHit(point) || _window.CandidatePopupHit(point) ||
                 _window.ItemTooltipPopupHit(point) || _window.Hit(point) && (_active != GameSurface.Kind.Terminal || !_bounds.Contains(point));
         }
     }
@@ -759,7 +759,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_active == GameSurface.Kind.Terminal || !Input.GetKeyDown(KeyBinds.GetBind("iteminteract"))) return false;
         var pointer = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-        return !_window.CloseOverlayHit(pointer) && !_window.OptionsHit(pointer) && !_window.RecipeNavigationHit(pointer) &&
+        return !_window.CloseOverlayHit(pointer) && !_window.OptionsHit(pointer) && !_window.OrderTerminalHit(pointer) && !_window.RecipeNavigationHit(pointer) &&
             !_window.CandidatePopupHit(pointer) &&
             !_window.ItemTooltipPopupHit(pointer) && _surface.HoveredItem(_active, forDrag: true) != null;
     }
@@ -777,7 +777,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal bool OpenCraftingForOrder(global::Recipe recipe)
     {
-        if (!IsNativeInventory || !OpenCrafting(recipe)) return false;
+        if (_active is not (GameSurface.Kind.Inventory or GameSurface.Kind.Terminal) || !OpenCrafting(recipe)) return false;
         DetectSurface(refresh: true);
         return IsCrafting && OverlayActive;
     }
