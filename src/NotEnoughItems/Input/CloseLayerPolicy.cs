@@ -17,7 +17,7 @@ internal enum CloseLayerAction
 internal static class CloseLayerPolicy
 {
     internal static CloseLayerAction Resolve(bool layoutEditing, bool options, bool treeOpen, bool recipeOpen, bool returnToTree,
-        bool help = false)
+        bool help = false, bool order = false, bool orderHome = true)
     {
         if (layoutEditing) return CloseLayerAction.ExitLayoutEditing;
         if (options) return CloseLayerAction.CloseOptions;

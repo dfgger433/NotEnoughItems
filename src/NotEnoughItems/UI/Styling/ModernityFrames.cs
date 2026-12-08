@@ -35,6 +35,7 @@ internal static class ModernityFrames
         "button_disabled" => new Frame(NeiAssets.WidgetsAtlas, 0, 46, 200, 20),
         "button" => new Frame(NeiAssets.WidgetsAtlas, 0, 66, 200, 20),
         "button_hover" => new Frame(NeiAssets.WidgetsAtlas, 0, 86, 200, 20),
+        "order_pattern" or "order_pattern_encoded" => new Frame(NeiAssets.SpritesDirectory + name + ".png", 0, 0, 16, 16),
         "previous" => State(48, 64, 16, 16),
         "next" or "recipe_arrow" => State(32, 64, 16, 16),
         "back" => State(0, 80, 16, 16),

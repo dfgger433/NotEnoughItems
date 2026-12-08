@@ -136,7 +136,7 @@ internal static class NeiLayout
         internal ToolButtons(Rect area)
         {
             const float gap = 3;
-            float side = Mathf.Clamp((area.width - 2 * gap) / 3, 0, Mathf.Min(30f, area.height));
+            float side = Mathf.Clamp((area.width - 3 * gap) / 4, 0, Mathf.Min(30f, area.height));
             float y = area.center.y - side / 2;
             Settings = new Rect(area.x, y, side, side);
             Bookmarks = new Rect(Settings.xMax + gap, y, side, side);
