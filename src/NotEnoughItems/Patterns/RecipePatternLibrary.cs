@@ -78,15 +78,22 @@ internal sealed class RecipePattern(string outputId, string source, string recip
     internal static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>One versioned JSON file per output in the plugin-local Patterns folder.</summary>
+/// <summary>One versioned library beside the plugin. Only a missing library can trigger 0.3.7 migration.</summary>
 internal sealed class RecipePatternLibrary
 {
-    private const int Format = 1;
-    private const int MaximumBytes = 32 * 1024;
+    private const string LibraryName = "patterns.json";
+    private const string BackupName = "legacy-0.3.7";
+    private const int Format = 2, LegacyFormat = 1;
+    private const int MaximumBytes = 16 * 1024 * 1024, LegacyMaximumBytes = 32 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly object StorageGate = new();
     private Dictionary<string, RecipePattern> _byOutput = new(StringComparer.OrdinalIgnoreCase);
+    private bool _loaded;
+    private string? _fileHash;
 
     internal RecipePatternLibrary(string directoryPath) => DirectoryPath = directoryPath;
     internal string DirectoryPath { get; }
+    private string LibraryPath => Path.Combine(DirectoryPath, LibraryName);
     internal IReadOnlyList<RecipePattern> Patterns { get; private set; } = Array.Empty<RecipePattern>();
     internal IReadOnlyList<string> Issues { get; private set; } = Array.Empty<string>();
 
@@ -103,45 +110,85 @@ internal sealed class RecipePatternLibrary
 
     internal bool Reload()
     {
-        var loaded = new Dictionary<string, RecipePattern>(StringComparer.OrdinalIgnoreCase);
-        var issues = new List<string>();
+        lock (StorageGate)
+        {
+            var loaded = new Dictionary<string, RecipePattern>(StringComparer.OrdinalIgnoreCase);
+            var issues = new List<string>();
+            _fileHash = null;
+            try
+            {
+                // File.Exists hides access failures. Never mistake a broken/inaccessible active library for a missing one.
+                byte[]? bytes;
+                try { bytes = ReadBytes(LibraryPath, MaximumBytes); }
+                catch (FileNotFoundException) { bytes = null; }
+                catch (DirectoryNotFoundException) { bytes = null; }
+                if (bytes != null)
+                {
+                    var root = Parse(bytes);
+                    RequireFormat(root, Format);
+                    if (root["patterns"] is not JArray records || root.Count != 2)
+                        throw new InvalidDataException("Expected a pattern library with a patterns array.");
+                    for (int i = 0; i < records.Count; i++)
+                    {
+                        try { Add(loaded, ReadPattern(records[i], legacy: false)); }
+                        catch (Exception ex) when (IsFileError(ex)) { issues.Add($"{LibraryName} [{i + 1}]: {ex.Message}"); }
+                    }
+                    _fileHash = RecipePattern.Hash(bytes);
+                }
+                else MigrateLegacy(loaded, issues);
+            }
+            catch (Exception ex) when (IsFileError(ex)) { issues.Add(LibraryName + ": " + ex.Message); }
+            Publish(loaded);
+            _loaded = true;
+            Issues = issues.AsReadOnly();
+            return issues.Count == 0;
+        }
+    }
+
+    private void MigrateLegacy(Dictionary<string, RecipePattern> loaded, List<string> issues)
+    {
+        string backup = Path.Combine(DirectoryPath, BackupName);
+        var originals = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string path in LegacyFiles())
+        {
+            try
+            {
+                var bytes = ReadBytes(path, LegacyMaximumBytes);
+                var pattern = ReadPattern(Parse(bytes), legacy: true);
+                string name = RecipePattern.Hash(Utf8.GetBytes(pattern.OutputId.ToUpperInvariant()));
+                if (!RecipePattern.Same(Path.GetFileNameWithoutExtension(path), name))
+                    throw new InvalidDataException("Filename does not match the encoded output.");
+                Add(loaded, pattern);
+                originals.Add(path, RecipePattern.Hash(bytes));
+            }
+            catch (Exception ex) when (IsFileError(ex)) { issues.Add(Path.GetFileName(path) + ": " + ex.Message); }
+        }
+        // Healthy entries from a damaged or read-only legacy directory can still resolve. Never migrate a subset.
+        if (issues.Count != 0 || originals.Count == 0) return;
+        _fileHash = WriteAtomic(loaded, expectedHash: null);
+        EnsureUnchanged(LibraryPath, MaximumBytes, _fileHash);
+        Directory.CreateDirectory(backup);
+        foreach (var pair in originals)
+        {
+            try
+            {
+                EnsureUnchanged(pair.Key, LegacyMaximumBytes, pair.Value);
+                File.Move(pair.Key, Path.Combine(backup, Path.GetFileName(pair.Key))); // Never overwrite a backup.
+            }
+            catch (Exception ex) when (IsFileError(ex)) { issues.Add(Path.GetFileName(pair.Key) + ": " + ex.Message); }
+        }
+    }
+
+    private string[] LegacyFiles()
+    {
+        if (Directory.Exists(Path.Combine(DirectoryPath, BackupName)))
+            throw new InvalidDataException("The migrated library is missing. Restore patterns.json; legacy backups are not reimported.");
         try
         {
-            Directory.CreateDirectory(DirectoryPath);
-            foreach (string path in Directory.EnumerateFiles(DirectoryPath, "*.json").OrderBy(p => p, StringComparer.Ordinal))
-            {
-                try
-                {
-                    using var stream = File.OpenRead(path);
-                    if (stream.Length > MaximumBytes) throw new InvalidDataException("Pattern file is too large.");
-                    using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
-                    var json = JObject.Parse(reader.ReadToEnd());
-                    string output = Field(json, "output");
-                    string signature = Field(json, "signature");
-                    if (json["format"]?.Type != JTokenType.Integer || (long)json["format"]! != Format ||
-                        !IsOutput(output) || signature.Length != 64 || !signature.All(Uri.IsHexDigit))
-                        throw new InvalidDataException("Invalid pattern format, output, or recipe signature.");
-                    if (!RecipePattern.Same(Path.GetFileName(path), Filename(output)))
-                        throw new InvalidDataException("Filename does not match the encoded output.");
-                    var pattern = new RecipePattern(output, Field(json, "source"), Field(json, "recipe"), signature.ToLowerInvariant());
-                    if (!loaded.TryAdd(output, pattern)) throw new InvalidDataException("Duplicate output pattern.");
-                }
-                catch (Exception ex) when (IsFileError(ex))
-                {
-                    issues.Add(Path.GetFileName(path) + ": " + ex.Message);
-                }
-            }
+            return Directory.EnumerateFiles(DirectoryPath, "*.json").Where(p => IsHash(Path.GetFileNameWithoutExtension(p)))
+                .OrderBy(p => p, StringComparer.Ordinal).ToArray();
         }
-        catch (Exception ex) when (IsFileError(ex))
-        {
-            issues.Add(ex.Message);
-            Issues = issues.AsReadOnly();
-            return false;
-        }
-        _byOutput = loaded;
-        UpdateList();
-        Issues = issues.AsReadOnly();
-        return issues.Count == 0;
+        catch (DirectoryNotFoundException) { return Array.Empty<string>(); } // Browsing a fresh install must not create a directory.
     }
 
     internal bool TrySave(Recipe recipe, string outputId, out string error)
@@ -154,50 +201,128 @@ internal sealed class RecipePatternLibrary
             return false;
         }
         var pattern = new RecipePattern(output.BrowseId, recipe.Source, recipe.Id, RecipePattern.Fingerprint(recipe));
-        string? temporary = null;
+        return TryChange(id, pattern, out error);
+    }
+
+    internal bool TryDelete(string outputId, out string error) => TryChange(outputId?.Trim() ?? string.Empty, null, out error);
+
+    private bool TryChange(string outputId, RecipePattern? replacement, out string error)
+    {
+        lock (StorageGate)
+        {
+            // Constructors need not call Reload; an existing (even unreadable) library always has priority.
+            if (!_loaded) Reload();
+            if (Issues.Count != 0) { error = "Repair and reload the pattern library before editing: " + Issues[0]; return false; }
+            var next = new Dictionary<string, RecipePattern>(_byOutput, StringComparer.OrdinalIgnoreCase);
+            if (replacement != null) next[outputId] = replacement;
+            else if (!next.Remove(outputId)) { error = "Unknown pattern output."; return false; }
+            try
+            {
+                if (_fileHash == null && LegacyFiles().Length != 0)
+                    throw new IOException("Legacy patterns appeared on disk. Reload before editing.");
+                _fileHash = WriteAtomic(next, _fileHash); // Even deleting the final entry commits an authoritative empty library.
+                Publish(next);
+                error = string.Empty;
+                return true;
+            }
+            catch (Exception ex) when (IsFileError(ex)) { error = ex.Message; return false; }
+        }
+    }
+
+    private string WriteAtomic(Dictionary<string, RecipePattern> next, string? expectedHash)
+    {
+        var records = new JArray(next.Values.OrderBy(p => p.OutputId, StringComparer.OrdinalIgnoreCase).Select(p => new JObject
+        {
+            ["output"] = p.OutputId, ["source"] = p.Source, ["recipe"] = p.RecipeId, ["signature"] = p.Signature
+        }));
+        var bytes = Utf8.GetBytes(new JObject { ["format"] = Format, ["patterns"] = records }.ToString(Formatting.Indented));
+        if (bytes.Length > MaximumBytes) throw new InvalidDataException("Pattern library is too large.");
+        string hash = RecipePattern.Hash(bytes);
+        Directory.CreateDirectory(DirectoryPath);
+        string temp = Path.Combine(DirectoryPath, Guid.NewGuid().ToString("N") + ".tmp");
+        bool ownsTemp = false;
         try
         {
-            Directory.CreateDirectory(DirectoryPath);
-            string destination = Path.Combine(DirectoryPath, Filename(id));
-            temporary = Path.Combine(DirectoryPath, Guid.NewGuid().ToString("N") + ".tmp");
-            var json = new JObject { ["format"] = Format, ["output"] = pattern.OutputId, ["source"] = pattern.Source,
-                ["recipe"] = pattern.RecipeId, ["signature"] = pattern.Signature };
-            File.WriteAllText(temporary, json.ToString(Formatting.Indented), new UTF8Encoding(false));
-            if (File.Exists(destination)) File.Replace(temporary, destination, null);
-            else File.Move(temporary, destination);
-            temporary = null;
-            _byOutput[id] = pattern;
-            UpdateList();
-            error = string.Empty;
-            return true;
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsTemp = true;
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+            if (expectedHash == null) File.Move(temp, LibraryPath); // No clobber on initial create/migration.
+            else
+            {
+                if ((File.GetAttributes(LibraryPath) & FileAttributes.ReadOnly) != 0)
+                    throw new UnauthorizedAccessException(LibraryName + " is read-only.");
+                EnsureUnchanged(LibraryPath, MaximumBytes, expectedHash);
+                File.Replace(temp, LibraryPath, null); // No delete-then-move fallback on error.
+            }
+            ownsTemp = false;
+            return hash;
         }
-        catch (Exception ex) when (IsFileError(ex)) { error = ex.Message; return false; }
         finally
         {
-            if (temporary != null)
-                try { File.Delete(temporary); } catch (Exception ex) when (IsFileError(ex)) { }
+            if (ownsTemp)
+                try { File.Delete(temp); } catch (Exception ex) when (IsFileError(ex)) { }
         }
     }
 
-    internal bool TryDelete(string outputId, out string error)
+    private static void EnsureUnchanged(string path, int limit, string hash)
     {
-        var pattern = Find(outputId);
-        if (pattern == null) { error = "Unknown pattern output."; return false; }
-        try
-        {
-            File.Delete(Path.Combine(DirectoryPath, Filename(pattern.OutputId)));
-            _byOutput.Remove(pattern.OutputId);
-            UpdateList();
-            error = string.Empty;
-            return true;
-        }
-        catch (Exception ex) when (IsFileError(ex)) { error = ex.Message; return false; }
+        if (RecipePattern.Hash(ReadBytes(path, limit)) != hash)
+            throw new IOException(Path.GetFileName(path) + " changed on disk. Reload before editing.");
     }
 
-    private void UpdateList() => Patterns = Array.AsReadOnly(_byOutput.Values.OrderBy(p => p.OutputId, StringComparer.OrdinalIgnoreCase).ToArray());
-    private static string Filename(string id) => RecipePattern.Hash(Encoding.UTF8.GetBytes(id.ToUpperInvariant())) + ".json";
+    private static byte[] ReadBytes(string path, int limit)
+    {
+        using var stream = File.OpenRead(path);
+        long length = stream.Length;
+        if (length > limit) throw new InvalidDataException("Pattern file is too large.");
+        using var reader = new BinaryReader(stream);
+        var bytes = reader.ReadBytes((int)length);
+        if (bytes.Length != length || stream.ReadByte() != -1) throw new IOException("Pattern file changed while reading.");
+        return bytes;
+    }
+
+    private static JObject Parse(byte[] bytes)
+    {
+        int skip = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
+        using var text = new StringReader(Utf8.GetString(bytes, skip, bytes.Length - skip));
+        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 16 };
+        var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+        if (reader.Read()) throw new InvalidDataException("Expected one JSON object.");
+        return root;
+    }
+
+    private static void RequireFormat(JObject json, int format)
+    {
+        if (json["format"]?.Type != JTokenType.Integer || (long)json["format"]! != format)
+            throw new InvalidDataException("Unsupported pattern format.");
+    }
+
+    private static RecipePattern ReadPattern(JToken entry, bool legacy)
+    {
+        if (entry is not JObject json || json.Count != (legacy ? 5 : 4)) throw new InvalidDataException("Invalid pattern record.");
+        if (legacy) RequireFormat(json, LegacyFormat);
+        string output = Field(json, "output"), signature = Field(json, "signature");
+        if (!IsOutput(output) || !IsHash(signature)) throw new InvalidDataException("Invalid output or recipe signature.");
+        return new RecipePattern(output, Field(json, "source"), Field(json, "recipe"), signature.ToLowerInvariant());
+    }
+
+    private static void Add(Dictionary<string, RecipePattern> loaded, RecipePattern pattern)
+    {
+        if (!loaded.TryAdd(pattern.OutputId, pattern)) throw new InvalidDataException("Duplicate output pattern: " + pattern.OutputId);
+    }
+
+    private void Publish(Dictionary<string, RecipePattern> snapshot)
+    {
+        _byOutput = snapshot;
+        Patterns = Array.AsReadOnly(snapshot.Values.OrderBy(p => p.OutputId, StringComparer.OrdinalIgnoreCase).ToArray());
+    }
+
+    private static bool IsHash(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
     private static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException or
-        ArgumentException or JsonException or OverflowException or InvalidDataException or NotSupportedException or InvalidCastException;
+        ArgumentException or JsonException or FormatException or OverflowException or InvalidDataException or NotSupportedException or InvalidCastException;
     private static bool ValidText(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 1024 && !value.Any(char.IsControl);
     private static bool IsOutput(string value) => ValidText(value) && value.IndexOf(':') < value.Length - 1 &&
         (value.StartsWith("item:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
