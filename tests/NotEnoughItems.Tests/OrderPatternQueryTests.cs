@@ -6,9 +6,9 @@ internal static class OrderPatternQueryTests
     internal static void Run()
     {
         var catalog = new Catalog();
-        catalog.RegisterItem(new CatalogItem("a", "板材", description: "干燥", tags: ["木材"], source: "item-owner"));
-        catalog.RegisterItem(new CatalogItem("b", "板材", source: "item-owner"));
-        catalog.RegisterItem(new CatalogItem("a", "Coolant", kind: CatalogItemKind.Liquid));
+        catalog.RegisterItem(new CatalogItem("a", "板材", description: "干燥", categoryId: "木材", tags: ["wood"], source: "item-owner"));
+        catalog.RegisterItem(new CatalogItem("b", "板材", tags: ["木材"], source: "item-owner"));
+        catalog.RegisterItem(new CatalogItem("a", "Coolant", categoryId: "Liquid", kind: CatalogItemKind.Liquid));
         var press = new Formula("press.a", "test", [], [new("a", 2), new("a", 3), new("a", 250, isLiquid: true), new("a", 0)],
             name: "Panel Press", source: "workshop");
         var saw = new Formula("saw.b", "test", [], [new("b", 5)], name: "Table Saw", source: "workshop");
@@ -43,6 +43,9 @@ internal static class OrderPatternQueryTests
         Expect("板材 \"panel press\"", "item:a");
         Expect("SAW.B | legacy-press", "item:lost", "item:b");
         Expect("@workshopplus $木材 #干燥", "item:a");
+        Expect("$木材", "item:a");
+        Expect("$liquid", "liquid:a");
+        Expect("$wood | $test"); // Output tags and the recipe's own category are not item categories.
         Expect("板材 @item-owner"); // @ identifies the encoded recipe's source, not the output item's owner.
         Expect("\"Workshop Plus\" -*item:", "liquid:a");
         Expect("*LIQUID:A|&ITEM:B", "liquid:a", "item:b");

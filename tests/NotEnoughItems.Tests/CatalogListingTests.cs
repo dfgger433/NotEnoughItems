@@ -8,11 +8,11 @@ internal static class CatalogListingTests
         CatalogItem[] items =
         [
             new("stone"),
-            new("rope", tags: ["craft"]),
+            new("rope", categoryId: "craft"),
             new("water"),
-            new("water", kind: CatalogItemKind.Liquid),
-            new("cloth", tags: ["craft"]),
-            new("needle", tags: ["craft"]),
+            new("water", categoryId: "Liquid", kind: CatalogItemKind.Liquid, tags: ["craft"]),
+            new("cloth", categoryId: "craft"),
+            new("needle", categoryId: "craft"),
             new("tag:meat", "Meat-tagged item", kind: CatalogItemKind.Virtual, isVirtual: true, source: "native")
         ];
         var sorted = CatalogListing.Sort(items);
@@ -34,11 +34,13 @@ internal static class CatalogListingTests
         }
 
         var readTags = typeof(Catalog).GetMethod("ReadTags", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var uninitialized = new ItemInfo { tags = " metal, craft " };
+        var uninitialized = new ItemInfo { category = "Tools", tags = " metal, craft " };
         var rawTags = (IEnumerable<string>)readTags.Invoke(null, [uninitialized])!;
-        var fromRegistry = new CatalogItem("registry-tool", tags: rawTags);
-        if (!CatalogListing.Filter([fromRegistry], "$craft", null).SequenceEqual([fromRegistry]))
-            throw new InvalidOperationException("Registry items with uninitialized parsed tags must still be searchable by their raw tags.");
+        var fromRegistry = new CatalogItem("registry-tool", categoryId: uninitialized.category, tags: rawTags);
+        if (!CatalogListing.Filter([fromRegistry], "craft", null).SequenceEqual([fromRegistry]) ||
+            CatalogListing.Filter([fromRegistry], "$craft", null).Length != 0 ||
+            !CatalogListing.Filter([fromRegistry], "$tool", null).SequenceEqual([fromRegistry]))
+            throw new InvalidOperationException("Raw tags remain in plain search, but only the registry category can satisfy a $ term.");
 
         void Expect(string query, params string[] expected)
         {
@@ -53,7 +55,7 @@ internal static class CatalogListingTests
         CatalogItem[] items =
         [
             new("tenth", source: "aa.ten"),
-            new("z-last-by-id", source: "zz.first", tags: ["drop"]),
+            new("z-last-by-id", source: "zz.first", categoryId: "drop"),
             new("native-water", kind: CatalogItemKind.Liquid, source: "Native"),
             new("other", source: "aa.second"),
             new("numeric-leading", source: "aa.digit"),
@@ -157,9 +159,10 @@ internal static class CatalogListingTests
                 throw new InvalidOperationException($"{mode} must keep the same contiguous source groups: {string.Join(", ", groupOrder)}");
 
             ExpectQuery("", fullOrder);
-            // Search still matches secondary tags and liquid tags, retaining the active sort order.
-            ExpectQuery("$group10", fullOrder.Where(id => id is "item:late" or "item:next-tag" or "item:early"));
-            ExpectQuery("$group2", fullOrder.Where(id => id is "virtual:virtual" or "item:late" or "item:early" or "liquid:ten-fluid"));
+            // A category filter retains the active sort order and excludes entries with only matching tags.
+            ExpectQuery("$parts | $liquid", fullOrder.Where(id => id is "item:late" or "item:early" or "liquid:native-fluid"));
+            ExpectQuery("$gear", fullOrder.Where(id => id is "item:ten-tool" or "virtual:virtual" or "item:untagged" or "item:next-tag"));
+            ExpectQuery("$group2", []);
             ExpectQuery("&tag:hidden", []);
             ExpectQuery("", fullOrder);
 

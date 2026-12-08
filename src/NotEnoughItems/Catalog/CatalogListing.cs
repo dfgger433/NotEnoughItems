@@ -33,7 +33,7 @@ internal static class CatalogListing
     internal static CatalogItem[] Filter(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
         Func<string, string>? sourceName = null) => sortedItems
         .Where(item => NeiSearch.Matches(query, item.SearchText, item.Source,
-            string.Join(" ", item.Tags), item.Description, item.Id, pinyin, sourceName))
+            item.CategoryId, item.Description, item.Id, pinyin, sourceName))
         .ToArray();
 
     private static string SortName(string source, Func<string, string>? sourceName)

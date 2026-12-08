@@ -18,7 +18,7 @@ internal sealed class OrderPatternRow
     internal double StoredAmount { get; }
     internal bool IsCraftable => Recipe != null;
 
-    private readonly string _text, _source, _tags, _description;
+    private readonly string _text, _source, _category, _description;
 
     internal OrderPatternRow(RecipePattern pattern, double storedAmount, Catalog catalog, Func<string, string>? sourceName)
     {
@@ -28,7 +28,7 @@ internal sealed class OrderPatternRow
         catalog.TryGetItem(OutputId, out var item);
         DisplayName = item?.DisplayName ?? Recipe?.Outputs.FirstOrDefault(output => output.Amount > 0 &&
             RecipePattern.Same(output.BrowseId, OutputId) && output.DisplayName.Length > 0)?.DisplayName ?? OutputId;
-        _tags = item == null ? string.Empty : string.Join(" ", item.Tags);
+        _category = item?.CategoryId ?? string.Empty;
         _description = item?.Description ?? string.Empty;
         _source = pattern.Source;
         _text = string.Join("\n", DisplayName, OutputId, Recipe?.Name, pattern.RecipeId, _source,
@@ -36,7 +36,7 @@ internal sealed class OrderPatternRow
     }
 
     internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName) =>
-        NeiSearch.Matches(query, _text, _source, _tags, _description, OutputId, pinyin, sourceName);
+        NeiSearch.Matches(query, _text, _source, _category, _description, OutputId, pinyin, sourceName);
 }
 
 /// <summary>Lists only encoded patterns. Carried stock annotates those rows without adding any.</summary>

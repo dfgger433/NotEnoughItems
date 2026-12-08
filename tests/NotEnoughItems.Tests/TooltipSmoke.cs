@@ -146,6 +146,25 @@ internal static class TooltipSmoke
             throw new InvalidOperationException("The category is independent of native text, the optional ID and the mod name.");
         if (Get(Read(plate, showCategory: false), "CategoryText") != null || Get(Read(null), "Category") != null)
             throw new InvalidOperationException("Disabled or unresolved tooltips must omit the category.");
+
+        var drink = new CatalogItem("bottle", "Bottle", categoryId: "  Soft Drinks  ", tags: ["food"]);
+        var unrelated = new CatalogItem("dr-tag", "Dry rag", "Dry cloth", categoryId: "Tools", tags: ["dr"]);
+        CatalogItem[] items = [drink, unrelated, liquid];
+        var listing = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.CatalogListing", true)!;
+        var filter = listing.GetMethod("Filter", NonPublic)!;
+        Expect("$dr", drink);
+        Expect("$DR", drink);
+        Expect("$\"" + Get(Read(drink), "Category") + "\"", drink); // The copied tooltip value is a valid search term.
+        Expect("-$dr", unrelated, liquid);
+        Expect("$liquid", liquid);
+        Expect("$food");
+
+        void Expect(string query, params CatalogItem[] expected)
+        {
+            var filtered = (CatalogItem[])filter.Invoke(null, [items, query, null, null])!;
+            if (!filtered.SequenceEqual(expected))
+                throw new InvalidOperationException($"'{query}' must filter by the category shown in the tooltip, not by unrelated fields.");
+        }
     }
 
     internal static void InventoryCategoryContent()
