@@ -6,26 +6,38 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     /// <summary>
-    /// Ctrl+Shift+M: spawn the shortages of the chain under the pointer, or of the open
-    /// dependency tree. The debug opt-in and cheat permissions still apply.
+    /// Ctrl+Shift+M: spawn the bookmarked quantities of a group, or the missing materials
+    /// of the selected crafting chain.
     /// </summary>
     internal bool HandleBookmarkSpawnMissing(Vector2 pointer)
     {
         if (!_plugin.DebugSpawnMissingMaterials || !ShowLeft || DialogOpen || _layoutEditing || _producing ||
             _plugin.IsCrafting || _plugin.NativePointerActive || _bookmarkDrag != null) return false;
-        string? group;
-        if (_treeOpen && _group == _treePage) group = _treeGroup;
-        else
+        if (_treeOpen && _group == _treePage)
         {
-            pointer /= Mathf.Max(.01f, _scale);
-            if (!_left.Contains(pointer)) return false;
-            var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
-            group = cell?.Entry.Group ?? _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
-            // A page-number tip covers several groups; do not guess which one to spawn for.
-            if (group == null) return false;
+            SpawnBookmarkGroupMissing(_treeGroup, "hotkey");
+            return true;
         }
-        SpawnBookmarkGroupMissing(group, "hotkey");
+
+        pointer /= Mathf.Max(.01f, _scale);
+        if (!_left.Contains(pointer)) return false;
+        var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
+        string? group = cell?.Entry.Group ?? _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
+        // Only a concrete group or an enabled ungrouped chain is a batch target.
+        if (group == null) return false;
+        if (_book.IsChainEnabled(_group, group)) SpawnBookmarkGroupMissing(group, "hotkey");
+        else if (group.Length > 0)
+            Status(NeiActions.SpawnGroupItems(_catalog, () => BookmarkGroupEntries(group).Select(BookmarkSpawnQuantity)));
+        else return false;
         return true;
+    }
+
+    private (string Id, double Quantity) BookmarkSpawnQuantity(BookmarkBook.Entry entry)
+    {
+        if (!entry.IsRecipe) return (entry.Id, entry.Quantity);
+        if (BookmarkedRecipe(entry.Id) is { } recipe && BookmarkProduct(entry, recipe) is { Amount: > 0 } product)
+            return (product.BrowseId, (double)product.Amount * BookmarkBatches(entry, recipe));
+        return (entry.Id, entry.Quantity);
     }
 
     private void SpawnBookmarkGroupMissing(string group, string source)

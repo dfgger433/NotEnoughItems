@@ -478,8 +478,8 @@ internal sealed partial class NeiWindow
         bool canGiveCraftHint = canCraft && BookmarkCraftInputAvailable;
         if (BookmarkHelpHeld(e))
             Add(BookmarkHelp.SlotRows(_plugin.IsCrafting, canGiveCraftHint && BookmarkCraftSurfaceAvailable,
-                canOpenNative, chain && ShowSpawnMissingHelp, collapsed && chain, cell.Ingredient >= 0, _plugin.Chinese, BookmarkBinding,
-                grouped: cell.Entry.Group.Length > 0));
+                canOpenNative, ShowBookmarkSpawnHelp && (chain || cell.Entry.Group.Length > 0), collapsed && chain,
+                cell.Ingredient >= 0, _plugin.Chinese, BookmarkBinding, grouped: cell.Entry.Group.Length > 0, spawnGroup: !chain));
         else
         {
             if (canGiveCraftHint) Add(BookmarkCraftHint(page: false));

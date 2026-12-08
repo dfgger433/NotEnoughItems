@@ -50,6 +50,7 @@ internal static class BookmarkParityTests
             ProductionDoesNotDoubleCountStock,
             CircularProductionReportsCycle,
             MissingMaterialSpawnPolicyIsBoundedAndConservative,
+            OrdinaryGroupSpawnUsesSavedQuantities,
 #endif
         ];
 
@@ -1198,6 +1199,41 @@ internal static class BookmarkParityTests
         Amount(qualityPlan, "Missing", "item:" + hammerId, 1);
         Check(CheckPlan(qualityPlan, 64, out batch) == null && batch.SequenceEqual(new[] { (hammerId, 1) }),
             "A spawned retained tool is one copy; its quality amount is not a quantity of items.");
+    }
+
+    private static void OrdinaryGroupSpawnUsesSavedQuantities()
+    {
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("group-ore", "Group ore"));
+        catalog.RegisterItem(new CatalogItem("group-fluid", "Group fluid", kind: CatalogItemKind.Liquid));
+        var build = PluginType("MissingMaterialSpawnPolicy").GetMethod("BuildGroup", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        (string? Error, (string Id, int Amount)[] Batch) Plan((string, double)[] entries, int limit, Func<float>? bottleCapacity)
+        {
+            object?[] args = [catalog, entries, limit, bottleCapacity, (Func<string, object[], string>)((key, _) => key), null];
+            string? error = (string?)build.Invoke(null, args);
+            var batch = ((IEnumerable)args[5]!).Cast<object>().Select(row =>
+                (Property<CatalogItem>(row, "Item").Id, Property<int>(row, "Amount"))).ToArray();
+            return (error, batch);
+        }
+
+        (string, double)[] solids = [("item:group-ore", 2), ("item:group-ore", 3)];
+        var solidPlan = Plan(solids, 5, null);
+        Check(solidPlan.Error == null && solidPlan.Batch.SequenceEqual(new[] { ("group-ore", 5) }),
+            "Ordinary groups spawn their full saved quantities, merging repeated items.");
+        (string, double)[] mixed = [.. solids, ("liquid:group-fluid", 751)];
+        var offline = Plan(mixed, 7, () => 750f);
+        Check(offline.Error == null && offline.Batch.Contains(("group-fluid", 2)),
+            "An offline group's saved liquid volume rounds up to full bottles.");
+        var restricted = Plan(mixed, 7, null);
+        Check(restricted.Error == "bookmark.spawn.together_liquid" && restricted.Batch.Length == 0,
+            "A group with liquids cannot be partially submitted as a solid batch.");
+        var tooLarge = Plan(mixed, 6, () => 750f);
+        Check(tooLarge.Error == "bookmark.spawn.limit" && tooLarge.Batch.Length == 0,
+            "Solids and full bottles share the group batch limit.");
+        var unknown = Plan([.. solids, ("item:unknown", 1)], 64, null);
+        Check(unknown.Error == "chain.spawn.unsupported_item" && unknown.Batch.Length == 0,
+            "An unresolved bookmark stops the batch before any spawning.");
     }
 
     private static void CircularProductionReportsCycle()

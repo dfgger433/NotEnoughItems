@@ -12,6 +12,38 @@ internal sealed class MissingMaterialSpawn(CatalogItem item, int amount)
 
 internal static class MissingMaterialSpawnPolicy
 {
+    internal static string? BuildGroup(Catalog catalog, IEnumerable<(string Id, double Quantity)> entries,
+        int maximum, Func<float>? getBottleCapacity, Func<string, object[], string> text, out List<MissingMaterialSpawn> batch)
+    {
+        batch = new();
+        var prepared = new List<MissingMaterialSpawn>();
+        int remaining = maximum;
+        float? bottleCapacity = null;
+        foreach (var rows in entries.Where(entry => entry.Quantity != 0).GroupBy(entry => entry.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!catalog.TryGetItem(rows.Key, out var item) || item.IsVirtual ||
+                item.Kind is not (CatalogItemKind.Item or CatalogItemKind.Liquid))
+                return text("chain.spawn.unsupported_item", new object[] { rows.Key });
+
+            double units = rows.Sum(row => row.Quantity);
+            if (item.IsLiquid)
+            {
+                if (getBottleCapacity == null) return text("bookmark.spawn.together_liquid", Array.Empty<object>());
+                float capacity = bottleCapacity ??= getBottleCapacity();
+                if (!float.IsFinite(capacity) || capacity <= 0f)
+                    return text("actions.error.temporary_bottle_unavailable", Array.Empty<object>());
+                units /= capacity;
+            }
+            double amount = Math.Ceiling(units);
+            if (!(amount >= 1 && amount <= remaining)) return text("bookmark.spawn.limit", new object[] { maximum });
+            prepared.Add(new MissingMaterialSpawn(item, (int)amount));
+            remaining -= (int)amount;
+        }
+        if (prepared.Count == 0) return text("bookmark.spawn.empty", Array.Empty<object>());
+        batch = prepared;
+        return null;
+    }
+
     // A null capacity provider means this session cannot deliver filled bottles.
     internal static string? Build(Catalog catalog, BookmarkChainBalanceResult plan, int maximum, Func<float>? getBottleCapacity,
         Func<string, object[], string> text, out List<MissingMaterialSpawn> batch)

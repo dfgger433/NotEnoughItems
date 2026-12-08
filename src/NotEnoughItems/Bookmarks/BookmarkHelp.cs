@@ -41,10 +41,11 @@ internal static class BookmarkHelp
                     {
                         Add(page ? "bookmark.help.page.inspect_ungrouped" : "bookmark.help.group.inspect_tree");
                         Add("bookmark.help.pin_totals");
-                        if (!page && spawnMissingEnabled) Add("bookmark.help.spawn_missing");
                     }
                     Add("bookmark.help.scroll_totals");
                 }
+                if (!page && !crafting && spawnMissingEnabled)
+                    Add(chain ? "bookmark.help.spawn_missing" : "bookmark.help.spawn_group");
                 Add(page ? (chain ? "bookmark.help.page.adjust_batches" : "bookmark.help.page.adjust_quantity") :
                     (chain ? "bookmark.help.adjust_batches" : "bookmark.help.adjust_quantity"));
                 Add("bookmark.help.adjust_selected");
@@ -64,7 +65,7 @@ internal static class BookmarkHelp
         page ? "bookmark.help.page.craft_missing_targets" : "bookmark.help.craft_missing_targets");
 
     internal static string SlotRows(bool crafting, bool showCraft, bool canOpenNative, bool spawnMissingEnabled,
-        bool removeGroup, bool ingredient, bool chinese, string? bookmarkKey, bool grouped)
+        bool removeGroup, bool ingredient, bool chinese, string? bookmarkKey, bool grouped, bool spawnGroup = false)
     {
         var lines = new List<string>();
         void Add(string key, params object[] args) => lines.Add(NeiText.Get(key, chinese, args));
@@ -72,7 +73,7 @@ internal static class BookmarkHelp
         if (showCraft) lines.Add(CraftRows(page: false, chinese));
         if (canOpenNative) Add("bookmark.help.open_native");
         if (!crafting) lines.Add(PullRows(chinese));
-        if (!crafting && spawnMissingEnabled) Add("bookmark.help.spawn_missing");
+        if (!crafting && spawnMissingEnabled) Add(spawnGroup ? "bookmark.help.spawn_group" : "bookmark.help.spawn_missing");
         if (grouped) Add("bookmark.help.group.ungroup_alt");
         Add("bookmark.help.slot.copy");
         Add("bookmark.help.slot.share_item");

@@ -168,33 +168,46 @@ internal static class NeiActions
         Item.GlobalItems?.TryGetValue(TemporaryBottleId, out var info) == true && info is LiquidItemInfo bottle
             ? bottle.capacity : 0f;
 
-    internal static string SpawnMissingMaterials(Catalog catalog, Func<Body, BookmarkChainBalanceResult> calculate)
+    private delegate string? PlanSpawn(Body body, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch);
+
+    internal static string SpawnMissingMaterials(Catalog catalog, Func<Body, BookmarkChainBalanceResult> calculate) =>
+        SpawnBookmarkBatch(chain: true, (Body body, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
+        {
+            var plan = calculate(body);
+            var error = MissingMaterialSpawnPolicy.Build(catalog, plan, MaxGiveAmount, getBottleCapacity, Text, out batch);
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=plan missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} steps={plan.Steps.Count} batch={batch.Count} error={NeiDiagnostics.Value(error)}");
+            return error;
+        });
+
+    internal static string SpawnGroupItems(Catalog catalog, Func<IEnumerable<(string Id, double Quantity)>> entries) =>
+        SpawnBookmarkBatch(chain: false, (Body _, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
+            MissingMaterialSpawnPolicy.BuildGroup(catalog, entries(), MaxGiveAmount, getBottleCapacity, Text, out batch));
+
+    private static string SpawnBookmarkBatch(bool chain, PlanSpawn plan)
     {
+        string action = chain ? "chain.spawn" : "bookmark.spawn";
         if (Plugin.Instance?.DebugSpawnMissingMaterials != true)
         {
-            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("chain.spawn", "phase=stop reason=opt_in_required");
-            return Text("chain.spawn.opt_in_required");
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction(action, "phase=stop reason=opt_in_required");
+            return Text("chain.spawn.opt_in_required", Text("options.debug.spawn_missing_materials"));
         }
         var blocked = GetContext(out var camera, out var session);
         if (blocked != null)
         {
-            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("chain.spawn", $"phase=stop reason=context error={NeiDiagnostics.Value(blocked)}");
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction(action, $"phase=stop reason=context error={NeiDiagnostics.Value(blocked)}");
             return blocked;
         }
         if (camera.dragItem)
         {
-            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("chain.spawn", "phase=stop reason=finish_drag");
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction(action, "phase=stop reason=finish_drag");
             return Text("actions.error.finish_drag");
         }
 
         try
         {
             bool offline = session.Access == CheatAccess.Offline;
-            var plan = calculate(camera.body);
-            var error = MissingMaterialSpawnPolicy.Build(catalog, plan, MaxGiveAmount,
-                offline ? GetTemporaryBottleCapacity : null, Text, out var batch);
-            if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=plan access={session.Access} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} steps={plan.Steps.Count} batch={batch.Count} error={NeiDiagnostics.Value(error)}");
+            var error = plan(camera.body, offline ? GetTemporaryBottleCapacity : null, out var batch);
             if (error != null) return error;
             if (!offline)
             {
@@ -205,8 +218,8 @@ internal static class NeiActions
                         return Text("chain.spawn.unsupported_item", row.Item.DisplayName);
                 var submitError = Submit(session, camera.body, packet, out int left, out bool submitted);
                 if (NeiDiagnostics.Enabled)
-                    NeiDiagnostics.CaptureAction("chain.spawn", $"phase=submit batch={batch.Count} amount={batch.Sum(row => row.Amount)} dropped={left} submitted={submitted} error={NeiDiagnostics.Value(submitError)}");
-                return submitError ?? (submitted ? Text("item.give_submitted") : Text("chain.spawn.complete", batch.Sum(row => row.Amount), left));
+                    NeiDiagnostics.CaptureAction(action, $"phase=submit batch={batch.Count} amount={batch.Sum(row => row.Amount)} dropped={left} submitted={submitted} error={NeiDiagnostics.Value(submitError)}");
+                return submitError ?? (submitted ? Text("item.give_submitted") : Text(action + ".complete", batch.Sum(row => row.Amount), left));
             }
 
             // Resolve every prefab before creating anything. A factory can still fail
@@ -224,18 +237,18 @@ internal static class NeiActions
                 error = GiveOffline(camera, item, amount, prefabId, custom, out int given, out int left);
                 delivered += given;
                 dropped += left;
-                if (error != null) return Text("chain.spawn.partial", delivered, dropped, error);
+                if (error != null) return Text(action + ".partial", delivered, dropped, error);
             }
             if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=complete batch={prepared.Count} delivered={delivered} dropped={dropped}");
-            return Text("chain.spawn.complete", delivered, dropped);
+                NeiDiagnostics.CaptureAction(action, $"phase=complete batch={prepared.Count} delivered={delivered} dropped={dropped}");
+            return Text(action + ".complete", delivered, dropped);
         }
         catch (Exception error)
         {
             if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=exception type={NeiDiagnostics.Value(error.GetType().FullName)} message={NeiDiagnostics.Value(error.GetBaseException().Message)}");
-            LogFailure("Spawn missing materials", error);
-            return Text("chain.spawn.failed");
+                NeiDiagnostics.CaptureAction(action, $"phase=exception type={NeiDiagnostics.Value(error.GetType().FullName)} message={NeiDiagnostics.Value(error.GetBaseException().Message)}");
+            LogFailure(chain ? "Spawn missing materials" : "Spawn bookmark group", error);
+            return Text(action + ".failed");
         }
     }
 
