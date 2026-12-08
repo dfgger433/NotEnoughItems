@@ -6,7 +6,7 @@ using System.Text;
 
 namespace NotEnoughItems;
 
-internal sealed class BookmarkBook
+internal sealed partial class BookmarkBook
 {
     internal const string Format = "nei3";
     internal const string DefaultPage = "0";
@@ -39,7 +39,14 @@ internal sealed class BookmarkBook
     internal sealed class Entry(string page, string group, string id, int quantity)
     {
         internal string Page = page;
-        internal string Group = group;
+        // A user moving an auto entry out of its bracket adopts it as an ordinary bookmark.
+        private string _group = group;
+        internal string Group
+        {
+            get => _group;
+            set { if (value != _group) ShortageOrder = null; _group = value; }
+        }
+        internal (string Id, int Quantity)? ShortageOrder { get; set; }
         internal string Id { get; } = id;
         internal int Quantity = quantity;
         internal bool IsRecipe => IsRecipeKey(Id);
@@ -124,7 +131,8 @@ internal sealed class BookmarkBook
 
     // The original overload searches across the page, for callers without a specific group target.
     internal bool Toggle(string page, string id, int quantity, bool showQuantity = false)
-        => Find(page, id) is { } entry ? Remove(entry) : Add(page, id, quantity, showQuantity: showQuantity) != null;
+        => Entries.Find(e => e.Page == page && e.Id == id && e.ShortageOrder == null) is { } entry
+            ? Remove(entry) : Add(page, id, quantity, showQuantity: showQuantity) != null;
 
     internal bool Toggle(string page, string id, int quantity, string group, bool showQuantity = false)
         => Find(page, id, group) is { } entry ? Remove(entry) : Add(page, id, quantity, group, showQuantity: showQuantity) != null;
@@ -226,6 +234,7 @@ internal sealed class BookmarkBook
     {
         int amount = Math.Clamp(quantity, 0, MaximumQuantity);
         if (!Entries.Contains(entry) || (entry.Quantity == amount && entry.ShowQuantity)) return false;
+        entry.ShortageOrder = null; // A manually edited amount must survive future stock refreshes.
         entry.Quantity = amount;
         entry.ShowQuantity = true;
         return true;
@@ -407,8 +416,10 @@ internal sealed class BookmarkBook
         foreach (var entry in moved)
         {
             Entries.Remove(entry);
+            var owner = entry.ShortageOrder;
             entry.Page = page;
             entry.Group = group;
+            if (entireGroup) entry.ShortageOrder = owner; // Moving the intact list isn't a copy or an ungroup.
             Entries.Add(entry);
         }
         if (entireGroup) SetGroupState(page, group, state);
@@ -531,7 +542,7 @@ internal sealed class BookmarkBook
         ? SerializeCore(Entries, PageNames, true)
         : SerializeCore(entries, null, false);
 
-    private string SerializeCore(IEnumerable<Entry> entries, IEnumerable<string>? pages, bool includeFavorites, string? sharedDefaultGroup = null)
+    private string SerializeCore(IEnumerable<Entry> entries, IEnumerable<string>? pages, bool fullSave, string? sharedDefaultGroup = null)
     {
         var selected = entries.ToArray();
         var text = new StringBuilder(Format);
@@ -553,8 +564,10 @@ internal sealed class BookmarkBook
                 .Append(':').Append(Number(entry.Quantity)).Append(':').Append(Number(flags)).Append(':').Append(Escape(entry.ProductId ?? ""))
                 .Append(':').Append(string.Join(",", entry.Variants.OrderBy(pair => pair.Key).Select(pair => Number(pair.Key) + "=" + Escape(pair.Value))))
                 .Append(':').Append(string.Join(",", entry.IngredientOrder.Select(Number)));
+            if (fullSave && entry.ShortageOrder is { } order)
+                text.Append(':').Append(Escape(order.Id)).Append(':').Append(Number(order.Quantity));
         }
-        if (includeFavorites)
+        if (fullSave)
         {
             foreach (string favorite in _favorites.OrderBy(id => id, StringComparer.Ordinal)) text.Append("|F:").Append(Escape(favorite));
             foreach (var pair in _favoriteRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -582,7 +595,7 @@ internal sealed class BookmarkBook
         var legacyKeys = new HashSet<(string Page, string Group, string Id)>();
         for (int i = v3 || v2 ? 1 : 0; i < records.Length; i++)
         {
-            string[] fields = records[i].Split(new[] { ':' }, 10);
+            string[] fields = records[i].Split(new[] { ':' }, 12);
             bool valid;
             if (v3)
             {
@@ -607,7 +620,7 @@ internal sealed class BookmarkBook
                         }
                         break;
                     case "E":
-                        var current = entries.Count < Limit ? ReadEntry(fields) : null;
+                        var current = entries.Count < Limit ? ReadEntry(fields, import) : null;
                         valid = current != null;
                         if (current != null) entries.Add(current);
                         break;
@@ -690,9 +703,9 @@ internal sealed class BookmarkBook
             if (Entries[i].Page == page) Entries[i] = ordered.Dequeue();
     }
 
-    private static Entry? ReadEntry(string[] fields)
+    private static Entry? ReadEntry(string[] fields, bool import)
     {
-        if (fields.Length != 9 || !Decode(fields[1], NameLimit, out var page) || !Decode(fields[2], NameLimit, out var group, true) ||
+        if ((fields.Length != 9 && fields.Length != 11) || !Decode(fields[1], NameLimit, out var page) || !Decode(fields[2], NameLimit, out var group, true) ||
             !Decode(fields[3], IdLimit, out var id) || !ValidId(id) || !TryNumber(fields[4], out int quantity) ||
             quantity > MaximumQuantity || !TryNumber(fields[5], out int flags) || flags > 15 || !Decode(fields[6], IdLimit, out var product, true)) return null;
         var entry = new Entry(page, group, id, quantity)
@@ -722,6 +735,13 @@ internal sealed class BookmarkBook
                 slots.Add(index);
             }
             entry.IngredientOrder = slots.ToArray();
+        }
+        if (fields.Length == 11)
+        {
+            if (group.Length == 0 || flags != 4 || quantity == 0 || !IsPhysicalId(id) ||
+                !Decode(fields[9], IdLimit, out var target) || !IsOrderTarget(target) ||
+                !TryNumber(fields[10], out int count) || count == 0) return null;
+            if (!import) entry.ShortageOrder = (target, count);
         }
         return entry;
     }
