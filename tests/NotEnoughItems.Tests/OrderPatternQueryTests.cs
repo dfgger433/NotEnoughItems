@@ -21,23 +21,22 @@ internal static class OrderPatternQueryTests
         var coolant = Encode(press, "liquid:a");
         RecipePattern[] patterns = [panelB, missing, coolant, panelA];
         var projection = new OrderPatternQuery();
+        Dictionary<string, double> stock = new(StringComparer.OrdinalIgnoreCase);
         static string SourceName(string owner) => owner == "workshop" ? "Workshop Plus" : owner;
         IReadOnlyList<OrderPatternRow> Rows(string? query = "", OrderPatternSort sort = OrderPatternSort.Name, bool descending = false,
-            PinyinSearch? pinyin = null) => projection.GetRows(catalog, patterns, query, sort, descending, pinyin, SourceName);
+            PinyinSearch? pinyin = null) => projection.GetRows(catalog, patterns, stock, query, sort, descending, pinyin, SourceName);
         void Expect(string query, params string[] ids) => Ids(Rows(query), ids);
 
-        // Repeated output slots of the encoded type are one batch; never count the liquid coproduct as a solid.
+        // Catalog yields never become stock. Even without inventory, patterns remain searchable and manageable.
         var rows = Rows();
         Ids(rows, "liquid:a", "item:lost", "item:a", "item:b");
         Check(ReferenceEquals(Rows(null), rows), "An unchanged layout/repaint must reuse the same view.");
-        Check(rows[0].IsLiquid && rows[0].BatchYield == 250 && !rows[2].IsLiquid && rows[2].BatchYield == 5,
-            "Show mL for liquids and the sum of positive amounts of the selected solid for items.");
-        Check(rows[1].Recipe == null && rows[1].BatchYield == null && rows[1].DisplayName == "item:lost" &&
-            ReferenceEquals(rows[1].Pattern, missing), "Unresolved patterns keep their identity for replacement or deletion; no invented yield.");
+        Check(rows.All(row => row.StoredAmount == 0) && rows[0].IsCraftable && rows[0].IsLiquid && !rows[2].IsLiquid,
+            "No carried stock means zero even when an encoded solid or liquid has a positive yield.");
+        Check(rows[1].Recipe == null && !rows[1].IsCraftable && rows[1].DisplayName == "item:lost" &&
+            ReferenceEquals(rows[1].Pattern, missing), "Unresolved patterns stay manageable without a craftable label.");
         Check(ReferenceEquals(rows[2].Recipe, press), "The row retains the encoded recipe, not another producer.");
         Ids(Rows(descending: true), "item:b", "item:a", "item:lost", "liquid:a");
-        Ids(Rows(sort: OrderPatternSort.BatchYield), "item:a", "item:b", "liquid:a", "item:lost");
-        Ids(Rows(sort: OrderPatternSort.BatchYield, descending: true), "liquid:a", "item:a", "item:b", "item:lost");
 
         // Term combinations, ordinary fields, ID-only lookup and optional NEI fields use the same semantics as the controls.
         Expect("板材", "item:a", "item:b");
@@ -63,7 +62,7 @@ internal static class OrderPatternQueryTests
         var before = Rows("*item:a");
         catalog.RegisterRecipe(new Formula("press.a", "test", [], [new("a", 9)], name: "Different Press", source: "workshop"));
         var changed = Rows("*item:a");
-        Check(before.Single().Recipe != null && changed.Single().Recipe == null && changed.Single().BatchYield == null,
+        Check(before.Single().IsCraftable && !changed.Single().IsCraftable && changed.Single().Recipe == null,
             "A changed same-ID recipe must not leave a cached, orderable row.");
         catalog.RegisterRecipe(press);
         Check(ReferenceEquals(Rows("*item:a").Single().Recipe, press), "Restored recipes become available without reopening the screen.");
@@ -79,10 +78,40 @@ internal static class OrderPatternQueryTests
         catalog.RegisterRecipe(overflow);
         patterns = [Encode(overflow, "item:bulk")];
         var bulk = Rows("\"bulk * supply\"").Single();
-        Check(bulk.DisplayName == "Bulk * Supply" && bulk.BatchYield == 2L * int.MaxValue,
-            "Recipe output labels are searchable and per-batch totals cannot overflow Int32.");
+        Check(bulk.DisplayName == "Bulk * Supply" && bulk.StoredAmount == 0 && bulk.IsCraftable,
+            "Output labels are searchable; even a huge recipe yield is not inventory.");
         patterns = [];
         Ids(Rows());
+
+        // A stock-only product can have catalog producers without being encoded or automatically orderable.
+        patterns = [panelA, missing, coolant];
+        stock = new(StringComparer.Ordinal) { ["ITEM:A"] = 9, ["liquid:a"] = 0.75, ["item:b"] = 9,
+            ["item:empty"] = 0, ["item:negative"] = -1, ["liquid:unknown"] = double.NaN, ["liquid:invalid"] = double.PositiveInfinity };
+        rows = Rows(sort: OrderPatternSort.StoredAmount);
+        Ids(rows, "item:lost", "liquid:a", "item:a", "item:b");
+        Ids(Rows(sort: OrderPatternSort.StoredAmount, descending: true), "item:a", "item:b", "liquid:a", "item:lost");
+        Check(rows[1].StoredAmount == 0.75 && rows[1].IsLiquid && rows[1].IsCraftable &&
+            rows[2].StoredAmount == 9 && rows[2].IsCraftable && ReferenceEquals(rows[2].Pattern, panelA),
+            "Merge stock and patterns by typed ID without mixing same-ID liquids and solids or rounding away fractional mL.");
+        var stockOnly = Rows("板材 @item-owner").Single();
+        Check(stockOnly.OutputId == "item:b" && stockOnly.Pattern == null && !stockOnly.IsCraftable &&
+            stockOnly.Recipe == null && ReferenceEquals(catalog.GetRecipesProducing(stockOnly.OutputId).Single(), saw),
+            "Stock-only rows offer a catalog method lookup, not a fabricated pattern.");
+        Check(projection.TotalCount == 4, "The filtered count denominator is the unfiltered union, not the pattern count.");
+
+        // Same query and patterns; a new carried snapshot must remove depleted stock-only rows, preserve
+        // encoded rows at zero, and show positive stock for an unresolved pattern without enabling crafting.
+        var previous = Rows(sort: OrderPatternSort.StoredAmount);
+        stock = new(StringComparer.OrdinalIgnoreCase) { ["item:lost"] = 8 };
+        var refreshed = Rows(sort: OrderPatternSort.StoredAmount);
+        Ids(refreshed, "liquid:a", "item:a", "item:lost");
+        Check(refreshed[2].StoredAmount == 8 && !refreshed[2].IsCraftable && refreshed[2].Pattern == missing &&
+            refreshed[0].StoredAmount == 0 && refreshed[0].IsCraftable && previous.Count == 4,
+            "A repaint consumes the newly published snapshot without mutating the previous result.");
+        Check(ReferenceEquals(refreshed, Rows(sort: OrderPatternSort.StoredAmount)), "Reuse unchanged stock rows on IMGUI repaint.");
+        patterns = [];
+        Ids(Rows(), "item:lost");
+        Check(Rows().Single().Pattern == null, "Deleting a pattern must not remove its player's stored items.");
     }
 
     private static void Ids(IReadOnlyList<OrderPatternRow> rows, params string[] expected)

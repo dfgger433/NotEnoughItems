@@ -5,55 +5,49 @@ using System.Text;
 
 namespace NotEnoughItems;
 
-internal enum OrderPatternSort { Name, BatchYield }
+internal enum OrderPatternSort { Name, StoredAmount }
 
-/// <summary>Display and search data for the exact encoded output in a catalog snapshot.</summary>
+/// <summary>One typed output in the union of stored items and saved patterns.</summary>
 internal sealed class OrderPatternRow
 {
-    internal RecipePattern Pattern { get; }
-    internal string OutputId => Pattern.OutputId;
+    internal RecipePattern? Pattern { get; }
+    internal string OutputId { get; }
     internal string DisplayName { get; }
     internal bool IsLiquid => OutputId.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase);
     internal Recipe? Recipe { get; }
-    internal long? BatchYield { get; }
+    internal double StoredAmount { get; }
+    internal bool IsCraftable => Pattern != null && Recipe != null;
 
-    private readonly string _text, _tags, _description;
+    private readonly string _text, _source, _tags, _description;
 
-    internal OrderPatternRow(RecipePattern pattern, Catalog catalog, Func<string, string>? sourceName)
+    internal OrderPatternRow(string outputId, RecipePattern? pattern, double storedAmount, Catalog catalog,
+        Func<string, string>? sourceName)
     {
+        OutputId = outputId;
         Pattern = pattern;
-        Recipe = pattern.Resolve(catalog);
-        catalog.TryGetItem(OutputId, out var item);
-        string? outputName = null;
-        if (Recipe != null)
-        {
-            long total = 0;
-            foreach (var output in Recipe.Outputs)
-            {
-                if (output.Amount <= 0 || !RecipePattern.Same(output.BrowseId, OutputId)) continue;
-                total += output.Amount;
-                if (outputName == null && output.DisplayName.Length > 0) outputName = output.DisplayName;
-            }
-            BatchYield = total;
-        }
-        DisplayName = item?.DisplayName ?? outputName ?? OutputId;
+        Recipe = pattern?.Resolve(catalog);
+        StoredAmount = storedAmount;
+        catalog.TryGetItem(outputId, out var item);
+        DisplayName = item?.DisplayName ?? Recipe?.Outputs.FirstOrDefault(output => output.Amount > 0 &&
+            RecipePattern.Same(output.BrowseId, outputId) && output.DisplayName.Length > 0)?.DisplayName ?? outputId;
         _tags = item == null ? string.Empty : string.Join(" ", item.Tags);
         _description = item?.Description ?? string.Empty;
-        // An encoded recipe and its owner are the location/context for a pattern, like a parent bag for an inventory row.
-        _text = string.Join("\n", DisplayName, OutputId, Recipe?.Name ?? string.Empty, Pattern.RecipeId,
-            Pattern.Source, sourceName?.Invoke(Pattern.Source) ?? string.Empty);
+        _source = pattern?.Source ?? item?.Source ?? string.Empty;
+        _text = string.Join("\n", DisplayName, outputId, Recipe?.Name, pattern?.RecipeId, _source,
+            _source.Length == 0 ? string.Empty : sourceName?.Invoke(_source));
     }
 
     internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName) =>
-        NeiSearch.Matches(query, _text, Pattern.Source, _tags, _description, OutputId, pinyin, sourceName);
+        NeiSearch.Matches(query, _text, _source, _tags, _description, OutputId, pinyin, sourceName);
 }
 
-/// <summary>Projects encoded patterns into read-only rows shared by the terminal's IMGUI events.</summary>
+/// <summary>Projects encoded patterns and player stock into read-only terminal rows.</summary>
 internal sealed class OrderPatternQuery
 {
     private Catalog? _catalog;
     private int _revision;
     private IReadOnlyList<RecipePattern>? _patterns;
+    private IReadOnlyDictionary<string, double>? _stock;
     private Func<string, string>? _sourceName;
     private OrderPatternRow[] _byName = Array.Empty<OrderPatternRow>();
 
@@ -63,20 +57,34 @@ internal sealed class OrderPatternQuery
     private bool _descending;
     private IReadOnlyList<OrderPatternRow> _result = Array.Empty<OrderPatternRow>();
 
-    // The library publishes a new list on save, delete or reload. Catalog revisions include language/provider changes.
-    internal IReadOnlyList<OrderPatternRow> GetRows(Catalog catalog, IReadOnlyList<RecipePattern> patterns, string? query,
-        OrderPatternSort sort = OrderPatternSort.Name, bool descending = false, PinyinSearch? pinyin = null,
-        Func<string, string>? sourceName = null)
+    internal int TotalCount => _byName.Length;
+
+    // The stock reference is a published snapshot. Querying never walks the player's inventory.
+    internal IReadOnlyList<OrderPatternRow> GetRows(Catalog catalog, IReadOnlyList<RecipePattern> patterns,
+        IReadOnlyDictionary<string, double> stock, string? query, OrderPatternSort sort = OrderPatternSort.Name,
+        bool descending = false, PinyinSearch? pinyin = null, Func<string, string>? sourceName = null)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (patterns == null) throw new ArgumentNullException(nameof(patterns));
+        if (stock == null) throw new ArgumentNullException(nameof(stock));
         int revision = catalog.Revision;
-        if (!ReferenceEquals(catalog, _catalog) || revision != _revision || !ReferenceEquals(patterns, _patterns) || sourceName != _sourceName)
+        if (!ReferenceEquals(catalog, _catalog) || revision != _revision || !ReferenceEquals(patterns, _patterns) ||
+            !ReferenceEquals(stock, _stock) || sourceName != _sourceName)
         {
-            _byName = patterns.Select(p => new OrderPatternRow(p, catalog, sourceName))
+            var entries = new Dictionary<string, (RecipePattern? Pattern, double Stored)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pattern in patterns) entries.TryAdd(pattern.OutputId, (pattern, 0));
+            foreach (var pair in stock)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) || !(pair.Value > 0) || double.IsInfinity(pair.Value)) continue;
+                entries.TryGetValue(pair.Key, out var entry);
+                entries[pair.Key] = (entry.Pattern, entry.Stored + pair.Value);
+            }
+
+            _byName = entries.Select(pair => new OrderPatternRow(pair.Key, pair.Value.Pattern, pair.Value.Stored, catalog, sourceName))
                 .OrderBy(row => row.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(row => row.OutputId, StringComparer.Ordinal).ToArray();
             _patterns = patterns;
+            _stock = stock;
             _catalog = catalog;
             _revision = revision;
             _sourceName = sourceName;
@@ -88,12 +96,9 @@ internal sealed class OrderPatternQuery
         string expression = ToNeiQuery(query);
         IEnumerable<OrderPatternRow> rows = _byName;
         if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName));
-        if (sort == OrderPatternSort.BatchYield)
-        {
-            // Unknown yields go last in either direction. LINQ's stable sort retains name/ID order within ties.
-            var knownFirst = rows.OrderBy(row => !row.BatchYield.HasValue);
-            rows = descending ? knownFirst.ThenByDescending(row => row.BatchYield) : knownFirst.ThenBy(row => row.BatchYield);
-        }
+        if (sort == OrderPatternSort.StoredAmount)
+            // Zero is an actual stock count. Stable sorting keeps the name/ID order for ties.
+            rows = descending ? rows.OrderByDescending(row => row.StoredAmount) : rows.OrderBy(row => row.StoredAmount);
         else if (descending) rows = rows.Reverse();
 
         _result = Array.AsReadOnly(rows.ToArray());
