@@ -118,6 +118,8 @@ public sealed class Plugin : BaseUnityPlugin
                 _window.ItemTooltipPopupHit(point) || _window.Hit(point) && (_active != GameSurface.Kind.Terminal || !_bounds.Contains(point));
         }
     }
+    internal bool PointerBlocksNativeDrop =>
+        OverlayActive && _window.DragBlockingHit(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
 
     internal void ObserveNativeDrag(PlayerCamera camera)
     {

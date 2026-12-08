@@ -52,7 +52,9 @@ internal sealed partial class NeiWindow
             {
                 if (amount is { Liquid: true } volume)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("item.volume", volume.FullText);
-                if (catalogSlot && !DialogOpen && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
+                if (catalogSlot && _orderMode && !DialogOpen)
+                    details = L("order.catalog.hint");
+                else if (catalogSlot && !DialogOpen && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("bookmark.help.order_favorite");
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
                     requirementIngredient, amount?.LiquidVolume);
@@ -63,7 +65,19 @@ internal sealed partial class NeiWindow
         bool alt = AltHeld(e);
         if (e.button == 2 || alt) ToggleBookmark(id);
         else if (e.button == 0 && requirement >= 0) _expandedRequirement = expanded ? -1 : requirement;
-        else if (CanGiveSlot(catalogSlot, id, item, e.button, e.shift, alt)) GiveSlot(item!, e.button, catalogSlot ? "catalog" : "slot");
+        else if (catalogSlot && _orderMode && !DialogOpen && e.button is 0 or 1)
+        {
+            if (e.button == 0)
+            {
+                CloseRecipe();
+                _treeOpen = false;
+                ClearChainTip();
+                ClearItemTooltipInput();
+                OpenOrderAmount(id);
+            }
+            else Lookup(id, usage: true);
+        }
+        else if (!_orderMode && CanGiveSlot(catalogSlot, id, item, e.button, e.shift, alt)) GiveSlot(item!, e.button, catalogSlot ? "catalog" : "slot");
         else if (e.button == 0 || e.button == 1)
         {
             if (NeiDiagnostics.Enabled)

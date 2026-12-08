@@ -1,5 +1,7 @@
 {
   "images": {
+    "order_pattern": { "texture": "notenoughitems:textures/gui/sprites/order_pattern.png", "srcRect": [0, 0, 16, 16] },
+    "order_pattern_encoded": { "texture": "notenoughitems:textures/gui/sprites/order_pattern_encoded.png", "srcRect": [0, 0, 16, 16] },
     "button_disabled": { "texture": "notenoughitems:textures/gui/sprites/button_backgrounds.png", "srcRect": [0, 46, 200, 20] },
     "button": { "texture": "notenoughitems:textures/gui/sprites/button_backgrounds.png", "srcRect": [0, 66, 200, 20] },
     "button_hover": { "texture": "notenoughitems:textures/gui/sprites/button_backgrounds.png", "srcRect": [0, 86, 200, 20] },

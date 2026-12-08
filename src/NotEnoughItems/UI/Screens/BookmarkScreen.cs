@@ -734,5 +734,8 @@ internal sealed partial class NeiWindow
         if (NeiSkin.IconButton(buttons.Help, "help", L("help.button_tip"),
             selected: _helpOpen, backed: true, maxIconSize: 16f, enlargeIcon: true))
             ToggleHelp();
+        if (NeiSkin.IconButton(buttons.Order, "order_pattern", L(_orderMode ? "order.mode.exit" : "order.mode.enter"),
+            selected: _orderMode, backed: true, maxIconSize: 20f, enlargeIcon: true))
+            ToggleOrderMode();
     }
 }

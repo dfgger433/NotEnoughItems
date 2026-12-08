@@ -468,13 +468,14 @@ internal sealed class GameSurface
         if (plugin.NativeDragCancelledThisFrame) return false;
         if (!Input.GetKeyUp(KeyBinds.GetBind("iteminteract"))) return true;
         plugin.ObserveNativeDragRelease(__instance, "key_up");
-        if (!plugin.PointerOverOverlay) return true;
-
-        // Real inventory slots are still valid where the layout overlaps. Over a
-        // NEI-only control, do not call native release: it can fall back to dropping.
         bool dragging = __instance.dragItem;
+        bool blocksDrop = dragging && plugin.PointerBlocksNativeDrop;
+        if (!(dragging ? blocksDrop : plugin.PointerOverOverlay)) return true;
+
+        // Real inventory slots remain valid under an overlapping modal, and sidebars pass
+        // item drops through. Over a blocking NEI modal, cancel instead of world-dropping.
         var release = DragInputPolicy.ReleaseOverOverlay(dragging, plugin.OwnsPointer,
-            dragging && HasNativeDropTarget(__instance, uiCasts));
+            dragging && HasNativeDropTarget(__instance, uiCasts), blocksDrop);
         if (release == DragInputPolicy.Release.CancelDrag) plugin.CancelNativeDrag(__instance, "overlay_release");
         return release == DragInputPolicy.Release.Native;
     }
@@ -500,8 +501,8 @@ internal sealed class GameSurface
     {
         if (__instance != PlayerCamera.main || Plugin.Instance is not { } plugin) return true;
         if (plugin.OwnsPointer || plugin.OwnsKeyboard) return false;
-        if (!__instance.dragItem || !plugin.PointerOverOverlay || HasNativeDropTarget(__instance, uiCasts)) return true;
-        // Keep the drag preview moving without interacting with the world behind NEI.
+        if (!__instance.dragItem || !plugin.PointerBlocksNativeDrop || HasNativeDropTarget(__instance, uiCasts)) return true;
+        // Keep the drag preview moving without interacting with the world behind a blocking NEI modal.
         if (__instance.dragImage)
         {
             var preview = __instance.dragImage.rectTransform;
@@ -512,12 +513,12 @@ internal sealed class GameSurface
     }
 
     // Some real slots only accept certain items. If the native handler rejects a
-    // slot below NEI, it must not turn that rejection into a world drop instead.
+    // slot below a blocking NEI modal, it must not turn that rejection into a world drop instead.
     private static bool SkipWorldDropThroughOverlay(PlayerCamera __instance, out (Item? Item, Transform? Parent) __state)
     {
         __state = default;
         if (__instance != PlayerCamera.main) return true;
-        if (Plugin.Instance?.PointerOverOverlay == true) return false;
+        if (Plugin.Instance?.PointerBlocksNativeDrop == true) return false;
         if (__instance.dragItem) __state = (__instance.dragItem, __instance.dragItem.transform.parent);
         return true;
     }

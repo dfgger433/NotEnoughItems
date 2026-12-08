@@ -966,14 +966,15 @@ static void ButtonBevelPixels()
 
 static void DragReleaseOwnership()
 {
-    var release = DragInputPolicy.ReleaseOverOverlay;
-    Check(release(true, false, true) == DragInputPolicy.Release.Native,
+    Check(DragInputPolicy.ReleaseOverOverlay(true, false, true, overlayBlocksDrop: true) == DragInputPolicy.Release.Native,
         "A real native drop target at an overlapping rectangle still receives the original release.");
-    Check(release(true, false, false) == DragInputPolicy.Release.CancelDrag,
-        "A preview over a NEI-only field is cancelled, not dropped into the world.");
-    Check(release(false, true, false) == DragInputPolicy.Release.OverlayClick,
-        "A NEI click must suppress native release without cancelling the MouseUp required by IMGUI.");
-    Check(release(false, false, false) == DragInputPolicy.Release.Native,
+    Check(DragInputPolicy.ReleaseOverOverlay(true, false, false, overlayBlocksDrop: false) == DragInputPolicy.Release.Native,
+        "Releasing a dragged item over either NEI sidebar passes straight through to native world drop.");
+    Check(DragInputPolicy.ReleaseOverOverlay(true, false, false, overlayBlocksDrop: true) == DragInputPolicy.Release.CancelDrag,
+        "A preview over a blocking NEI modal without a native drop target is cancelled, not dropped.");
+    Check(DragInputPolicy.ReleaseOverOverlay(false, true, false, overlayBlocksDrop: false) == DragInputPolicy.Release.OverlayClick,
+        "A NEI sidebar click must still suppress native release without cancelling the MouseUp required by IMGUI.");
+    Check(DragInputPolicy.ReleaseOverOverlay(false, false, false, overlayBlocksDrop: false) == DragInputPolicy.Release.Native,
         "A completed native click must not be mistaken for a NEI click.");
 }
 
@@ -2109,10 +2110,20 @@ static void WindowSidebarPassThroughAndHelpModal()
         Check(Hit(new Vector2(catalogGrid.x + 10f, catalogGrid.y + 10f)) && Hit(catalogSearch.center) && Hit(helpButton.center),
             "Populated catalog slot, search bar and the new Help tool button still capture clicks.");
 
-        // Add one bookmark: slot (0,0) hits, while blank space below it stays pass-through.
+        var dragBlockingMethod = windowType.GetMethod("DragBlockingHit", instance)!;
+        bool DragBlocks(Vector2 pt) => (bool)dragBlockingMethod.Invoke(window, [pt])!;
+        var closeButton = NeiLayout.CloseOverlayButton(1280f);
+
+        // Add one bookmark: slot (0,0) hits for clicks, while neither sidebar blocks item drops.
         windowType.GetMethod("ToggleBookmark", instance)!.Invoke(window, ["item:bandage", 1]);
-        Check(Hit(new Vector2(left.x + 25f, left.y + 45f)) && !Hit(left.center),
+        var bookmarkSlot = new Vector2(left.x + 25f, left.y + 45f);
+        var catalogSlot = new Vector2(catalogGrid.x + 10f, catalogGrid.y + 10f);
+        Check(Hit(bookmarkSlot) && !Hit(left.center),
             "Adding a bookmark makes only its occupied row interactive; remaining sidebar space stays pass-through.");
+        Check(!DragBlocks(bookmarkSlot) && !DragBlocks(new Vector2(left.center.x, left.y + 10f)) &&
+            !DragBlocks(new Vector2(left.center.x, left.yMax - 12f)) && !DragBlocks(helpButton.center) &&
+            !DragBlocks(catalogSlot) && !DragBlocks(catalogSearch.center) && !DragBlocks(closeButton.center),
+            "Occupied bookmark/catalog slots, sidebar bars, tool buttons and the close button must not block item drops.");
 
         // Toggle Help over an open crafting tree and close Help first without closing the tree.
         windowType.GetField("_treeOpen", instance)!.SetValue(window, true);
@@ -2121,8 +2132,10 @@ static void WindowSidebarPassThroughAndHelpModal()
         Check((bool)windowType.GetProperty("HelpOpen", instance)!.GetValue(window)! &&
             (bool)windowType.GetProperty("ModalOpen", instance)!.GetValue(window)! &&
             Hit(optionsBounds.center) &&
+            DragBlocks(optionsBounds.center) &&
+            !DragBlocks(bookmarkSlot) && !DragBlocks(catalogSlot) &&
             (bool)windowType.GetMethod("OptionsHit", instance)!.Invoke(window, [optionsBounds.center])!,
-            "Opening Help activates its centered modal bounds.");
+            "Opening Help shields its centered modal bounds while keeping both sidebars open for item drops.");
         var closeAction = windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!;
         Check(closeAction.ToString() == "CloseHelp" &&
             !(bool)windowType.GetProperty("HelpOpen", instance)!.GetValue(window)! &&

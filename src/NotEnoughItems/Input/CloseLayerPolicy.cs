@@ -8,7 +8,9 @@ internal enum CloseLayerAction
     CloseHelp,
     CloseTree,
     CloseRecipe,
-    CloseRecipeToTree
+    CloseRecipeToTree,
+    BackOrder,
+    ExitOrder
 }
 
 /// <summary>Resolves which NEI layer the top-right close button exits.</summary>

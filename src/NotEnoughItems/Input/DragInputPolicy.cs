@@ -4,10 +4,11 @@ internal static class DragInputPolicy
 {
     internal enum Release { Native, OverlayClick, CancelDrag }
 
-    // A real drop keeps the original path. A NEI click only suppresses the game
-    // handler; unlike cancelling a live drag it must leave IMGUI input active.
-    internal static Release ReleaseOverOverlay(bool dragging, bool overlayOwnsPointer, bool nativeDropTarget) =>
-        dragging ? (nativeDropTarget ? Release.Native : Release.CancelDrag) :
+    // A real drop keeps the original path, and sidebars pass live item drops through to
+    // the world. A NEI click only suppresses the game handler so IMGUI input stays active.
+    internal static Release ReleaseOverOverlay(bool dragging, bool overlayOwnsPointer, bool nativeDropTarget,
+        bool overlayBlocksDrop = true) =>
+        dragging ? (nativeDropTarget || !overlayBlocksDrop ? Release.Native : Release.CancelDrag) :
         overlayOwnsPointer ? Release.OverlayClick : Release.Native;
 
     internal static bool CancelOnClose(bool closingWithDrag, bool stillOpen) => closingWithDrag && !stillOpen;

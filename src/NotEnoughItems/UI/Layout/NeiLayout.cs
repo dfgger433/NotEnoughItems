@@ -131,7 +131,7 @@ internal static class NeiLayout
 
     internal readonly struct ToolButtons
     {
-        internal readonly Rect Settings, Bookmarks, Help;
+        internal readonly Rect Settings, Bookmarks, Help, Order;
 
         internal ToolButtons(Rect area)
         {

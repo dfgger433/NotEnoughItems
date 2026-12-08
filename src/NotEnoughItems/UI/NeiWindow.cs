@@ -72,8 +72,20 @@ internal sealed partial class NeiWindow
     private bool _catalogFilterDirty = true;
     private string? _lastError;
     internal bool SearchFocused { get => _searchFocused; set => _searchFocused = value; }
-    private bool _returnToTree;
-    internal bool ModalOpen => _open || DialogOpen || _treeOpen || _layoutEditing;
+    private bool _returnToTree, _orderMode;
+    private bool OrderTerminalVisible => _orderMode && !_open && !_treeOpen && !DialogOpen && !_layoutEditing;
+    internal bool ModalOpen => _orderMode || _open || DialogOpen || _treeOpen || _layoutEditing;
+    internal bool OrderTerminalHit(Vector2 pointer) => OrderTerminalVisible && !_plugin.IsCrafting &&
+        _inspector.Contains(pointer / Mathf.Max(.01f, _scale));
+
+    private void ToggleOrderMode()
+    {
+        bool entering = !_orderMode;
+        ResetView(); // The order browser is independent of the recipe/cheat permission switch.
+        _orderMode = entering;
+        if (entering) ReloadOrderPatterns();
+        _skipFocusFrame = true;
+    }
 
     internal NeiWindow(Plugin plugin, ConfigFile config)
     {
@@ -93,6 +105,7 @@ internal sealed partial class NeiWindow
         _bookmarkX = OffsetOption("BookmarkX"); _bookmarkY = OffsetOption("BookmarkY");
         _catalogX = OffsetOption("CatalogX"); _catalogY = OffsetOption("CatalogY");
         _book.Load(_saved.Value);
+        InitOrderTerminal();
 
         ConfigEntry<int> OffsetOption(string key) => LayoutOption(key, 0, -1000, 1000, "Drag offset in thousandths of the viewport. Managed by NEI.");
 
@@ -173,6 +186,8 @@ internal sealed partial class NeiWindow
     }
     internal void ResetView()
     {
+        _orderMode = false;
+        ResetOrderTerminal();
         _catalogQuantityDraft = null;
         ClearItemTooltipInput();
         ClearChainTip();
@@ -202,7 +217,7 @@ internal sealed partial class NeiWindow
         }
     }
     private bool ShowLeft => _bookmarksVisible && !HideBookmarksForDrag && _left.width > 0;
-    private bool ShowRight => !_plugin.IsCrafting && CatalogSetting.Value;
+    private bool ShowRight => !_plugin.IsCrafting && (_orderMode || CatalogSetting.Value);
     private ConfigEntry<bool> CatalogSetting => _plugin.IsNativeInventory ? _showInventoryGrid : _showGrid;
 
     internal bool Hit(Vector2 pointer)
@@ -214,6 +229,18 @@ internal sealed partial class NeiWindow
             (ModalOpen && ActiveInspectorBounds.Contains(pointer)) || (ShowLeft && BookmarkSidebarHit(pointer)) ||
             (ShowRight && CatalogSidebarHit(pointer)) || _searchRect.Contains(pointer) ||
             _leftTools.Hit(pointer, !HideBookmarksForDrag);
+    }
+
+    // Sidebars, tool buttons and the top-right close button never block item drops;
+    // only active center modals and pinned popups shield against dropping behind them.
+    internal bool DragBlockingHit(Vector2 pointer)
+    {
+        pointer /= Mathf.Max(.01f, _scale);
+        if (ItemTooltipHit(pointer)) return true;
+        if (_plugin.IsCrafting) return SupportedItemsHit(pointer);
+        bool centerModal = !_layoutEditing && ModalOpen;
+        return ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
+            (centerModal && (ActiveInspectorBounds.Contains(pointer) || RecipeNavigationBounds.Contains(pointer)));
     }
     internal bool OptionsHit(Vector2 pointer)
     {
@@ -233,12 +260,12 @@ internal sealed partial class NeiWindow
     internal bool TextInputHit(Vector2 pointer)
     {
         pointer /= _scale;
-        return _searchRect.Contains(pointer) || _groupRect.Contains(pointer) ||
+        return (OrderTerminalVisible && OrderTextHit(pointer)) || _searchRect.Contains(pointer) || _groupRect.Contains(pointer) ||
             (ShowRight && (_catalogLayout.Search.Contains(pointer) || _catalogLayout.Quantity.Contains(pointer)));
     }
     internal bool CloseOverlayHit(Vector2 pointer) => _closeOverlayButton.Contains(pointer / Mathf.Max(.01f, _scale));
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
-    internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or GroupControl;
+    internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or OrderAmountControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
     internal string? ItemAt(Vector2 pointer) => ItemTargetAt(pointer).Id;
 
@@ -398,7 +425,7 @@ internal sealed partial class NeiWindow
             if (hit.Actions.Favorite.Contains(pointer)) return false;
             if (hit.Actions.Plus.Contains(pointer))
             {
-                if (!shift || !hit.Actions.CanOrderAt(pointer)) return false;
+                if (_orderMode || !shift || !hit.Actions.CanOrderAt(pointer)) return false;
                 BookmarkOrder(recipe, control ? BookmarkQuantity : 1, FavoriteProduct(recipe));
                 return true;
             }
@@ -546,6 +573,7 @@ internal sealed partial class NeiWindow
         if (_treeOpen) { _treeOpen = _returnToTree = false; _skipFocusFrame = true; return; }
         if (_returnToTree && _open && _back.Count == 0 && _expandedRequirement < 0)
         { _open = _returnToTree = false; _treeOpen = true; _skipFocusFrame = true; return; }
+        if (OrderTerminalVisible) { if (!BackOrderTerminal()) ToggleOrderMode(); return; }
         if (_expandedRequirement >= 0) { CollapseRecipeRequirement(); return; }
         if (_back.Count == 0) { CloseRecipe(); return; }
         ResetRecipeResults();
@@ -554,7 +582,7 @@ internal sealed partial class NeiWindow
         (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage) = _back.Pop();
     }
 
-    private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree, _helpOpen);
+    private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree, _helpOpen, _orderMode, OrderTerminalAtHome);
 
     internal CloseLayerAction CloseCurrentLayer()
     {
@@ -577,6 +605,12 @@ internal sealed partial class NeiWindow
             case CloseLayerAction.CloseHelp:
                 _helpOpen = false;
                 _skipFocusFrame = true;
+                break;
+            case CloseLayerAction.BackOrder:
+                BackOrderTerminal();
+                break;
+            case CloseLayerAction.ExitOrder:
+                ToggleOrderMode();
                 break;
             case CloseLayerAction.CloseTree:
                 _treeOpen = _returnToTree = false;
@@ -672,6 +706,7 @@ internal sealed partial class NeiWindow
                 if (_options) DrawOptions(CurrentOptionsBounds);
                 else if (_helpOpen) DrawHelp(_optionsBounds);
                 else if (_treeOpen) DrawBookmarkTree(_inspector);
+                else if (OrderTerminalVisible) DrawOrderTerminal(_inspector);
                 else DrawInspector(_recipePanel);
             }
             FinishDeferredOptionMenuDismiss(wasMouseUp, optionMenuBeforeDraw);

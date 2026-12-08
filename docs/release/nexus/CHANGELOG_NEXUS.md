@@ -4,6 +4,14 @@
 
 ---
 
+## 0.3.2
+
+### English
+- Fixed the left bookmark panel, right catalog panel, and sidebar buttons blocking item drops. Releasing a dragged item anywhere over either sidebar now drops it to the world instead of requiring blank space, while releasing over an open center modal still safely cancels the drag.
+
+### 中文
+- 修复两侧书签栏、目录栏及侧栏按钮阻挡物品丢弃的问题。拖动物品在两侧 UI 任意位置松手均可直接丢到地面，不再要求移到空白区域；在中间打开的弹窗上松手仍安全取消拖动。
+
 ## 0.3.1
 
 ### English

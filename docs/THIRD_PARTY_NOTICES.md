@@ -12,6 +12,10 @@
 
 ## 鸣谢与素材许可
 
+### 下单模式的样板图标
+
+空白与已编码样板来自 [Modernity-GTNH 的 AE2 物品贴图](https://github.com/ModernityGTNH/Modernity-GTNH/tree/a4b422ab0a18405deddc26cd0f520a98e96bb97a/assets/appliedenergistics2/textures/items)：`ItemMaterial.BlankPattern.png` 与 `ItemEncodedPattern.png`，仅改名，像素未修改。感谢 Modernity-GTNH 及 Applied Energistics 2 贡献者；保留[上游的分类许可与署名说明](https://github.com/ModernityGTNH/Modernity-GTNH/blob/a4b422ab0a18405deddc26cd0f520a98e96bb97a/README.md#the-textures-update-related-mod-credits)。下单数量页、合成计划及依赖树的布局参考 [AE2 Unofficial](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/tree/bd0305bab89712f6ef9bceed5b36f5e8571f2121)，不依赖其运行时或 Minecraft 资源格式。
+
 ### Modernity-GTNH-UI
 
 感谢 [Modernity-GTNH-UI 项目及其贡献者](https://github.com/ModernityGTNH/Modernity-GTNH-UI/graphs/contributors)。本插件使用其 `29x` 分支提交 [`10b9e676c2cb45ac5cee2c1df3285bf085ad53f6`](https://github.com/ModernityGTNH/Modernity-GTNH-UI/tree/10b9e676c2cb45ac5cee2c1df3285bf085ad53f6) 中的八张原始 PNG（七张面板图和一张按钮图）。原件清单、上游路径及图集说明见 [Modernity 来源记录](<modernity-ui/SOURCES.md>)；[原始许可证全文](<modernity-ui/LICENSE.txt>)随包保留。

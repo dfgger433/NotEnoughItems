@@ -410,6 +410,11 @@ internal sealed partial class NeiWindow
                 : string.Empty;
             if (DrawFavorite(grid.Favorite, favorite, hover, hint, clip)) ToggleFavorite(product, RecipeKey(recipe));
         }
+        if (_orderMode)
+        {
+            DrawEncodePattern(grid.Transfer, recipe, clip);
+            return;
+        }
         // A click opens native crafting when available. Bookmark orders are independent of that menu.
         var native = recipe.NativeRecipe;
         bool enabled = native is not null && _plugin.CanOpenCrafting(native);

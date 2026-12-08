@@ -26,6 +26,7 @@ internal static class ModernityFrames
     {
         "bookmark" when selected => "bookmark_selected",
         "favorite" when selected => "favorite_selected",
+        "order_pattern" when selected => "order_pattern_encoded",
         _ => name
     };
 
