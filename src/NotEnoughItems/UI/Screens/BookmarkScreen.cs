@@ -10,7 +10,7 @@ internal sealed partial class NeiWindow
 {
     private sealed class BookmarkCell(BookmarkBook.Entry entry, string id, int ingredient, double amount, string? multiplier,
         Color? tint = null, Func<string>? details = null, BookmarkLiquidPreview? liquidPreview = null,
-        bool isNetProduct = false, BookmarkSlotAlert alert = BookmarkSlotAlert.None)
+        bool isNetProduct = false, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool isRequirement = false)
     {
         internal BookmarkBook.Entry Entry { get; } = entry;
         internal string Id { get; private set; } = id;
@@ -20,6 +20,7 @@ internal sealed partial class NeiWindow
         internal Color? Tint { get; } = tint;
         internal bool IsNetProduct { get; } = isNetProduct;
         internal BookmarkSlotAlert Alert { get; } = alert;
+        internal bool IsRequirement { get; } = isRequirement;
         internal string? Details => details?.Invoke();
 
         internal void UpdatePreview(int phase)
@@ -274,15 +275,8 @@ internal sealed partial class NeiWindow
             if (line.Group.Length > 0)
             {
                 bool chainEnabled = _book.IsChainEnabled(_group, line.Group);
-                BookmarkSlotAlert rowAlert = BookmarkSlotAlert.None;
-                if (chainEnabled)
-                {
-                    foreach (var rowCell in line.Cells)
-                        if (rowCell.Alert > rowAlert) rowAlert = rowCell.Alert;
-                    if (firstRow && rowAlert == BookmarkSlotAlert.None && _book.IsCollapsed(_group, line.Group))
-                        rowAlert = BookmarkGroupAlert(line.Group);
-                }
-                NeiSkin.BookmarkBracket(bracket, firstRow, lastRow, chainEnabled, onBracket, rowAlert);
+                NeiSkin.BookmarkBracket(bracket, firstRow, lastRow, chainEnabled, onBracket,
+                    chainEnabled ? BookmarkGroupAlert(line.Group) : BookmarkSlotAlert.None);
                 if (repaint) _bookmarkHeaders.Add((bracket, line.Group));
             }
             if (onRow)
@@ -383,9 +377,10 @@ internal sealed partial class NeiWindow
         }
         if (canDrop && (gridTail != null || rowEdge != null)) NeiSkin.BookmarkTint(dropRect, new Color32(218, 217, 226, 230));
 
-        if (e.type == EventType.ScrollWheel && rect.Contains(e.mousePosition) && e.delta.y != 0)
+        float wheel = e.type == EventType.ScrollWheel ? TooltipPlacement.VerticalWheelDelta(e.delta, SelectionShiftHeld) : 0f;
+        if (wheel != 0f && rect.Contains(e.mousePosition))
         {
-            int direction = e.delta.y < 0 ? 1 : -1;
+            int direction = wheel < 0 ? 1 : -1;
             if (pages > 1 && drag is { Gesture: BookmarkGesture.SortSlot } && !drag.Cell.Entry.IsRecipe)
             {
                 // Rolling back already turns this press into a reorder, even if the pointer hasn't moved.
@@ -527,11 +522,19 @@ internal sealed partial class NeiWindow
                 if (changed) SaveBookmarks();
                 e.Use();
             }
-            else if (e.type == EventType.ScrollWheel && e.control && e.delta.y != 0 && _bookmarkDrag == null)
+            else if (e.type == EventType.ScrollWheel && e.control && _bookmarkDrag == null)
             {
-                int direction = e.delta.y < 0 ? 1 : -1;
-                if (AdjustBookmarkGroup("", direction * (AltHeld(e) ? BookmarkQuantity : 1))) SaveBookmarks();
-                e.Use();
+                bool alt = AltHeld(e);
+                bool shift = SelectionShiftHeld;
+                float wheel = TooltipPlacement.VerticalWheelDelta(e.delta, shift);
+                // Ctrl+Shift opens the page summary. Do not adjust quantities if the
+                // first wheel event arrives before that summary's first repaint.
+                if (wheel != 0f && (alt || !CanPinChainTip || !PageChainEnabled()))
+                {
+                    int direction = wheel < 0 ? 1 : -1;
+                    if (AdjustBookmarkGroup("", direction * (alt ? BookmarkQuantity : 1))) SaveBookmarks();
+                    e.Use();
+                }
             }
         }
         if (NeiSkin.Button(middle, $"{_bookmarkPage + 1}/{pages}", selected: !_book.IsCompact(_group)))
@@ -541,10 +544,12 @@ internal sealed partial class NeiWindow
         if (_book.IsChainEnabled(_group))
         {
             BookmarkSlotAlert ungroupedAlert = BookmarkGroupAlert("");
-            Color underline = ungroupedAlert == BookmarkSlotAlert.Missing ? new Color32(232, 93, 83, 255) :
-                ungroupedAlert == BookmarkSlotAlert.BlockedUpstream ? new Color32(230, 199, 72, 255) :
-                new Color32(87, 175, 103, 255);
-            NeiSkin.BookmarkTint(new Rect(middle.x + 3, middle.yMax - 3, middle.width - 6, 1.5f), underline);
+            if (ungroupedAlert != BookmarkSlotAlert.None)
+            {
+                Color underline = ungroupedAlert == BookmarkSlotAlert.Missing ? new Color32(232, 93, 83, 255) :
+                    new Color32(87, 175, 103, 255);
+                NeiSkin.BookmarkTint(new Rect(middle.x + 3, middle.yMax - 3, middle.width - 6, 1.5f), underline);
+            }
         }
         if (!onPageNumber) return;
         string title = L("bookmark.page.title");
@@ -670,6 +675,7 @@ internal sealed partial class NeiWindow
     {
         _bookmarkLayout = null;
         _bookmarkBalance.Clear();
+        _bookmarkGroupAlerts.Clear();
         _bookmarkProductStatus.Clear();
         _cachedChainTip = null;
         if (_pinnedItems?.Origin is CandidateSource.Bookmark or CandidateSource.Chain) ClearSupportedItemsTip();

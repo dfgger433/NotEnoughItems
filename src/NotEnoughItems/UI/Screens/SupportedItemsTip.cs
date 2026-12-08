@@ -116,11 +116,12 @@ internal sealed partial class NeiWindow
             var target = TooltipPlacement.CandidateWheelAt(pointer, _supportedItemsBox, wheelSource, _supportedItemsDescription,
                 _supportedItemsMaxScroll > 0f, _supportedItemsPages > 1);
             if (target == CandidateWheelTarget.None) return;
+            float delta = TooltipPlacement.VerticalWheelDelta(e.delta, shiftHeld: true);
             if (target == CandidateWheelTarget.Description)
-                _supportedItemsScroll = TooltipPlacement.ScrollText(_supportedItemsScroll, _supportedItemsMaxScroll, e.delta.y);
-            else if (target == CandidateWheelTarget.Grid && e.delta.y != 0)
+                _supportedItemsScroll = TooltipPlacement.ScrollText(_supportedItemsScroll, _supportedItemsMaxScroll, delta);
+            else if (target == CandidateWheelTarget.Grid && delta != 0)
             {
-                _supportedItemsPage = Wrap(_supportedItemsPage + Math.Sign(e.delta.y), _supportedItemsPages);
+                _supportedItemsPage = Wrap(_supportedItemsPage + Math.Sign(delta), _supportedItemsPages);
                 // Don't use the old page's hit map if another input arrives before repaint.
                 _supportedItemsGrid = default;
             }

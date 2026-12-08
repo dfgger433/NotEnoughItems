@@ -31,10 +31,25 @@ internal static class TooltipPlacement
             Math.Max(anchor.x, box.xMax) + slop, Math.Max(anchor.y, box.yMax) + slop).Contains(pointer);
     }
 
+    // Unity IMGUI can put the vertical wheel on X while Shift is held. Prefer Y
+    // when the event already has a vertical component, and ignore unmodified horizontal gestures.
+    internal static float VerticalWheelDelta(Vector2 delta, bool shiftHeld) =>
+        delta.y != 0f || !shiftHeld ? delta.y : delta.x;
+
     // A visible pinned box owns its wheel even when no further scrolling is possible.
     // Only callers with an explicit source shortcut opt in to scrolling from there.
     internal static bool PinnedWheelHit(Vector2 pointer, Rect box, Rect wheelSource = default) =>
         box.Contains(pointer) || wheelSource.Contains(pointer);
+
+    internal static bool ChainWheelHit(Vector2 pointer, Rect box, Rect source, bool pinned,
+        bool overflow, bool control, bool alt, bool pageSummary)
+    {
+        // A paint-only preview must not capture the underlying panel, even where it overlaps.
+        // On its source, preserve quantity/help gestures: Ctrl is only an opener for a pinned page summary.
+        bool sourceVisible = pinned ? box.width > 0f && box.height > 0f : overflow;
+        bool useSource = sourceVisible && !alt && (!control || pinned && pageSummary);
+        return PinnedWheelHit(pointer, pinned ? box : default, useSource ? source : default);
+    }
 
     internal static CandidateWheelTarget CandidateWheelAt(Vector2 pointer, Rect box, Rect wheelSource, Rect description,
         bool descriptionOverflows, bool hasMultiplePages)

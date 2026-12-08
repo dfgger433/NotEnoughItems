@@ -36,6 +36,7 @@ static int RunTests()
         ("item tooltips stay inside the scaled viewport and flip at its right and bottom edges", TooltipBounds),
         ("pinned tooltip wheel reaches the full description without scrolling the background", PinnedTooltipWheel),
         ("pinned candidate descriptions scroll independently from candidate pages", CandidateTooltipWheel),
+        ("Shift wheel on either IMGUI axis scrolls expanded chains without leaking to bookmarks", ChainTooltipWheel),
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
@@ -170,7 +171,8 @@ static int RunTests()
         ("pinned craft orders distinguish offline, lobby and unverified sessions", NativeCraftBatchSmoke.Routing),
         ("offline craft batches require the full yield and copy liquid rollback state", NativeCraftBatchSmoke.Delivery),
         ("offline craft transaction hooks match installed native calls", NativeCraftBatchSmoke.NativeHooks),
-        ("item and liquid cheat clicks preserve lookup, drag modifiers and recipe bookmarks", BookmarkCheatClicks),
+        ("item and liquid cheat clicks preserve lookup and drag modifiers", BookmarkCheatClicks),
+        ("crafting-chain clicks give the exact concrete slot item without giving requirement previews", ChainCheatClicks),
         ("catalog and bookmark giving share a 1–64 count and right click stays at one", SharedSlotGiveAmount),
         ("multi-digit quantities parse, clamp and survive config reload", CatalogQuantityTests.Run),
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
@@ -336,8 +338,9 @@ static void PinnedTooltipWheel()
         "The full visible box owns the wheel, even over its footer; only an opted-in source claims it outside the box.");
 
     float limit = TooltipPlacement.TextScrollLimit(908, 407);
-    float offset = TooltipPlacement.ScrollText(0, limit, 3);
-    Check(limit == 501 && offset > 0 && offset < limit && TooltipPlacement.ScrollText(offset, limit, -3) == 0,
+    float down = TooltipPlacement.VerticalWheelDelta(new Vector2(3, 0), shiftHeld: true);
+    float offset = TooltipPlacement.ScrollText(0, limit, down);
+    Check(limit == 501 && offset == 54 && TooltipPlacement.ScrollText(offset, limit, -down) == 0,
         "An overflowing description moves in both directions.");
     Check(TooltipPlacement.ScrollText(offset, limit, 100) == limit && TooltipPlacement.ScrollText(limit, limit, 1) == limit &&
         TooltipPlacement.ScrollText(0, limit, -1) == 0 && TooltipPlacement.PinnedWheelHit(footer, box),
@@ -364,6 +367,40 @@ static void CandidateTooltipWheel()
     Check(Target(exposedSlot) == CandidateWheelTarget.None && Target(coveredSlot) == CandidateWheelTarget.Grid &&
         Target(exposedSlot, inspector: true) == CandidateWheelTarget.Grid,
         "Exposed bookmark sources still cycle variants, but visible popup pixels and inspector sources take priority over the background.");
+}
+
+static void ChainTooltipWheel()
+{
+    var box = new Rect(46, 6, 350, 460);
+    var bracket = new Rect(16, 60, 24, 32);
+    var page = new Rect(16, 8, 24, 22);
+    var blank = new Vector2(box.xMax - 10, box.yMax - 9);
+    var behind = new Vector2(15, 350);
+    bool Hit(Vector2 pointer, Rect source, bool pinned = true, bool overflow = true, bool ctrl = false,
+        bool alt = false, bool summary = false) => TooltipPlacement.ChainWheelHit(pointer, box, source, pinned, overflow, ctrl, alt, summary);
+
+    Check(Hit(blank, bracket) && Hit(blank, bracket, overflow: false) && Hit(bracket.center, bracket) &&
+        Hit(bracket.center, bracket, overflow: false) && !Hit(behind, bracket),
+        "The drawn popup and its source own the wheel even in blank space or at the scroll limits.");
+    Check(Hit(bracket.center, bracket, pinned: false) && !Hit(blank, bracket, pinned: false) &&
+        !Hit(bracket.center, bracket, pinned: false, overflow: false),
+        "A hover-only chain preview can scroll at its source when needed but never blocks the covered panel.");
+    Check(Hit(page.center, page, ctrl: true, summary: true) && !Hit(bracket.center, bracket, ctrl: true) &&
+        !Hit(bracket.center, bracket, alt: true) && Hit(blank, bracket, ctrl: true, alt: true),
+        "Ctrl+Shift on the page summary scrolls; Ctrl/Alt on an exposed bracket keep their other actions.");
+    Check(!TooltipPlacement.ChainWheelHit(bracket.center, default, bracket, pinned: true, overflow: true,
+        control: false, alt: false, pageSummary: false), "A hidden popup cannot keep its source wheel hit.");
+
+    float Delta(float x, float y, bool shift = true) => TooltipPlacement.VerticalWheelDelta(new Vector2(x, y), shift);
+    Check(Delta(3, 0) == 3 && Delta(-3, 0) == -3 && Delta(-2, 3) == 3 && Delta(3, 0, shift: false) == 0,
+        "Unity's Shift-transposed wheel retains direction; ordinary vertical input still wins.");
+    var rows = BookmarkBoardPaging.Rows(new[] { 1, 100, 0, 1 }, 11).ToArray();
+    int last = rows.Length - 1, offset = 0;
+    for (int i = 0; i <= last; i++) offset = BookmarkBoardPaging.ScrollRow(offset, last, Delta(3, 0));
+    Check(offset == last && rows[offset] == (3, 0, 1), "Shift+wheel down reaches the final detail and stops.");
+    for (int i = 0; i <= last; i++) offset = BookmarkBoardPaging.ScrollRow(offset, last, Delta(-3, 0));
+    Check(offset == 0 && BookmarkBoardPaging.ScrollRow(0, 0, Delta(3, 0)) == 0,
+        "Shift+wheel up returns to the first row; a short popup never moves.");
 }
 
 static void RecipeNavigationTooltipBounds()
@@ -1233,6 +1270,68 @@ static void BookmarkCheatClicks()
         "Missing and virtual liquid entries cannot be given.");
 }
 
+static void ChainCheatClicks()
+{
+    const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    var catalog = new Catalog();
+    const string group = "chain";
+    var output = new CatalogItem("result");
+    var byproduct = new CatalogItem("byproduct");
+    const string sharedId = "test.chain.give.fluid";
+    const string tag = "test.chain.give.material";
+    var solid = new CatalogItem(sharedId, tags: [tag]);
+    var liquid = new CatalogItem(sharedId, kind: CatalogItemKind.Liquid);
+    foreach (var item in new[] { output, byproduct, solid, liquid }) catalog.RegisterItem(item);
+    var recipe = new ProviderRecipe("test.chain.give", "test.work",
+        [new RecipeIngredient(sharedId), new RecipeIngredient(sharedId, 25, isLiquid: true), new RecipeIngredient("", requiredTag: tag)],
+        [new RecipeOutput("result", 1), new RecipeOutput("byproduct", 2)]);
+    catalog.RegisterRecipe(recipe);
+
+    var config = new BepInEx.Configuration.ConfigFile(Path.Combine(Path.GetTempPath(), $"nei-chain-give-{Guid.NewGuid():N}.cfg"),
+        saveOnInit: false) { SaveOnConfigSet = false };
+    var windowType = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
+    var window = Activator.CreateInstance(windowType, instance, null,
+        [System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plugin)), config], null)!;
+    windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
+    var book = windowType.GetField("_book", instance)!.GetValue(window)!;
+    var bookType = book.GetType();
+    var entry = bookType.GetMethod("Add", instance)!.Invoke(book,
+        ["0", $"recipe/{recipe.Source}/{recipe.Id}", 1, group, true, output.BrowseId, false])!;
+    var toggle = bookType.GetMethod("ToggleChain", instance)!;
+    var cellsFor = windowType.GetMethod("CellsForBookmark", instance)!;
+    var bookmark = windowType.GetMethod("BookmarkGiveItem", instance)!;
+    var popup = windowType.GetMethod("ChainTipGiveItem", instance)!;
+    object[] Cells() => ((System.Collections.IEnumerable)cellsFor.Invoke(window, [entry, false, true])!).Cast<object>().ToArray();
+    CatalogItem? BookmarkItem(object cell, int button = 0, bool shift = false, bool canGive = true) =>
+        (CatalogItem?)bookmark.Invoke(window, [cell, button, shift, canGive]);
+    CatalogItem? PopupItem(string id, bool requirement = false, int button = 0, bool alt = false, bool canGive = true) =>
+        (CatalogItem?)popup.Invoke(window, [id, requirement, button, alt, canGive]);
+
+    Check(BookmarkItem(Cells()[0]) == null, "A recipe bookmark outside an enabled chain still opens its recipe.");
+    Check((bool)toggle.Invoke(book, ["0", group])!, "Enable the saved recipe's chain.");
+    var chainCells = Cells();
+    foreach (var (cell, expected) in chainCells.Zip(new[] { output, byproduct, solid, liquid }))
+    {
+        Check(ReferenceEquals(BookmarkItem(cell), expected) && ReferenceEquals(BookmarkItem(cell, button: 1), expected),
+            $"Both buttons select the displayed {expected.BrowseId}, not the recipe or its primary output.");
+        Check(BookmarkItem(cell, shift: true) == null && BookmarkItem(cell, canGive: false) == null && BookmarkItem(cell, button: 2) == null,
+            "Shift, unavailable cheat permission and middle clicks keep their existing behavior.");
+        Check(ReferenceEquals(PopupItem(expected.BrowseId), expected) && ReferenceEquals(PopupItem(expected.BrowseId, button: 1), expected),
+            "A pinned popup can give either solid or liquid even though Shift is required to hold it open.");
+    }
+    Check(chainCells.Length == 5 && BookmarkItem(chainCells[^1]) == null && BookmarkItem(chainCells[^1], button: 1) == null,
+        "An unresolved tag input may show an example icon but does not give it.");
+    Check(PopupItem(solid.BrowseId, requirement: true) == null && PopupItem(solid.BrowseId, alt: true) == null &&
+        PopupItem(solid.BrowseId, canGive: false) == null && PopupItem(solid.BrowseId, button: 2) == null && PopupItem("item:missing") == null,
+        "The popup rejects unresolved requirements, Alt, unauthorized sessions, middle clicks and missing items.");
+
+    bookType.GetMethod("SetVariant", instance)!.Invoke(book, [entry, 2, solid.BrowseId]);
+    windowType.GetMethod("InvalidateBookmarkView", instance)!.Invoke(window, null);
+    var selected = Cells()[^1];
+    Check(ReferenceEquals(BookmarkItem(selected), solid) && BookmarkItem(selected, shift: true) == null,
+        "An explicitly selected alternative is a concrete item; Shift still reaches the candidate lookup.");
+}
+
 static void SharedSlotGiveAmount()
 {
     var actions = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiActions", throwOnError: true)!;
@@ -1620,7 +1719,6 @@ static void RecipeSourceReplacement()
 static void ChainShortageVisualsAndBottleneckSteps()
 {
     const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-    const System.Reflection.BindingFlags staticFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
     var assembly = typeof(Catalog).Assembly;
     Type TypeOf(string name) => assembly.GetType("NotEnoughItems." + name, throwOnError: true)!;
     object Prop(object target, string name) => target.GetType().GetProperty(name, instance | System.Reflection.BindingFlags.Public)!.GetValue(target)!;
@@ -1689,32 +1787,86 @@ static void ChainShortageVisualsAndBottleneckSteps()
         var blockersOfArmor = ((System.Collections.IEnumerable)Prop(steps[2], "UpstreamBlockers")).Cast<int>().ToArray();
         Check(blockersOfArmor.SequenceEqual(new[] { 0 }), "Transitive downstream steps point directly to root bottleneck #1.");
 
-        // 2. Production statuses and recipe material statuses use different rules.
+        // 2. Group readiness and individual slot status are independent.
+        const System.Reflection.BindingFlags staticFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
         Color shortageTint = (Color)windowType.GetField("BookmarkShortageTint", staticFlags)!.GetValue(null)!;
-        Color upstreamTint = (Color)windowType.GetField("BookmarkUpstreamTint", staticFlags)!.GetValue(null)!;
         Color readyTint = (Color)windowType.GetField("BookmarkReadyTint", staticFlags)!.GetValue(null)!;
+        Color upstreamTint = new Color32(223, 192, 60, 118);
+        var slotAlertBorder = TypeOf("NeiSkin").GetMethod("SlotAlertBorder", staticFlags)!;
+        var alertType = TypeOf("BookmarkSlotAlert");
+        object? SlotBorder(string alert) => slotAlertBorder.Invoke(null, [Enum.Parse(alertType, alert)]);
+        Check(Equals(SlotBorder("BlockedUpstream"), new Color32(230, 199, 72, 255)) &&
+            Equals(SlotBorder("Missing"), new Color32(232, 93, 83, 255)) &&
+            SlotBorder("Ready") == null && SlotBorder("None") == null,
+            "Upstream slots use a yellow border and badge, missing ones red, and ready or stocked slots have no badge.");
+
+        // A material may get some planned supply and still be short; red takes precedence over yellow.
+        var amountType = TypeOf("BookmarkChainBalanceAmount");
+        var partialSupply = Activator.CreateInstance(amountType, ["item:ingot", 2d, 1d, 1d, false, false, null, 0, 1d])!;
+        var materialAlert = TypeOf("BookmarkChainStatus").GetMethod("MaterialAlert", staticFlags)!;
+        Check(materialAlert.Invoke(null, [partialSupply])!.ToString() == "Missing",
+            "A material with a remaining deficit is red even when the chain will produce part of it.");
+
+        var groupAlert = windowType.GetMethod("BookmarkGroupAlert", instance)!;
         var cellsFor = windowType.GetMethod("CellsForBookmark", instance)!;
+        var buildTip = windowType.GetMethod("BuildChainTip", instance)!;
         object[] Cells(object entry) => ((System.Collections.IEnumerable)cellsFor.Invoke(window, [entry, false, true])!).Cast<object>().ToArray();
+        string GroupAlert() => groupAlert.Invoke(window, ["g"])!.ToString()!;
+        object BuildTip(string group = "g") => buildTip.Invoke(window, ["k", "Chain", new[] { group }, true, null])!;
+        System.Runtime.CompilerServices.ITuple[] TipBlocks(object tip) =>
+            ((System.Collections.IEnumerable)Field(tip, "Blocks")!).Cast<System.Runtime.CompilerServices.ITuple>().ToArray();
+        void AssertStepHeading(object tip, object entry, bool canComplete)
+        {
+            var block = TipBlocks(tip).Single(b => ReferenceEquals(b[3], entry));
+            Check(block[2] is Color color && (canComplete ? color.g > color.r : color.r > color.g),
+                $"Expected a {(canComplete ? "green" : "red")} step title for {block[0]}.");
+        }
         void AssertStatus(object cell, string alert, Color? tint, string message) =>
             Check(Equals(Prop(cell, "Tint"), tint) && Prop(cell, "Alert").ToString() == alert, message);
+        object[] TipCells(System.Runtime.CompilerServices.ITuple block) =>
+            ((System.Collections.IEnumerable)block[1]!).Cast<object>().ToArray();
+        void AssertTipStatus(object cell, string alert, Color? tint, string message) =>
+            Check(Equals(Field(cell, "Tint"), tint) && Field(cell, "Alert")!.ToString() == alert, message);
+        void AssertStepCells(object tip, object entry, object[] bookmarkCells)
+        {
+            var tipCells = TipCells(TipBlocks(tip).Single(b => ReferenceEquals(b[3], entry)));
+            Check(tipCells.Length == bookmarkCells.Length, "Expanded chain lists every recipe slot.");
+            for (int i = 0; i < tipCells.Length; i++)
+                AssertTipStatus(tipCells[i], Prop(bookmarkCells[i], "Alert").ToString()!, (Color?)Prop(bookmarkCells[i], "Tint"),
+                    $"Expanded chain slot {i} must match the bookmark slot status and tint.");
+        }
 
         var smeltCells = Cells(smeltEntry);
-        Check(Equals(Prop(smeltCells[0], "Tint"), shortageTint) && Prop(smeltCells[0], "Alert").ToString() == "Missing" &&
+        Check(Prop(smeltCells[0], "Alert").ToString() == "Missing" &&
             ((string)Prop(smeltCells[0], "Details")).Contains("#1") && ((string)Prop(smeltCells[0], "Details")).Contains("Iron Ore"),
-            "Stuck step #1 output slot is tinted red with a Missing alert and names the missing input.");
-        Check(Equals(Prop(smeltCells[1], "Tint"), shortageTint) && Prop(smeltCells[1], "Alert").ToString() == "Missing" &&
+            "Stuck step #1 output keeps its Missing diagnostic and names the missing input.");
+        Check(Prop(smeltCells[1], "Alert").ToString() == "Missing" &&
             ((string)Prop(smeltCells[1], "Details")).Contains("1 /") && ((string)Prop(smeltCells[1], "Details")).Contains("#1"),
-            "Short input slot is tinted red (never green) and reports Have / Need / Short plus step #1.");
+            "Short input keeps Have / Need / Short plus step #1 in its hover text.");
+        foreach (var cell in smeltCells) AssertStatus(cell, "Missing", shortageTint, "The blocked output and its missing input are both red.");
+        var shortTip = BuildTip();
+        Check(GroupAlert() == "Missing", "The whole chain group is red when any required target path is short.");
+        AssertStepHeading(shortTip, smeltEntry, canComplete: false);
+        AssertStepHeading(shortTip, pressEntry, canComplete: false);
+        AssertStepHeading(shortTip, forgeEntry, canComplete: false);
 
         var pressCells = Cells(pressEntry);
-        AssertStatus(pressCells[0], "BlockedUpstream", upstreamTint, "Production: the press waits for another recipe.");
-        AssertStatus(pressCells[1], "BlockedUpstream", upstreamTint, "Materials: the ingot slot is yellow because it needs crafting.");
-        AssertStatus(pressCells[2], "None", null, "Materials: stocked Machine Oil has no color or alert.");
+        AssertStatus(pressCells[0], "BlockedUpstream", upstreamTint, "The press output is yellow because it needs a prerequisite craft.");
+        AssertStatus(pressCells[1], "BlockedUpstream", upstreamTint, "The ingot slot is yellow because the recipe chain supplies it.");
+        AssertStatus(pressCells[2], "None", null, "Stocked machine oil has no color or alert.");
 
         var forgeCells = Cells(forgeEntry);
-        Check((bool)Prop(forgeCells[0], "IsNetProduct") && Equals(Prop(forgeCells[0], "Tint"), upstreamTint) &&
-            ((string)Prop(forgeCells[0], "Details")).Contains("#1 Smelt Ingot"),
-            "Final target retains IsNetProduct while displaying its amber upstream-blocked state and root bottleneck #1.");
+        AssertStatus(forgeCells[0], "BlockedUpstream", upstreamTint, "The final output is yellow while it waits on an earlier step.");
+        var productsBlock = TipBlocks(shortTip).Single(b => Equals(b[0], "产物"));
+        AssertTipStatus(TipCells(productsBlock).Single(), "BlockedUpstream", upstreamTint,
+            "The product summary also marks the final output yellow while it waits on an earlier step.");
+        Check((bool)Prop(forgeCells[0], "IsNetProduct") && ((string)Prop(forgeCells[0], "Details")).Contains("#1 Smelt Ingot"),
+            "The final target retains its net-product flag and root bottleneck hover.");
+        AssertStepCells(shortTip, smeltEntry, smeltCells);
+        AssertStepCells(shortTip, pressEntry, pressCells);
+        AssertStepCells(shortTip, forgeEntry, forgeCells);
+        var missingBlock = TipBlocks(shortTip).Single(b => Equals(b[0], "随身和书签库存仍缺"));
+        AssertTipStatus(TipCells(missingBlock).Single(), "Missing", shortageTint, "The shortage summary paints its missing ore red.");
 
         // The hint follows the selected target and advances as each shortage is resolved.
         var stock = (Dictionary<string, int>)Field(window, "_bookmarkStock")!;
@@ -1735,6 +1887,11 @@ static void ChainShortageVisualsAndBottleneckSteps()
         }
         stock["item:ore"] = 2;
         Invalidate();
+        var toolShortTip = BuildTip();
+        Check(Field(toolShortTip, "Alert")!.ToString() == "Missing", "A missing tool keeps the group red.");
+        AssertStepHeading(toolShortTip, smeltEntry, canComplete: true);
+        AssertStepHeading(toolShortTip, pressEntry, canComplete: true);
+        AssertStepHeading(toolShortTip, forgeEntry, canComplete: false);
         string toolHint = (string)Prop(Cells(forgeEntry)[0], "Details");
         Check(toolHint.Contains("#3 Forge Armor") && toolHint.Contains("Status: Missing tool") && toolHint.Contains("Forging Hammer"),
             "Resolving the upstream shortage exposes the next real bottleneck.");
@@ -1749,35 +1906,49 @@ static void ChainShortageVisualsAndBottleneckSteps()
         book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book,
             [((System.Collections.IEnumerable)book.GetType().GetMethod("Page", instance)!.Invoke(book, ["0"])!).Cast<object>()
                 .Single(entry => (string)Prop(entry, "Id") == Key(unrelated))]);
-        // Production: a leaf is green when it can run, and its consumer remains yellow
-        // until enough intermediate stock actually exists.
         Invalidate();
-        AssertStatus(Cells(smeltEntry)[0], "Ready", readyTint, "Production: sufficient ore makes the leaf green.");
-        AssertStatus(Cells(pressEntry)[0], "BlockedUpstream", upstreamTint, "Production: a ready upstream recipe still needs to run first.");
+        Check(GroupAlert() == "Ready", "Sufficient ore makes the whole chain green even though the target is not owned.");
+        var readyTip = BuildTip();
+        AssertStepHeading(readyTip, smeltEntry, canComplete: true);
+        AssertStepHeading(readyTip, pressEntry, canComplete: true);
+        AssertStepHeading(readyTip, forgeEntry, canComplete: true);
+        var readySmeltCells = Cells(smeltEntry);
+        AssertStatus(readySmeltCells[0], "Ready", readyTint, "The smelt output turns green once ore is stocked.");
+        AssertStatus(readySmeltCells[1], "None", null, "Stocked ore no longer needs a color.");
+        AssertStepCells(readyTip, smeltEntry, readySmeltCells);
+        AssertStatus(Cells(forgeEntry)[0], "BlockedUpstream", upstreamTint, "The final output remains yellow when its prerequisite is craftable but not yet made.");
+        AssertStepCells(readyTip, pressEntry, Cells(pressEntry));
         stock["item:ingot"] = 1;
         Invalidate();
-        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", upstreamTint, "Materials: partial inventory plus planned supply is yellow.");
+        Check(GroupAlert() == "Ready", "Partial intermediate stock keeps a craftable chain green.");
+        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", upstreamTint, "Partial ingot stock still requires production.");
         stock["item:ingot"] = 2;
         Invalidate();
-        AssertStatus(Cells(pressEntry)[0], "Ready", readyTint, "Production: stocked prerequisites make the press green.");
-        AssertStatus(Cells(pressEntry)[1], "None", null, "Materials: sufficient on-hand ingots remove the yellow status.");
-        AssertStatus(Cells(smeltEntry)[0], "None", null, "Production: no status when existing ingots replaced all smelting.");
+        Check(GroupAlert() == "Ready", "Sufficient intermediate stock keeps the chain green.");
+        AssertStatus(Cells(pressEntry)[0], "Ready", readyTint, "The press output is ready when all its inputs are stocked.");
+        AssertStatus(Cells(pressEntry)[1], "None", null, "Fully stocked ingots lose their yellow tint.");
 
         stock["item:armor"] = 1;
         stock.Remove("item:hammer");
         Invalidate();
-        AssertStatus(Cells(forgeEntry)[0], "None", null, "Production: an already-owned result has no status even with missing inputs.");
-        Check(string.IsNullOrEmpty((string?)Prop(Cells(forgeEntry)[0], "Details")), "An already-owned result has no production hint.");
-        AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "Materials: a missing tool still has its own red status.");
+        Check(GroupAlert() == "None", "Owning every saved target removes the group state even when a new craft would lack a tool.");
+        var stockedForgeCells = Cells(forgeEntry);
+        Check(string.IsNullOrEmpty((string?)Prop(stockedForgeCells[0], "Details")), "An already-owned result has no production hint.");
+        AssertStatus(stockedForgeCells[0], "None", null, "An already-owned result is unmarked.");
+        AssertStatus(stockedForgeCells[2], "Missing", shortageTint, "The missing tool still has its own red status.");
         var toolBookmark = addMethod.Invoke(book, ["0", "item:hammer", 1, "g", false, null, false])!;
         Invalidate();
-        AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "Materials: an item bookmark is not a replacement for an owned tool.");
+        Check(GroupAlert() == "None", "The group stays neutral while the target is owned.");
+        AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "An item bookmark cannot replace an owned tool.");
+        AssertStatus(Cells(toolBookmark).Single(), "None", null, "A plain bookmark does not get a recipe-slot color.");
         book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [toolBookmark]);
         var nearby = (Dictionary<string, int>)Field(window, "_bookmarkNearby")!;
         stock.Remove("item:armor");
         nearby["item:armor"] = 1;
         Invalidate();
-        AssertStatus(Cells(forgeEntry)[0], "Missing", shortageTint, "Production: nearby output does not count toward owned stock.");
+        Check(GroupAlert() == "Missing" && Prop(Cells(forgeEntry)[0], "Tint") is Color nearbyTint && nearbyTint.Equals(shortageTint) &&
+            ((string)Prop(Cells(forgeEntry)[0], "Details")).Contains("Forging Hammer"),
+            "Nearby output does not count toward owned stock, so the whole chain turns red and the tool diagnostic remains in the hover text.");
         nearby.Clear();
         stock["item:hammer"] = 1;
         stock.Remove("item:ingot");
@@ -1788,12 +1959,11 @@ static void ChainShortageVisualsAndBottleneckSteps()
         var collapsedRows = ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!.Invoke(window, [4])!).Cast<object>().ToArray();
         var summaryCells = ((System.Collections.IEnumerable)Field(collapsedRows.Single(), "Cells")!).Cast<object>().ToArray();
         Check(summaryCells.Length == 1 && (string)Prop(summaryCells[0], "Id") == "item:armor" &&
-            Prop(summaryCells[0], "Alert").ToString() == "BlockedUpstream",
-            "Folding a blocked chain into one summary row still keeps the final target product and its blocked alert.");
+            Equals(Prop(summaryCells[0], "Tint"), upstreamTint) && Prop(summaryCells[0], "Alert")!.ToString() == "BlockedUpstream",
+            "Folding a blocked chain keeps the final target product with its yellow prerequisite status.");
         book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);
 
         // 3. Chain hover tooltip and Crafting Tree (Steps, Step, Bill) surface bottleneck steps and missing counts in both languages.
-        var buildTip = windowType.GetMethod("BuildChainTip", instance)!;
         var buildTree = windowType.GetMethod("BuildTreeRows", instance)!;
         var treeViewField = windowType.GetField("_treeView", instance)!;
         var treeStepField = windowType.GetField("_treeStep", instance)!;
@@ -1833,6 +2003,18 @@ static void ChainShortageVisualsAndBottleneckSteps()
             Check(linkRows.Any(r => (int)Field(r, "Step")! == 2 && Field(r, "Alert")!.ToString() == "BlockedUpstream"),
                 $"Inspecting downstream step #3 in {lang} offers a direct jump row to bottleneck step #1 (entry 2).");
         }
+
+        // An invalid input is skipped by the allocator, but its recipe still can't supply its consumer.
+        var invalidProducer = new ProviderRecipe("test.chain.invalid", "test.work",
+            [new RecipeIngredient("ore", float.NaN)], [new RecipeOutput("ingot", 2)], name: "Invalid Smelt");
+        catalog.RegisterRecipe(invalidProducer);
+        var invalidEntry = addMethod.Invoke(book, ["0", Key(invalidProducer), 1, "invalid", true, "item:ingot", true])!;
+        var invalidConsumer = addMethod.Invoke(book, ["0", Key(press), 1, "invalid", true, "item:plate", true])!;
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "invalid"]);
+        Invalidate();
+        var invalidTip = BuildTip("invalid");
+        AssertStepHeading(invalidTip, invalidEntry, canComplete: false);
+        AssertStepHeading(invalidTip, invalidConsumer, canComplete: false);
     }
     finally { if (File.Exists(path)) File.Delete(path); }
 }
@@ -1865,9 +2047,17 @@ static void WindowSidebarPassThroughAndHelpModal()
             }
             if (tab.ToString() == "Chains")
             {
-                var legend = (System.Collections.IEnumerable?)sections[0].GetType().GetProperty("Legend", instance)!.GetValue(sections[0]);
-                Check(legend != null && legend.Cast<object>().Count() == 4,
-                    "The Chains help tab must include all four shortage/status color legend swatches.");
+                var legend = ((System.Collections.IEnumerable)sections[0].GetType().GetProperty("Legend", instance)!
+                    .GetValue(sections[0])!).Cast<object>().ToArray();
+                object LegendValue(object row, string name) => row.GetType().GetProperty(name, instance)!.GetValue(row)!;
+                Check(legend.Select(row => LegendValue(row, "Alert").ToString())
+                    .SequenceEqual(new[] { "Missing", "Ready", "BlockedUpstream", "None" }),
+                    "The Chains help tab must include red, green, yellow, and neutral swatches.");
+                string yellowText = (string)LegendValue(legend[2], "Text");
+                Check(Equals(LegendValue(legend[2], "Tint"), (Color)new Color32(223, 192, 60, 118)) &&
+                    yellowText.Contains(chinese ? "黄色产物格" : "Yellow output slot") &&
+                    yellowText.Contains(chinese ? "黄色材料格" : "Yellow material slot"),
+                    $"The yellow swatch must explain both outputs and materials in chinese={chinese}.");
             }
         }
     }

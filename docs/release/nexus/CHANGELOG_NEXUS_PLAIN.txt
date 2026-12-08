@@ -1,2 +1,2 @@
-Crafting chains now color outputs and recipe materials separately. Stocked slots are unmarked. Green outputs can be crafted now, yellow outputs need a prerequisite first, and red outputs are blocked at their own step. Recipe materials are yellow if they need crafting and red if missing. Plain bookmarks no longer count as owned stock for these statuses.
-合成链分别标记待制作产物和配方材料：库存已满足时不着色；产物可直接制作时为绿色，需要先做其他物品时为黄色，本步无法制作时为红色；配方材料仅在需要合成时为黄色、仍缺时为红色。普通书签不算作实际库存。
+Consolidates bookmark crafting and page management, the in-game Operation Guide, improved chain status colors and bottleneck diagnostics, recipe navigation and pinned tooltip scrolling, more reliable offline and Together crafting, inventory and catalog refresh, and Cheat mode clicks on concrete chain items.
+整合书签快捷制作与页面管理、局内操作指南、合成链状态颜色与卡点诊断、配方导航与固定提示滚动、单机和 Together 制作可靠性、库存与目录刷新，以及作弊模式合成链具体物品刷取。

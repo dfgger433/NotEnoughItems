@@ -4,6 +4,86 @@
 
 ---
 
+## 0.3.0
+
+### English
+- Consolidates the features and fixes from 0.2.19–0.2.54, including bookmark and chain crafting shortcuts in vanilla inventory, deletion of custom bookmark pages, Alt-left-click ungrouping, layered Close buttons, and an in-game Operation Guide.
+- Crafting chains show red or green group readiness, red/green/yellow item states, and red or green step headings. Stocked slots remain neutral. Shortage prompts locate the first bottleneck, and the crafting tree retains the detailed material balance.
+- Improved recipe method tab layout and wheel navigation, scrolling for pinned descriptions, candidate lists and expanded chain tooltips, and drop-through in empty sidebar space. Ctrl+Shift wheel on the page chain summary preserves bookmark quantities.
+- Improved offline batch delivery checks, rollback and inventory refresh, Together crafting receipt handling and offline item interaction compatibility. Concrete chain items can be given in Cheat mode while unresolved ingredient requirements cannot.
+- Preserves the last valid catalog after a refresh failure and adds independently rate-limited structured diagnostics and updated bilingual shortcuts.
+
+### 中文
+- 整合 0.2.19–0.2.54 的功能和修复，包括原版背包书签与合成链快捷制作、自建书签页删除、Alt＋左键解散分组、分层关闭按钮及局内操作指南。
+- 合成链整组显示红绿可制作状态，物品格显示红黄绿状态，步骤标题显示红绿状态，库存满足的格子不着色。缺料提示定位首个卡点，依赖树保留详细用量。
+- 优化制作方式页签布局、滚轮导航及固定物品说明、候选材料和展开合成链的滚动。侧栏空白允许拖放穿透，Ctrl＋Shift 整页合成链滚动保留书签数量。
+- 改进单机整批入库确认、回滚与库存刷新，以及 Together 制作回执与离线物品交互兼容。作弊模式可刷取合成链中的具体物品，未选定原料需求不可刷取。
+- 目录刷新失败时保留最后一份可用目录，并补齐独立限流的结构化诊断和中英文快捷键提示。
+
+## 0.2.54
+
+### English
+- Fixed Cheat mode clicks on concrete items in crafting-chain bookmarks and Shift-pinned chain tooltips. Left-click gives the selected quantity and right-click gives one. Unresolved ingredient requirements do not give items.
+
+### 中文
+- 修复作弊模式下点击合成链书签格或按住 Shift 展开的合成链提示时无法刷取具体物品的问题。左键按设定数量刷取，右键刷取 1 个；未选定的原料需求不会刷取。
+
+## 0.2.53
+
+### English
+- Restored yellow crafting-chain item markers. Outputs are green when directly craftable, yellow when a prerequisite must be crafted first, and red when blocked at their own step. Recipe materials are yellow when supplied by a prerequisite craft and red when still short. Stocked slots stay unmarked. Group status and expanded step heading colors are unchanged.
+
+### 中文
+- 恢复合成链物品格的黄色状态。待制作产物可直接制作时标绿，需先做上游时标黄，当前步骤无法制作时标红；配方材料需由上游制作时标黄，仍缺时标红。库存已满足的格子不着色，整组状态和展开步骤标题的红绿规则不变。
+
+## 0.2.52
+
+### English
+- Restored per-item status colors in bookmark slots and crafting-chain tooltips. Green marks outputs that need crafting and materials supplied by prerequisite recipes, red marks missing materials or outputs blocked at their own step, and stocked slots stay neutral. The group brackets, page underline, tooltip top bar, and expanded step heading colors are preserved.
+
+### 中文
+- 恢复书签栏和合成链悬浮窗的逐格物品状态色。待制作产物和需要上游合成的原料标绿，当前步骤缺料或无法制作的格子标红，库存已满足的格子不着色。保留整组括号、页码下划线、提示顶条的统一组状态以及展开步骤的标题状态色。
+
+## 0.2.51
+
+### English
+- Restored red and green recipe step headings in expanded crafting chains. Green indicates a craftable step, including steps with achievable prerequisites. Red indicates steps blocked by shortages, upstream bottlenecks or invalid recipes. Bookmark cells remain free of status coloring.
+
+### 中文
+- 恢复展开合成链时各配方步骤标题的红绿状态色。能够直接制作或依靠可完成的上游配方制作的步骤标绿，缺料、上游卡点或无效配方导致无法完成的步骤标红。书签格保持无状态着色。
+
+## 0.2.50
+
+### English
+- Crafting-chain bookmark groups now use one status color for the whole bracket. Green means the saved targets still need crafting and the remaining chain can run, red means the group cannot complete because of a missing or unresolved requirement, and a satisfied group stays neutral. Bookmark cells keep their diagnostic hover text without individual red or green fills.
+
+### 中文
+- 合成链书签组的状态色改为整组统一。绿色表示保存的目标仍需制作且剩余链可完成，红色表示整组缺少或无法解析需求，目标已满足的整组保持中性。书签格保留悬浮诊断，不再逐格显示红绿底色和边框。
+
+## 0.2.49
+
+### English
+- Crafting-chain status markers now use only red and green. Green marks outputs that can be crafted immediately or require a prerequisite craft, and materials supplied by a recipe. Red marks missing materials or an output blocked at its own step. Slots covered by stock remain unmarked.
+
+### 中文
+- 合成链状态只用红色和绿色。绿色表示可直接制作或需先制作上游物品，红色表示当前步骤缺料或无法制作。配方材料需要合成时标绿，仍缺料时标红。库存已满足的格子不着色。
+
+## 0.2.48
+
+### English
+- Hold Shift and use the wheel over a crafting-chain bracket or its expanded tooltip to scroll through all steps. Ctrl+Shift scrolling on the page-chain summary no longer changes bookmark quantities. Shift-wheel scrolling also works again for item descriptions, candidate lists, and bookmark ingredient variants.
+
+### 中文
+- 按住 Shift 展开的合成链悬浮栏现在能用滚轮双向查看完整步骤，从括号或悬浮栏内都能滚动；用 Ctrl＋Shift 展开整页合成链时，滚轮不再误调书签数量。同时修复按住 Shift 时物品说明、候选物品列表和书签材料切换收不到滚轮的问题。
+
+## 0.2.47
+
+### English
+- Crafting chains now color outputs and recipe materials separately. Stocked slots are unmarked. Green outputs can be crafted now, yellow outputs need a prerequisite first, and red outputs are blocked at their own step. Recipe materials are yellow if they need crafting and red if missing. Plain bookmarks no longer count as owned stock for these statuses.
+
+### 中文
+- 合成链分别标记待制作产物和配方材料：库存已满足时不着色；产物可直接制作时为绿色，需要先做其他物品时为黄色，本步无法制作时为红色；配方材料仅在需要合成时为黄色、仍缺时为红色。普通书签不算作实际库存。
+
 ## 0.2.46
 
 ### English
