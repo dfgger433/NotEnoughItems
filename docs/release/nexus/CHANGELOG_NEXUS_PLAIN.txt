@@ -1,2 +1,2 @@
-Added a local-only concise Chinese plain-text changelog summary for recent updates and excluded it from release archives and installation checks.
-新增仅本地参考的中文简短纯文本更新日志摘要，并在发布打包与安装校验中将其排除。
+Fixed the left bookmark panel, right catalog panel, and sidebar buttons blocking item drops so releasing a dragged item anywhere over either sidebar drops it to the world while open center modals still cancel drags safely.
+修复两侧书签栏、目录栏及侧栏按钮阻挡物品丢弃的问题，拖动物品在两侧界面松手可直接丢到地面，在中间打开的弹窗上松手仍安全取消拖动。
