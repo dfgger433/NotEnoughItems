@@ -1,2 +1,2 @@
-Consolidates bookmark crafting and page management, the in-game Operation Guide, improved chain status colors and bottleneck diagnostics, recipe navigation and pinned tooltip scrolling, more reliable offline and Together crafting, inventory and catalog refresh, and Cheat mode clicks on concrete chain items.
-整合书签快捷制作与页面管理、局内操作指南、合成链状态颜色与卡点诊断、配方导航与固定提示滚动、单机和 Together 制作可靠性、库存与目录刷新，以及作弊模式合成链具体物品刷取。
+Added a local-only concise Chinese plain-text changelog summary for recent updates and excluded it from release archives and installation checks.
+新增仅本地参考的中文简短纯文本更新日志摘要，并在发布打包与安装校验中将其排除。

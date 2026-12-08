@@ -15,8 +15,11 @@ if ($Build) {
     if (Get-Process -Name CasualtiesUnknown -ErrorAction SilentlyContinue) { throw 'Close the game before installation.' }
 }
 $languageFiles = @('Lang\en_us.json', 'Lang\zh_cn.json')
+$localOnlyDocs = @([IO.Path]::Combine('docs', 'release', 'nexus', 'CHANGELOG_SHORT.txt'))
 # Require every notice and license from the source docs before copying any files.
-$docs = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'docs') -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($projectRoot, $_.FullName) })
+$docs = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'docs') -File -Recurse |
+    ForEach-Object { [IO.Path]::GetRelativePath($projectRoot, $_.FullName) } |
+    Where-Object { $_ -notin $localOnlyDocs })
 $packFiles = @(foreach ($pack in 'default', 'modernity_dark') {
     Get-ChildItem -LiteralPath (Join-Path $projectRoot "resourcepacks\$pack") -File -Recurse |
         ForEach-Object { [IO.Path]::GetRelativePath($projectRoot, $_.FullName) }

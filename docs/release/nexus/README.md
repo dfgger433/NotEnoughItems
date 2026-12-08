@@ -2,7 +2,7 @@
 
 本目录是 **Not Enough Items (NEI)** 在 [Casualties: Unknown 的 Nexus Mods 板块](https://www.nexusmods.com/scavprototype)发布时使用的文案草稿。从 [NEXUS_METADATA.md](<NEXUS_METADATA.md>)开始填写页面字段。
 
-源码位置是 `docs/release/nexus/`，重新构建后也可在 ZIP 内的 `NotEnoughItems/docs/release/nexus/` 找到同一套文案。如果旧 ZIP 没有这个目录，请用当前源码重建；运行时依赖和发布配图都不包含在安装 ZIP 中。
+源码位置是 `docs/release/nexus/`，重新构建后也可在 ZIP 内的 `NotEnoughItems/docs/release/nexus/` 找到同一套发布文案。如果旧 ZIP 没有这个目录，请用当前源码重建；运行时依赖、发布配图和本地参考摘要 `CHANGELOG_SHORT.txt` 都不包含在安装 ZIP 中。
 
 ## 包含文件清单 / File Manifest
 
@@ -14,6 +14,7 @@
 | [CHANGELOG_NEXUS.md](<CHANGELOG_NEXUS.md>) | 对应版本的中英文 Markdown 维护记录 |
 | [CHANGELOG_NEXUS_PLAIN.txt](<CHANGELOG_NEXUS_PLAIN.txt>) | 可直接粘贴到 Nexus Changelog 字段的中英文纯文本变更正文，每条一行 |
 | [CHANGELOG_NEXUS_BBCODE.txt](<CHANGELOG_NEXUS_BBCODE.txt>) | 仅供已确认支持 BBCode 的其他编辑器使用的中英文富文本记录 |
+| [CHANGELOG_SHORT.txt](<CHANGELOG_SHORT.txt>) | 仅保留在源码树的中文简短纯文本更新摘要（不打入发布 ZIP） |
 | [NEXUS_ASSET_CREDITS.md](<NEXUS_ASSET_CREDITS.md>) | 配图的来源、署名、许可与发布限制 |
 
 ---

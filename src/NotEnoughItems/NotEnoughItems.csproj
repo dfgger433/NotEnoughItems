@@ -23,7 +23,7 @@
     <Content Include="../../Lang/en_us.json;../../Lang/zh_cn.json" Link="Lang/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../Lang/en_us.json" LogicalName="Lang/en_us.json" />
     <Content Include="../../LICENSE;../../COPYING;../../README.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../docs/**/*" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/**/*" Exclude="../../docs/release/nexus/CHANGELOG_SHORT.txt" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NeiPacksDir)default/**/*"
       Link="resourcepacks/default/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
     <Content Include="$(NeiPacksDir)modernity_dark/**/*"
