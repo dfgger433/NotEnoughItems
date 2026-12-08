@@ -4,6 +4,14 @@
 
 ---
 
+## 0.3.1
+
+### English
+- Added a local-only concise Chinese plain-text changelog summary (`docs/release/nexus/CHANGELOG_SHORT.txt`) and excluded it from release archives and installation checks.
+
+### 中文
+- 新增仅本地参考的中文简短纯文本更新日志摘要（`docs/release/nexus/CHANGELOG_SHORT.txt`），并在发布打包与安装校验中将其排除。
+
 ## 0.3.0
 
 ### English
