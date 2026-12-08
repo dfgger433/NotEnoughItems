@@ -14,7 +14,7 @@
 发布图使用的原始 PNG：
 
 - [recipe_background.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/panels/recipe_background.png)
-- [interface_states.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/interface_states.png)
+- `interface_states.png`（历史合图，已停止随包分发；重新离线生成时从[完整图集](<../../BROWSE-SPRITES.md>)裁切）
 - [button_backgrounds.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/button_backgrounds.png)
 - [search_and_tooltip.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/search_and_tooltip.png)
 

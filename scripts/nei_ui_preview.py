@@ -261,10 +261,10 @@ class Preview:
 
         seam = top + transparent + 1
         src = self.textures.frame("recipe_tab_selected")
-        stripe = c["RecipeTabHighlightRow"]
+        stripe, rows = self.textures.tab_highlight(src.height)
         tab_y = y + c["RecipeTabOffset"]
-        for a, b, ty, height in ((0, stripe, tab_y, seam - tab_y), (stripe, stripe + 1, seam, 1),
-                                 (stripe + 1, src.height, seam + 1, 1)):
+        for a, b, ty, height in ((0, stripe, tab_y, seam - tab_y), (stripe, stripe + rows, seam, 1),
+                                 (stripe + rows, src.height, seam + 1, 1)):
             self.blit(src.crop((0, a, src.width, b)), Rect(tab.x, ty, tab.w, height))
         self.label(tab, self.lang["method.crafting"][:2], DARK)
 

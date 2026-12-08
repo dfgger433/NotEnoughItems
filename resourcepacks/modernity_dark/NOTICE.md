@@ -17,17 +17,19 @@ This pack is a local, adapted NEI GUI subset selected from the user-provided
   text-field, or switch atlases. The dropdown chevrons and switch silhouettes
   retain the shapes of the existing light-theme graphics (see the bundled
   [AE2 asset credits](<../../docs/ae2/SOURCES.md>)) with dark-theme colors.
-  `dark_interface_states.png` adapts selected NEI sprite/tab regions from the
-  listed `nei_*` source sheets, including a lightened scrollbar thumb for contrast.
+  The reduced dark state sheet is no longer bundled. The renderer crops the
+  same full sheets as the light theme and applies the dark palette to tabs,
+  recipe slots and scrollbars, with lighter thumb highlights for contrast.
+  See the [full atlas credits](<../../docs/BROWSE-SPRITES.md>).
 - Attribution: Modernity-GTNH-Dark-UI project and its contributors.
 - License stated by the supplied source README: **CC BY-NC-SA 3.0**
   ([license text](https://creativecommons.org/licenses/by-nc-sa/3.0/)).
 
 The files in this pack are an adapted composition: relevant GUI surfaces and
 controls were selected, cropped, converted where needed, and placed at the
-existing Not Enough Items frame sizes. The 184×174 recipe panel, 18×18 slot,
-and 48×47 recipe tabs retain the renderer-required pixel dimensions; omitted or
-uncertain logical frames are deliberately left to the default-pack fallback.
+existing Not Enough Items frame sizes. The 184×174 recipe panel retains its
+original dimensions; the slot and tabs are cropped from the full sheets.
+Other omitted frames are left to the default-pack fallback.
 The dark recipe-panel interior/fill sampled from the source artwork is RGB
 **(66, 67, 75)**; its dark edge is RGB **(10, 9, 14)** with a light outline
 RGB **(142, 142, 142)**.
