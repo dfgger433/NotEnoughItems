@@ -202,6 +202,7 @@
   "chain.tip.empty": "没有可显示的配方用量",
   "chain.tip.hold_shift_hint": "按 Shift 查看步骤 · 滚轮查看更多",
   "chain.tip.materials": "原料",
+  "chain.tip.pinned_cheat_hint": "具体物品：左键刷取设定数量 · 右键刷取 1 个",
   "chain.tip.pinned_hint": "左键：配方 · 右键：用途 · 滚轮：滚动",
   "chain.tip.products": "产物",
   "chain.tip.quantity": "数量：{0}",

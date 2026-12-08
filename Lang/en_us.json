@@ -202,6 +202,7 @@
   "chain.tip.empty": "No recipe totals to display",
   "chain.tip.hold_shift_hint": "Hold Shift for steps · wheel to scroll",
   "chain.tip.materials": "Materials",
+  "chain.tip.pinned_cheat_hint": "Items: left gives selected count · right gives one",
   "chain.tip.pinned_hint": "Left: recipe · Right: uses · Wheel: scroll",
   "chain.tip.products": "Products",
   "chain.tip.quantity": "Quantity: {0}",
