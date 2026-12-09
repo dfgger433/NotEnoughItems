@@ -37,7 +37,7 @@
 3. **标示修改**：应说明图片是由本项目现有 UI 贴图裁切、缩放、编排合成的界面模拟图（非游戏内实际截图，物品格为空、不含任何物品图标），且 `interface_states.png` 为混合/本地修改图集。
 4. **相同方式共享**：若将配图作为改编素材再分发，应遵守适用的 ShareAlike 条件，并保留本说明与上游许可证信息。
 5. **权利链待确认**：`docs/THIRD_PARTY_NOTICES.md` 记录 Modernity 许可版本冲突和混合图集核查事项；在上游确认前，不应把配图作为无条件、清权利的商业宣传素材。
-6. **避免未确认控件**：本次配图没有使用 `assets/notenoughitems/textures/gui/controls/vertical_buttons_background*.png` 或 `贴图/vertical_buttons_bg*`，因为其来源与授权尚未确认。
+6. **避免未确认控件**：本次配图直接从 `nei_sprites.png` 等现用图集裁切，不使用本地参考目录中的单图副本（工作区内旧版垂直页签单图已移除）。
 
 ## 建议的发布页署名文本
 
