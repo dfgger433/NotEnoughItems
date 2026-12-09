@@ -109,7 +109,9 @@ internal sealed partial class NeiWindow
             if (direction != 0 && pages.Length > 1)
             {
                 string dest = pages[Wrap(Array.IndexOf(pages, _group) + direction, pages.Length)];
-                if (_book.DropAtEnd(drag.Cell.Entry, dest, drag.Gesture == BookmarkGesture.Group))
+                bool entireGroup = drag.Gesture == BookmarkGesture.Group ||
+                    BookmarkChainDrag.CarriesBracketToEnd(drag.Gesture, IsChainProduct(drag.Cell.Entry));
+                if (_book.DropAtEnd(drag.Cell.Entry, dest, entireGroup))
                 {
                     SaveBookmarks(); SelectBookmarkGroup(dest); _bookmarkPage = int.MaxValue;
                 }
@@ -406,6 +408,8 @@ internal sealed partial class NeiWindow
         if (e.type == EventType.MouseUp && _bookmarkDrag is { } active && e.button == active.Button)
         {
             _bookmarkDrag = null;
+            bool chainProduct = active.Gesture is BookmarkGesture.Slot or BookmarkGesture.SortSlot &&
+                IsChainProduct(active.Cell.Entry);
             if (gridTail is { } tail)
             {
                 if (_book.Move(active.Cell.Entry, tail.Entry, reorderOnly: true, before: beforeTail, separate: tailCollapsed)) SaveBookmarks();
@@ -414,7 +418,13 @@ internal sealed partial class NeiWindow
             {
                 var source = active.Cell.Entry;
                 var targetEntry = target.Entry;
-                bool changed = active.Gesture switch
+                bool changed;
+                if (BookmarkChainDrag.CarriesBracket(active.Gesture, chainProduct, source, targetEntry))
+                    changed = _book.MoveGroup(_group, source.Group, targetEntry, before);
+                else if (chainProduct && source != targetEntry)
+                    // Reordering inside the chain never separates the product from its bracket.
+                    changed = _book.Move(source, targetEntry, reorderOnly: true, before, separate: false);
+                else changed = active.Gesture switch
                 {
                     BookmarkGesture.Group => _book.MoveGroup(_group, source.Group, targetEntry, before),
                     BookmarkGesture.Range => _book.GroupRange(source, targetEntry),
@@ -428,7 +438,9 @@ internal sealed partial class NeiWindow
             }
             else if (moving && rect.Contains(e.mousePosition) && CanDropAtEnd(active.Gesture))
             {
-                if (_book.DropAtEnd(active.Cell.Entry, _group, active.Gesture == BookmarkGesture.Group)) SaveBookmarks();
+                bool entireGroup = active.Gesture == BookmarkGesture.Group ||
+                    BookmarkChainDrag.CarriesBracketToEnd(active.Gesture, chainProduct);
+                if (_book.DropAtEnd(active.Cell.Entry, _group, entireGroup)) SaveBookmarks();
             }
             else if (!moving && header == active.Cell.Entry.Group && !string.IsNullOrEmpty(header) &&
                 active.Gesture is BookmarkGesture.Group or BookmarkGesture.Grow or BookmarkGesture.Shrink)
@@ -580,6 +592,13 @@ internal sealed partial class NeiWindow
 
         var targets = BookmarkBalance(group).Plan.ResultEntryIndices.Select(index => entries[index]).ToHashSet();
         return _book.AdjustGroup(_group, group, delta, legacyBatches, targets);
+    }
+
+    private bool IsChainProduct(BookmarkBook.Entry entry)
+    {
+        if (entry.Group.Length == 0 || !_book.IsChainEnabled(_group, entry.Group)) return false;
+        return BookmarkChainDrag.IsProduct(entry, BookmarkGroupEntries(entry.Group),
+            BookmarkBalance(entry.Group).Plan.ResultEntryIndices);
     }
 
     private float DrawBookmarkPageEditor(Rect row)

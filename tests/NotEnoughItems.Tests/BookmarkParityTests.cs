@@ -16,6 +16,7 @@ internal static class BookmarkParityTests
         Action[] checks =
         [
             GroupDropsRespectBrackets,
+            ChainProductDropCarriesBracket,
             ReturningToEarlierGridUsesItsLastSlot,
             ReturningToDefaultPageAppendsAndPersists,
             RangeAndResizePreserveBoundaries,
@@ -33,6 +34,7 @@ internal static class BookmarkParityTests
             OrdinaryAndGroupedToolsFollowCarriedStock,
             BookmarkOrderExcludesFavoriteToolRecipes,
             GroupBalanceStaysWithinSavedRecipes,
+            ChainProductResultsMatchSavedOutput,
             GroupBalanceReusesProductionAndTools,
             GroupBalanceUsesCarriedIntermediateStock,
             GroupBalanceKeepsConditionAndTypeBoundaries,
@@ -108,6 +110,45 @@ internal static class BookmarkParityTests
         Check(book.RemoveGroup("page", "first"), "Remove both members of one bracket.");
         PageOrder(book, "page", c, d, loose);
         PageOrder(book, "other", otherPage);
+    }
+
+    private static void ChainProductDropCarriesBracket()
+    {
+        var book = new BookmarkBook();
+        var leading = Add(book, "page", "item:leading");
+        var product = Add(book, "page", "recipe/api/gear", "chain");
+        var dependency = Add(book, "page", "recipe/api/ingot", "chain");
+        var trailing = Add(book, "page", "item:trailing");
+        Check(book.ToggleChain("page", "chain"), "Enable the chain before dragging its product.");
+
+        var members = book.Page("page").Where(entry => entry.Group == "chain").ToArray();
+        Check(BookmarkChainDrag.IsProduct(product, members, new[] { 0 }) &&
+            !BookmarkChainDrag.IsProduct(dependency, members, new[] { 0 }) &&
+            !BookmarkChainDrag.IsProduct(leading, members, new[] { 0 }),
+            "Only the saved chain result is a product; its upstream recipe and loose bookmarks are not.");
+
+        Check(BookmarkChainDrag.CarriesBracket(BookmarkGesture.Slot, true, product, trailing) &&
+            BookmarkChainDrag.CarriesBracket(BookmarkGesture.SortSlot, true, product, trailing) &&
+            !BookmarkChainDrag.CarriesBracket(BookmarkGesture.Slot, true, product, dependency) &&
+            !BookmarkChainDrag.CarriesBracket(BookmarkGesture.Slot, false, dependency, trailing) &&
+            !BookmarkChainDrag.CarriesBracket(BookmarkGesture.Group, true, product, trailing),
+            "Dragging a product out of its bracket carries the chain; reordering inside it and bracket gestures do not.");
+        Check(BookmarkChainDrag.CarriesBracketToEnd(BookmarkGesture.Slot, true) &&
+            BookmarkChainDrag.CarriesBracketToEnd(BookmarkGesture.SortSlot, true) &&
+            !BookmarkChainDrag.CarriesBracketToEnd(BookmarkGesture.SortSlot, false) &&
+            !BookmarkChainDrag.CarriesBracketToEnd(BookmarkGesture.Group, true),
+            "Page-end drops carry a dragged product with its chain.");
+
+        Check(book.MoveGroup("page", "chain", trailing, before: false), "Move the dragged product as one chain bracket.");
+        PageOrder(book, "page", leading, trailing, product, dependency);
+        Check(product.Group == dependency.Group && product.Group.Length > 0 && book.IsChainEnabled("page", product.Group),
+            "The product keeps its chain bracket and chain flag after the drop.");
+
+        Check(book.DropAtEnd(product, "other", entireGroup: true), "Drop the product's chain on another page.");
+        PageOrder(book, "other", product, dependency);
+        Check(book.Page("page").SequenceEqual(new[] { leading, trailing }) && product.Group == dependency.Group &&
+            !book.IsChainEnabled("page", "chain") && book.IsChainEnabled("other", product.Group),
+            "The whole chain moves to the other page with its chain flag instead of leaving only the product recipe.");
     }
 
     private static void ReturningToEarlierGridUsesItsLastSlot()
@@ -468,6 +509,32 @@ internal static class BookmarkParityTests
         Amount(plan, "Missing", "item:core", 2);
         Check(Rows(plan, "Surplus").Length == 0 && HasDiagnostic(plan, "MissingRecipe"),
             "Unrelated stock contributes no surplus, and an unresolved recipe contributes a diagnostic rather than stock.");
+    }
+
+    private static void ChainProductResultsMatchSavedOutput()
+    {
+        var makeCore = Recipe("drag-product-core", [], [new RecipeOutput("drag-product-core")]);
+        var makeGear = Recipe("drag-product-gear", [new RecipeIngredient("drag-product-core")], [new RecipeOutput("drag-product-gear")]);
+        var catalog = new Catalog();
+        catalog.RegisterRecipe(makeCore);
+        catalog.RegisterRecipe(makeGear);
+        object plan = Calculate(catalog, Entries(
+            BalanceEntry("item:drag-product-gear", 2, makeGear),
+            BalanceEntry("item:drag-product-core", 1, makeCore)));
+
+        Check(Property<IEnumerable<int>>(plan, "ResultEntryIndices").SequenceEqual(new[] { 0 }),
+            "The chain product is the saved result entry; a bookmarked upstream recipe is only a dependency.");
+
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var (window, windowType, book) = CreateLiquidTestWindow(catalog);
+        var add = book.GetType().GetMethod("Add", instance)!;
+        string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
+        object productEntry = add.Invoke(book, ["0", Key(makeGear), 2, "chain", true, "item:drag-product-gear", true])!;
+        object dependencyEntry = add.Invoke(book, ["0", Key(makeCore), 1, "chain", true, "item:drag-product-core", true])!;
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "chain"]);
+        var isProduct = windowType.GetMethod("IsChainProduct", instance)!;
+        Check((bool)isProduct.Invoke(window, [productEntry])! && !(bool)isProduct.Invoke(window, [dependencyEntry])!,
+            "The drag policy only carries the bracket when the dragged entry is the chain's saved result.");
     }
 
     private static void GroupBalanceReusesProductionAndTools()
