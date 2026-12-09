@@ -54,7 +54,7 @@ internal sealed partial class NeiWindow
             return true;
         }
         var entries = BookmarkGroupEntries(group);
-        var route = entries.Select(BalanceEntry).ToArray();
+        var route = _book.IsChainEnabled(_group, group) ? ChainEntries(group) : entries.Select(BalanceEntry).ToArray();
         int revision = _catalog.Revision;
         if (NeiDiagnostics.Enabled)
         {

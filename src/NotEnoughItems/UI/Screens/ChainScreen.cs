@@ -26,6 +26,7 @@ internal sealed partial class NeiWindow
     };
 
     private readonly Dictionary<string, (BookmarkChainBalanceResult Plan, BookmarkChainStatus Status, Dictionary<BookmarkBook.Entry, BookmarkChainBalanceStep> Steps)> _bookmarkBalance = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BookmarkChainBalanceEntry[]> _chainEntries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BookmarkSlotAlert> _bookmarkGroupAlerts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Recipe> _bookmarkRecipes = new(StringComparer.Ordinal);
     private int _bookmarkRecipeRevision = -1;
@@ -150,9 +151,102 @@ internal sealed partial class NeiWindow
     {
         if (_bookmarkBalance.TryGetValue(group, out var cached)) return cached;
         var entries = BookmarkGroupEntries(group);
-        var plan = BookmarkChainBalance.CalculateStatusBalance(_catalog, entries.Select(BalanceEntry), _bookmarkStock, _bookmarkNearby, PreferredMaterials);
-        cached = (plan, BookmarkChainStatus.Analyze(plan), plan.Steps.ToDictionary(step => entries[step.EntryIndex]));
+        var route = ChainEntries(group);
+        var plan = BookmarkChainBalance.CalculateStatusBalance(_catalog, route, _bookmarkStock, _bookmarkNearby, PreferredMaterials);
+        var byIndex = plan.Steps.ToDictionary(step => step.EntryIndex);
+        var steps = new Dictionary<BookmarkBook.Entry, BookmarkChainBalanceStep>();
+        for (int i = 0; i < entries.Length; i++)
+            if (byIndex.TryGetValue(i, out var step)) steps[entries[i]] = step;
+        cached = (plan, BookmarkChainStatus.Analyze(plan), steps);
         return _bookmarkBalance[group] = cached;
+    }
+
+    // Chain steps may use recipes that are not saved in this group. They are calculated as
+    // virtual, zero-request entries (never written to the bookmark book) so a recipe output is
+    // recognized as an intermediate instead of being listed as a raw material.
+    private BookmarkChainBalanceEntry[] ChainEntries(string group)
+    {
+        if (_chainEntries.TryGetValue(group, out var cached)) return cached;
+        var real = BookmarkGroupEntries(group);
+        var entries = real.Select(BalanceEntry).ToList();
+        if (!_book.IsChainEnabled(_group, group)) return _chainEntries[group] = entries.ToArray();
+
+        var used = new HashSet<string>(entries.Where(entry => entry.Recipe != null).Select(entry => RecipeKey(entry.Recipe!)),
+            StringComparer.OrdinalIgnoreCase);
+        var preferred = PreferredProducers();
+        int limit = Math.Min(512, Math.Max(256, real.Length + 32));
+        bool expanded;
+        do
+        {
+            expanded = false;
+            int count = entries.Count;
+            for (int i = 0; i < count && entries.Count < limit; i++)
+            {
+                if (entries[i].Recipe is not { } recipe) continue;
+                foreach (RecipeIngredient input in recipe.Inputs)
+                {
+                    if (input.IsCatalyst || HasProducer(entries, input)) continue;
+                    var (producer, product) = FindProducer(input, used, preferred);
+                    if (producer == null || product == null) continue;
+                    used.Add(RecipeKey(producer));
+                    entries.Add(new BookmarkChainBalanceEntry(product, 0, producer, false, null));
+                    expanded = true;
+                    if (entries.Count >= limit) break;
+                }
+            }
+        } while (expanded);
+        return _chainEntries[group] = entries.ToArray();
+    }
+
+    private bool HasProducer(IReadOnlyList<BookmarkChainBalanceEntry> entries, RecipeIngredient input) =>
+        entries.Any(entry => entry.Recipe is { } recipe && recipe.Outputs.Any(output => output.Amount > 0 && OutputMatches(input, output)));
+
+    private (Recipe? Recipe, string? Product) FindProducer(RecipeIngredient input, ISet<string> used,
+        IReadOnlyList<(Recipe Recipe, string Product)> preferred)
+    {
+        foreach (var candidate in preferred)
+            if (!used.Contains(RecipeKey(candidate.Recipe)) &&
+                candidate.Recipe.Outputs.Any(output => SameId(output.BrowseId, candidate.Product) && OutputMatches(input, output)))
+                return (candidate.Recipe, candidate.Product);
+
+        var found = new Dictionary<string, (Recipe Recipe, RecipeOutput Output)>(StringComparer.OrdinalIgnoreCase);
+        void Add(string itemId)
+        {
+            foreach (Recipe recipe in _catalog.GetRecipesProducing(itemId))
+            {
+                if (recipe.IsRepair || used.Contains(RecipeKey(recipe))) continue;
+                if (recipe.IsNative && !recipe.IsVisible) continue;
+                RecipeOutput? output = recipe.Outputs.FirstOrDefault(candidate => candidate.Amount > 0 && OutputMatches(input, candidate));
+                if (output != null) found[RecipeKey(recipe)] = (recipe, output);
+            }
+        }
+        if (input.MatchesAny)
+            foreach (CatalogItem item in _catalog.GetMatchingItems(input)) Add(item.BrowseId);
+        else
+            Add(input.BrowseId);
+
+        // A single catalog route is safe to expand. Several candidate recipes stay raw until the
+        // player chooses one by favoriting or bookmarking it.
+        if (found.Count != 1) return (null, null);
+        var only = found.Values.Single();
+        return (only.Recipe, only.Output.BrowseId);
+    }
+
+    private (Recipe Recipe, string Product)[] PreferredProducers()
+    {
+        var result = new List<(Recipe, string)>();
+        var seen = new HashSet<(string, string)>();
+        void Add(Recipe? recipe, string? product)
+        {
+            if (recipe == null || product == null) return;
+            if (seen.Add((RecipeKey(recipe), product))) result.Add((recipe, product));
+        }
+        foreach (string product in PreferredMaterials.OrderBy(id => id, StringComparer.Ordinal))
+            Add(FavoriteForProduct(product), product);
+        foreach (BookmarkBook.Entry entry in _book.Entries.Where(entry => entry.IsRecipe))
+            if (BookmarkedRecipe(entry.Id) is { } recipe)
+                Add(recipe, BookmarkProduct(entry, recipe)?.BrowseId);
+        return result.ToArray();
     }
 
     private BookmarkSlotAlert BookmarkGroupAlert(string group)
@@ -162,9 +256,10 @@ internal sealed partial class NeiWindow
 
         // Judge the whole lane against its saved targets, crediting carried products before
         // checking the remaining work. The full-batch balance still feeds the recipe details.
-        var route = BookmarkGroupEntries(group).Select(BalanceEntry).ToArray();
+        var real = BookmarkGroupEntries(group);
         // The ungrouped page lane may be empty; there is no bracket to colour in that case.
-        if (route.Length == 0) return BookmarkSlotAlert.None;
+        if (real.Length == 0) return BookmarkSlotAlert.None;
+        var route = ChainEntries(group);
         var remaining = BookmarkChainBalance.PlanCraft(_catalog, route, null, true,
             _bookmarkStock, PreferredMaterials, _bookmarkNearby);
         var status = BookmarkChainStatus.Analyze(remaining);
@@ -242,9 +337,10 @@ internal sealed partial class NeiWindow
         var key = (entry, output);
         if (!_bookmarkProductStatus.TryGetValue(key, out var status))
         {
-            var entries = _book.IsChainEnabled(_group, entry.Group) ? BookmarkGroupEntries(entry.Group) : new[] { entry };
-            var route = entries.Select(BalanceEntry).ToArray();
-            int target = Array.IndexOf(entries, entry);
+            bool chain = _book.IsChainEnabled(_group, entry.Group);
+            var entries = chain ? BookmarkGroupEntries(entry.Group) : new[] { entry };
+            var route = chain ? ChainEntries(entry.Group) : entries.Select(BalanceEntry).ToArray();
+            int target = chain ? Array.IndexOf(entries, entry) : 0;
             if (target < 0) return DescribeUnavailableProduct(recipe.Name, L("chain.diag.target_not_bookmarked"));
             var selected = route[target];
             route[target] = new BookmarkChainBalanceEntry(output, selected.Quantity, recipe,
@@ -741,7 +837,11 @@ internal sealed partial class NeiWindow
                             return new ChainTipCell(input, ChainSlotTint(alert), alert, note);
                         })).ToArray();
                     if (stepCells.Length > 0)
-                        blocks.Add(($"#{stepStatus.Number}  ×{step.Batches}  {step.Recipe.Name}  ·  {badge}", stepCells, headingAccent, entries[step.EntryIndex]));
+                    {
+                        BookmarkBook.Entry? blockEntry = step.EntryIndex >= 0 && step.EntryIndex < entries.Length
+                            ? entries[step.EntryIndex] : null;
+                        blocks.Add(($"#{stepStatus.Number}  ×{step.Batches}  {step.Recipe.Name}  ·  {badge}", stepCells, headingAccent, blockEntry));
+                    }
                 }
             }
         }
@@ -982,25 +1082,13 @@ internal sealed partial class NeiWindow
 
     private void BookmarkOrder(Recipe root, int quantity, string? productId = null, bool inspect = false)
     {
-        var favorites = PreferredMaterials.OrderBy(id => id, StringComparer.Ordinal)
-            .Select(product => (Product: product, Recipe: FavoriteForProduct(product))).Where(route => route.Recipe != null).ToArray();
-        var picked = new List<(Recipe Recipe, string? Product)>();
-        var seen = new HashSet<Recipe> { root };
-        picked.Add((root, root.Outputs.FirstOrDefault(output => SameId(output.BrowseId, productId ?? _item))?.BrowseId ?? root.Outputs.FirstOrDefault()?.BrowseId));
-        for (int i = 0; i < picked.Count; i++)
-            foreach (var input in picked[i].Recipe.Inputs)
-            {
-                if (input.IsCatalyst) continue;
-                var producer = favorites.FirstOrDefault(candidate => candidate.Recipe != picked[i].Recipe &&
-                    candidate.Recipe!.Outputs.Any(output => SameId(output.BrowseId, candidate.Product) && OutputMatches(input, output)));
-                if (producer.Recipe is { } dependency && seen.Add(dependency))
-                    picked.Add((dependency, producer.Product));
-            }
-
+        // Add exactly the chosen recipe. The player builds the chain by adding the recipes they
+        // want; favorite or already-bookmarked producers must not be pulled in automatically.
         string group = Guid.NewGuid().ToString("N");
-        foreach (var (recipe, product) in picked)
+        string? product = root.Outputs.FirstOrDefault(output => SameId(output.BrowseId, productId ?? _item))?.BrowseId ??
+            root.Outputs.FirstOrDefault()?.BrowseId;
+        if (_book.Add(_group, RecipeKey(root), quantity, group, productId: product, showQuantity: true) == null)
         {
-            if (_book.Add(_group, RecipeKey(recipe), recipe == root ? quantity : 1, group, productId: product, showQuantity: true) != null) continue;
             // Do not silently save a truncated order when bookmarks reach their limit.
             _book.RemoveGroup(_group, group);
             Status(L("bookmark.order.could_not_fit"));

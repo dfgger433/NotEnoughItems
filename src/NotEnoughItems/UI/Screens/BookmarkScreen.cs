@@ -695,6 +695,7 @@ internal sealed partial class NeiWindow
     {
         _bookmarkLayout = null;
         _bookmarkBalance.Clear();
+        _chainEntries.Clear();
         _bookmarkGroupAlerts.Clear();
         _bookmarkProductStatus.Clear();
         _cachedChainTip = null;

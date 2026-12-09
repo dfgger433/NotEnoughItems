@@ -32,7 +32,8 @@ internal static class BookmarkParityTests
 #if RECIPE_TESTS
             NamedPageDeletionSavesAndReturnsToDefault,
             OrdinaryAndGroupedToolsFollowCarriedStock,
-            BookmarkOrderExcludesFavoriteToolRecipes,
+            BookmarkOrderAddsOnlyTheChosenRecipe,
+            ChainBalanceExpandsUniqueCatalogProducer,
             GroupBalanceStaysWithinSavedRecipes,
             ChainProductResultsMatchSavedOutput,
             GroupBalanceReusesProductionAndTools,
@@ -448,7 +449,7 @@ internal static class BookmarkParityTests
     }
 
 #if RECIPE_TESTS
-    private static void BookmarkOrderExcludesFavoriteToolRecipes()
+    private static void BookmarkOrderAddsOnlyTheChosenRecipe()
     {
         const string page = BookmarkBook.DefaultPage;
         var tool = Recipe("order-tool", [], [new RecipeOutput("order-tool")]);
@@ -463,6 +464,8 @@ internal static class BookmarkParityTests
         var initial = new BookmarkBook();
         Check(initial.SetFavoriteRoute(tool.Outputs[0].BrowseId, Key(tool)) &&
             initial.SetFavoriteRoute(material.Outputs[0].BrowseId, Key(material)), "Set preferred routes for both inputs.");
+        Check(initial.Add(page, Key(material), 1, "existing", showRecipe: true,
+            productId: material.Outputs[0].BrowseId, showQuantity: true) != null, "Save an upstream material bookmark first.");
         var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
             "nei-order-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
         var saved = config.Bind("Bookmarks", "Entries", string.Empty);
@@ -476,14 +479,58 @@ internal static class BookmarkParityTests
         windowType.GetMethod("BookmarkOrder", instance)!.Invoke(window, [target, 3, target.Outputs[0].BrowseId, true]);
 
         var reloaded = new BookmarkBook();
-        Check(reloaded.Load(saved.Value) && reloaded.FavoriteRoute(tool.Outputs[0].BrowseId) == Key(tool),
-            "Ordering must preserve the tool's favorite route.");
+        Check(reloaded.Load(saved.Value) && reloaded.FavoriteRoute(tool.Outputs[0].BrowseId) == Key(tool) &&
+            reloaded.FavoriteRoute(material.Outputs[0].BrowseId) == Key(material),
+            "Ordering must preserve both favorite routes.");
         var entries = reloaded.Page(page).ToArray();
-        Check(entries.Select(entry => entry.Id).SequenceEqual(new[] { Key(target), Key(material) }),
-            "Save the target and its favorite consumed material but not their favorite retained tool.");
-        string group = entries[0].Group;
-        Check(group.Length > 0 && entries[1].Group == group && reloaded.IsChainEnabled(page, group) &&
-            entries[0].Quantity == 3 && entries[1].Quantity == 1, "Save both recipes in one enabled chain with the requested batch counts.");
+        var targetEntry = entries.Single(entry => entry.Id == Key(target));
+        var order = entries.Where(entry => entry.Group == targetEntry.Group).ToArray();
+        Check(order.Length == 1 && order[0].Id == Key(target) && order[0].Quantity == 3 &&
+            order[0].ProductId == target.Outputs[0].BrowseId && reloaded.IsChainEnabled(page, order[0].Group),
+            "Adding a chain must save only the chosen recipe, never favorite or bookmarked upstream recipes.");
+        Check(entries.Count(entry => entry.Id == Key(material)) == 1 &&
+            entries.Single(entry => entry.Id == Key(material)).Group == "existing",
+            "An upstream recipe bookmark stays untouched and is not pulled into the new chain.");
+    }
+
+    private static void ChainBalanceExpandsUniqueCatalogProducer()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        const string page = BookmarkBook.DefaultPage;
+        var producer = Recipe("expand-producer", [new RecipeIngredient("expand-raw")], [new RecipeOutput("expand-part")]);
+        var target = Recipe("expand-target", [new RecipeIngredient("expand-part")], [new RecipeOutput("expand-final")]);
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("expand-raw", "Expand Raw"));
+        catalog.RegisterItem(new CatalogItem("expand-part", "Expand Part"));
+        catalog.RegisterRecipe(producer);
+        catalog.RegisterRecipe(target);
+
+        string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
+        var initial = new BookmarkBook();
+        Check(initial.Add(page, Key(target), 1, "chain", showRecipe: true,
+            productId: "item:expand-final", showQuantity: true) != null && initial.ToggleChain(page, "chain"),
+            "Save and enable only the final recipe.");
+        var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+            "nei-expand-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
+        var saved = config.Bind("Bookmarks", "Entries", string.Empty);
+        saved.Value = initial.Serialize();
+        var windowType = PluginType("NeiWindow");
+        var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+        windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
+
+        object balance = windowType.GetMethod("BookmarkBalance", instance)!.Invoke(window, ["chain"])!;
+        object plan = balance.GetType().GetField("Item1", BindingFlags.Instance | BindingFlags.Public)!.GetValue(balance)!;
+        var steps = Rows(plan, "Steps").Select(step => Property<ProviderRecipe>(step, "Recipe")).ToArray();
+        Check(steps.Contains(producer) && steps.Contains(target),
+            "A unique catalog producer is planned as a virtual step without being saved.");
+        Check(!Rows(plan, "Inputs").Any(row => Property<string>(row, "ItemId") == "item:expand-part"),
+            "The produced intermediate must not be billed as a raw material.");
+        Check(Rows(plan, "Missing").Any(row => Property<string>(row, "ItemId") == "item:expand-raw"),
+            "The producer's own raw input remains a real shortage.");
+
+        var reloaded = new BookmarkBook();
+        Check(reloaded.Load(saved.Value) && reloaded.Page(page).Count() == 1 && reloaded.Page(page).Single().Id == Key(target),
+            "Chain calculation must not add the virtual recipe to the bookmark list.");
     }
 
     private static void GroupBalanceStaysWithinSavedRecipes()

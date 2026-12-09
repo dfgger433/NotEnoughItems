@@ -128,5 +128,31 @@ internal static class NativeMissingToolTests
         var knife = Materials(carried).Single(r => Id(Amount(r)) == "item:flimsyknife");
         Check(Prop<bool>(Amount(knife), "IsCatalyst") && Units(knife, "Stored") == 1 && Units(knife, "Craft") == 0 && Units(knife, "Missing") == 0,
             "The same knife supplies the cutting slots at both strengths and is billed once.");
+
+        VerifyNailsMaterial(catalog);
+    }
+
+    // The game marks the nails quality input destroyItem=false so the stack loses condition
+    // instead of vanishing at once. NEI still bills it as a consumed material so a missing
+    // stack appears in the raw-material and shortage lists instead of the retained-tools list.
+    private static void VerifyNailsMaterial(Catalog catalog)
+    {
+        Formula target = catalog.GetRecipesProducing("crudecleaver").First(r => r.IsNative && !r.IsRepair);
+        var nails = target.Inputs.Single(input => input.QualityId == "nails");
+        Check(nails is { MatchesAny: true, IsCatalyst: false, IsConsumed: true },
+            "The native nails quality must stay a consumed material, not a retained tool.");
+        Check(target.Inputs.Single(input => input.QualityId == "hammering").IsCatalyst,
+            "The native hammering quality must remain a retained tool.");
+
+        var entryType = PluginType("BookmarkChainBalanceEntry");
+        var entries = Array.CreateInstance(entryType, 1);
+        entries.SetValue(New("BookmarkChainBalanceEntry", "item:crudecleaver", 1, target, true, null), 0);
+        object plan = PluginType("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null,
+            [catalog, entries, 0, false, new Dictionary<string, int>(), null, null])!;
+        var nailsBill = Rows(plan, "Inputs").Single(row =>
+            Prop<RecipeIngredient>(row, "Ingredient") is { QualityId: "nails" });
+        Check(!Prop<bool>(nailsBill, "IsCatalyst"), "Missing nails must appear in the raw-material bill.");
+        Check(Rows(plan, "Missing").Any(row => Prop<RecipeIngredient>(row, "Ingredient") is { QualityId: "nails" }),
+            "Missing nails must be reported as a shortage.");
     }
 }

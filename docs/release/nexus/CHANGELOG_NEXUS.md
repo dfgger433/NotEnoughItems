@@ -4,6 +4,28 @@
 
 ---
 
+## 0.3.26
+
+### English
+- Fixed dragging a crafting chain's product outside its bracket losing the chain and leaving only the product recipe. The drop now carries the whole chain and keeps its bracket and chain toggle, including page-end and page-arrow drops; reordering inside the chain still only changes the order.
+- Adding a crafting chain or order now saves only the chosen recipe. Favorite or already-bookmarked upstream recipes are no longer pulled in automatically; add any prerequisite recipes you need to the chain yourself.
+- Crafting-chain calculation now expands a unique catalog recipe for a prerequisite as a virtual step without saving it. Recipe outputs are therefore treated as intermediates instead of raw materials; when several recipes are possible, a favorite or already-bookmarked route is used, and otherwise the item stays a raw material.
+- Fixed crafting chains treating material qualities such as nails as retained tools. When every item that can satisfy a quality is tagged as a material, the input is now billed as a consumed raw material, so a missing stack appears in the raw-material and shortage lists. Genuine retained tools such as cutting, hammering and fire starters are still counted once.
+
+### 中文
+- 修复拖动合成链产物到括号外后合成链丢失、只剩产物配方的问题：现在会连同整条链一起移动，并保留书签组和合成链开关；拖到页尾或翻页箭头时也保持整组，链内拖动仍只调整顺序。
+- 添加合成链或合成订单时现在只加入当前配方，不再自动收集已收藏或已加入书签的上游配方；需要的前置配方请自行加入书签。
+- 合成链计算会按目录中的唯一生产配方虚拟展开前置步骤（不写入书签），因此配方产物按中间步骤计算，不再被计入原料；存在多个可选配方时仍按已收藏或已有书签的路线选择，未指定时保留为原料。
+- 修复合成链把铁钉等材料性质误判为「不消耗工具」的问题：当某个性质只由带 `material` 标签的物品提供时，现在按消耗原料计入原料和缺料清单，缺少时会在原料清单中显示。切割、锤击、火源等真正的保留工具仍按不消耗计算。
+
+## 0.3.25
+
+### English
+- Adjusted crafting-chain colors: only the chain itself (the group bracket, the page underline and the chain-tip top bar) is restricted to red or green. Item slots inside the group keep their original rules: green for a directly craftable output, yellow when a prerequisite must run first, red when the current step is short, and an unmarked slot when carried stock already covers the item. Plain bookmarks also stay uncoloured.
+
+### 中文
+- 调整合成链配色：只把书签组的链子（组括号、页码下划线和链提示顶条）限定为红色或绿色；组内物品格恢复原有规则——产物可直接制作标绿、需先做上游标黄、当前步骤缺料标红，随身库存已满足的格子不着色，普通书签仍不着色。
+
 ## 0.3.24
 
 ### English

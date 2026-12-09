@@ -1,2 +1,2 @@
-Adjusted crafting-chain colors so only the group chain itself (bracket, page underline and chain-tip top bar) uses red/green; item slots in the group keep their original green (craftable), yellow (prerequisite first) and red (short) states, and stock-covered slots stay uncoloured
-调整合成链配色：只有书签组的链子（组括号、页码下划线和链提示顶条）使用红绿整组状态；组内物品格恢复原有配色——可直接制作标绿、需先做上游标黄、缺料标红，库存满足的格子不着色
+Fixed crafting chain product drags losing the chain, material qualities such as nails being billed as consumed raw materials so missing nails appear in the raw-material and shortage lists, and crafting-chain calculation now expands unique catalog recipes virtually so recipe outputs are no longer billed as raw materials; adding a chain still saves only the chosen recipe.
+修复拖动合成链产物会丢失整条链；铁钉等材料性质现在按消耗原料计入原料和缺料清单；合成链计算会用目录中的唯一配方虚拟展开前置步骤，配方产物不再被计入原料；添加合成链仍只加入当前配方。

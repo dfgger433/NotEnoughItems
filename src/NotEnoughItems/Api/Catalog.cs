@@ -419,7 +419,8 @@ namespace NotEnoughItems
             return new ReadOnlyCollection<T>(values == null ? new List<T>() : values.Where(v => v != null).ToList());
         }
 
-        internal static Recipe? FromNative(global::Recipe recipe, int listIndex)
+        internal static Recipe? FromNative(global::Recipe recipe, int listIndex,
+            IReadOnlyList<CatalogItem>? knownItems = null)
         {
             if (recipe == null || recipe.result == null || string.IsNullOrWhiteSpace(recipe.result.id))
                 return null;
@@ -451,7 +452,7 @@ namespace NotEnoughItems
                         item.specific ? item.specificId : string.Empty,
                         item.isLiquid && item.specific ? item.minimumCondition : amount,
                         item.isLiquid,
-                        !item.isLiquid && !item.destroyItem,
+                        RetainsUsedItem(item, knownItems),
                         !item.specific,
                         qualityId,
                         item.minimumCondition,
@@ -483,6 +484,31 @@ namespace NotEnoughItems
                 SafeBool(() => recipe.specialKnown, false),
                 SafeBool(() => recipe.isRepair, false),
                 SafeInt(() => recipe.INT, 0));
+        }
+
+        // destroyItem=false keeps the used object after a craft, which usually means a retained
+        // tool. Some material qualities (for example the game's nails) reuse that flag only to
+        // lose part of the stack's condition per use. When every item that can satisfy a
+        // quality slot is a raw material rather than a tool, bill it as consumed material so
+        // its shortage appears in the raw-material list instead of the reusable-tools list.
+        private static bool RetainsUsedItem(global::RecipeItem item, IReadOnlyList<CatalogItem>? knownItems)
+        {
+            if (item.isLiquid || item.destroyItem) return false;
+            if (item.specific) return true;
+            if (knownItems == null || item.quality == null || string.IsNullOrWhiteSpace(item.quality.id)) return true;
+
+            bool matched = false;
+            foreach (CatalogItem candidate in knownItems)
+            {
+                if (candidate.IsLiquid) continue;
+                bool satisfies = candidate.Qualities.Any(quality => quality != null &&
+                    string.Equals(quality.id, item.quality.id, StringComparison.OrdinalIgnoreCase) &&
+                    quality.amount >= item.quality.amount);
+                if (!satisfies) continue;
+                matched = true;
+                if (!candidate.Tags.Contains("material", StringComparer.OrdinalIgnoreCase)) return true;
+            }
+            return !matched;
         }
 
         // RecipeResult.amount counts deliveries, not milliliters. The stock game
@@ -987,7 +1013,7 @@ namespace NotEnoughItems
             for (int i = 0; i < global::Recipes.recipes.Count; i++)
             {
                 global::Recipe native = global::Recipes.recipes[i];
-                Recipe? recipe = Recipe.FromNative(native, i);
+                Recipe? recipe = Recipe.FromNative(native, i, _items);
                 if (recipe == null)
                     continue;
                 _recipes.Add(recipe);

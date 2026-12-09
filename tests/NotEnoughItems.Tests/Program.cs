@@ -155,7 +155,7 @@ static int RunTests()
         ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
         ("order terminal searches and sorts encoded patterns", OrderPatternQueryTests.Run),
         ("retained tools are reused across slots, batches and dependent crafting steps", OrderToolTests.Run),
-        ("a native lockpicking kit with zero tools needs one cutting tool across both recipes", NativeMissingToolTests.Run),
+        ("a native lockpicking kit needs one cutting tool and nails remain a consumed material", NativeMissingToolTests.Run),
         ("middle-click requests an item without submitting a craft or changing its bookmark", MiddleOrderTests.Run),
         ("order diagnostics report plan and cancellation decisions when enabled", OrderDiagnosticsTests.Run),
         ("pattern orders prefer feasible favorite materials and mix alternatives for the remainder", FavoriteOrderTests.Run),
