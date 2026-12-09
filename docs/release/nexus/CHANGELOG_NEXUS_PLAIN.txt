@@ -1,2 +1,2 @@
-Order shortages now use a normal bookmark group: holding Shift changes Cancel to Add bookmark, the ordered product is the first bookmark and existing bookmarks of the same materials are reused without duplicates; saving the same product updates that group, including quantity changes, and old automatic shortage groups are migrated.
-合成计划的缺料书签改为普通书签组：按住 Shift 时「取消」显示为「添加书签」，第一项是要合成的产物，已有同名书签会并入并沿用原数量、不会重复；同一产物再次保存只更新原组，更改数量也不另建一组，旧缺料组会自动迁移。
+Completed the catalog's Inventory Rule Sorter integration: sorting now supplies registry order and reads native liquid-container capacity and default contents, battery capacity, and catalog liquid qualities, so registry, liquid and battery rules sort on real item data
+完善物品目录的 Inventory Rule Sorter 适配：排序现在提供注册顺序，并读取原生液体容器的容量与默认内容、电池容量和目录液体的制作性质，注册顺序、液体与电池规则因此按实际数据生效

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.3.28
+
+### English
+- Completed the catalog's Inventory Rule Sorter integration. Catalog sorting now supplies registry order and reads native liquid-container capacity and default contents, battery definition capacity, and catalog liquid entries with their crafting qualities. Rules such as Registry order, Liquid contents, Liquid amount, Liquid capacity, Battery charge and Battery capacity therefore sort on real item data, while entries without that data still follow known values.
+- Fixed the Inventory Rule Sorter sort option disappearing for the rest of the session after a failed rule sort. The catalog falls back to source order and keeps the option selected, a single failure is not retried on every repaint, and saving new rules or refreshing the catalog applies them again.
+
+### 中文
+- 完善物品目录的 Inventory Rule Sorter 适配：目录排序现在提供注册顺序，并读取原生液体容器的容量与默认内容、电池定义的满电容量，以及目录中的液体条目与其制作性质。因此「注册顺序」「液体内容排序」「液体总量」「液体容量」「电池电量」「电池容量」等规则都能按实际物品数据生效；缺少对应数据的条目仍排在已知值之后。
+- 修复规则排序失败后「Inventory Rule Sorter」选项在本次游戏会话中消失、无法恢复的问题：现在回退到来源顺序并保留该选项，同一次失败不会在每次重绘时重复尝试；保存新规则或刷新目录后会重新应用。
+
 ## 0.3.27
 
 ### English

@@ -94,7 +94,9 @@ internal sealed partial class NeiWindow
     private CatalogSortMode _sortedBrowseMode;
     private RuleSort? _ruleSort;
     private bool _ruleSortTried;
-    private object? _lastRuleProfile;
+    // BepInEx logging stays managed so the fallback also works where Unity's log handler is unavailable.
+    private static readonly ManualLogSource RuleSortLog = BepInEx.Logging.Logger.CreateLogSource("NotEnoughItems.CatalogSort");
+    private object? _lastAttemptedRuleProfile;
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
     private string? _lastError;
@@ -493,26 +495,20 @@ internal sealed partial class NeiWindow
         var mode = EffectiveCatalogSort;
         var provider = mode == CatalogSortMode.Rules ? RuleSortProvider : null;
         object? profile = provider?.CurrentProfile;
-        if (mode == CatalogSortMode.Rules && (provider == null || profile == null))
-        {
-            // The mod can disappear between repaints; keep the catalog usable and hide the option.
-            if (profile == null) _ruleSort = null;
-            mode = CatalogSortMode.Source;
-            provider = null;
-        }
         bool snapshotChanged = !ReferenceEquals(snapshot, _browseSnapshot);
         bool sortChanged = mode != _sortedBrowseMode;
-        bool rulesChanged = mode == CatalogSortMode.Rules && !ReferenceEquals(profile, _lastRuleProfile);
+        bool rulesChanged = mode == CatalogSortMode.Rules && !ReferenceEquals(profile, _lastAttemptedRuleProfile);
         int before = _sortedBrowseItems.Length;
         if (sortChanged || rulesChanged) _page = 0;
         if (snapshotChanged || sortChanged || rulesChanged)
         {
-            _sortedBrowseItems = mode == CatalogSortMode.Rules
-                ? SortCatalogByRules(snapshot, profile!, provider!)
-                : CatalogListing.Sort(snapshot, NativeTooltip.SourceName, mode);
+            _sortedBrowseItems = provider != null && profile != null
+                ? SortCatalogByRules(snapshot, profile, provider)
+                : CatalogListing.Sort(snapshot, NativeTooltip.SourceName, mode == CatalogSortMode.Rules ? CatalogSortMode.Source : mode);
+            // Cache the attempted profile even after a fallback. A new profile or catalog snapshot can retry.
             _browseSnapshot = snapshot;
             _sortedBrowseMode = mode;
-            _lastRuleProfile = mode == CatalogSortMode.Rules ? profile : null;
+            _lastAttemptedRuleProfile = profile;
         }
         _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
         if (NeiDiagnostics.Enabled)
@@ -540,7 +536,7 @@ internal sealed partial class NeiWindow
         : _catalogSort.Value;
 
     private bool RuleProfileChanged() => EffectiveCatalogSort == CatalogSortMode.Rules &&
-        RuleSortProvider is { } provider && !ReferenceEquals(provider.CurrentProfile, _lastRuleProfile);
+        RuleSortProvider is { } provider && !ReferenceEquals(provider.CurrentProfile, _lastAttemptedRuleProfile);
 
     private CatalogItem[] SortCatalogByRules(IReadOnlyList<CatalogItem> snapshot, object profile, RuleSort provider)
     {
@@ -550,9 +546,8 @@ internal sealed partial class NeiWindow
         }
         catch (Exception error)
         {
-            Debug.LogWarning("Could not apply the Inventory Rule Sorter profile; using source order. " + error.Message);
-            _ruleSort = null;
-            _lastRuleProfile = null;
+            RuleSortLog.LogWarning("Could not apply the Inventory Rule Sorter profile; using source order. " +
+                error.Message + (error.InnerException == null ? string.Empty : " " + error.InnerException.Message));
             return CatalogListing.Sort(snapshot, NativeTooltip.SourceName, CatalogSortMode.Source);
         }
     }

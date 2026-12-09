@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using BepInEx.Bootstrap;
+using CUCoreLib.Registries;
 
 namespace NotEnoughItems;
 
@@ -39,15 +40,18 @@ internal sealed class RuleSort
     private readonly bool _describesQualities;
     private readonly MethodInfo _currentProfile;
     private readonly MethodInfo _sort;
+    private readonly MethodInfo? _withRuntimeState, _withLiquidQualities;
 
     private RuleSort(Type itemInfoType, ConstructorInfo describe, bool describesQualities,
-        MethodInfo currentProfile, MethodInfo sort)
+        MethodInfo currentProfile, MethodInfo sort, MethodInfo? withRuntimeState, MethodInfo? withLiquidQualities)
     {
         _itemInfoType = itemInfoType;
         _describe = describe;
         _describesQualities = describesQualities;
         _currentProfile = currentProfile;
         _sort = sort;
+        _withRuntimeState = withRuntimeState;
+        _withLiquidQualities = withLiquidQualities;
     }
 
     /// <summary>Finds the installed sorter and binds its rule API, or returns null when it is unavailable.</summary>
@@ -87,8 +91,17 @@ internal sealed class RuleSort
             var describe = itemInfo.GetConstructor(DescriptorParameters);
             bool describesQualities = describe != null;
             describe ??= itemInfo.GetConstructor(LegacyDescriptorParameters);
-            if (currentProfile == null || sort == null || describe == null) return null;
-            return new RuleSort(itemInfo, describe, describesQualities, currentProfile, sort);
+            if (currentProfile?.ReturnType != profile || sort == null || describe == null) return null;
+
+            var withRuntimeState = itemInfo.GetMethod("WithRuntimeState", new[]
+            {
+                typeof(int?), typeof(int?), typeof(string), typeof(double?), typeof(double?), typeof(string),
+                typeof(double?), typeof(double?), typeof(IEnumerable<KeyValuePair<string, double>>)
+            });
+            var withLiquidQualities = itemInfo.GetMethod("WithLiquidQualities", new[] { typeof(Func<string, IEnumerable<string>>) });
+            return new RuleSort(itemInfo, describe, describesQualities, currentProfile, sort,
+                withRuntimeState?.ReturnType == itemInfo && !withRuntimeState.IsStatic ? withRuntimeState : null,
+                withLiquidQualities?.ReturnType == itemInfo && !withLiquidQualities.IsStatic ? withLiquidQualities : null);
         }
         catch (Exception error) when (error is AmbiguousMatchException or TypeLoadException or FileNotFoundException
             or FileLoadException or BadImageFormatException or ArgumentException)
@@ -128,16 +141,20 @@ internal sealed class RuleSort
         var lookup = new Dictionary<object, CatalogItem>(visible.Length);
         for (int i = 0; i < visible.Length; i++)
         {
-            object? snapshot;
-            try { snapshot = _describe.Invoke(DescribeArguments(visible[i], sourceName, _describesQualities)); }
+            var item = visible[i];
+            object snapshot;
+            try
+            {
+                snapshot = _describe.Invoke(DescribeArguments(item, i, sourceName, _describesQualities));
+                snapshot = DescribeDefinition(snapshot, item);
+            }
             catch (TargetInvocationException error)
             {
                 throw new TargetInvocationException(
-                    "Inventory Rule Sorter could not describe item '" + visible[i].BrowseId + "'.", error);
+                    "Inventory Rule Sorter could not describe item '" + item.BrowseId + "'.", error.InnerException ?? error);
             }
-            if (snapshot == null) throw new InvalidOperationException("The item metadata snapshot was null.");
             snapshots.SetValue(snapshot, i);
-            lookup.Add(snapshot, visible[i]);
+            lookup.Add(snapshot, item);
         }
 
         if (_sort.Invoke(null, new object?[] { snapshots, profile }) is not IEnumerable sorted)
@@ -155,7 +172,57 @@ internal sealed class RuleSort
         return result.ToArray();
     }
 
-    private static object?[] DescribeArguments(CatalogItem item, Func<string, string>? sourceName,
+    private object DescribeDefinition(object snapshot, CatalogItem item)
+    {
+        if (_withRuntimeState == null) return snapshot;
+
+        if (item.IsLiquid)
+        {
+            // A liquid row has a known type and qualities, but no known volume or vessel capacity.
+            // The sorter derives a total from positive components, so override that synthetic amount.
+            var contents = new[] { new KeyValuePair<string, double>(item.Id, 1d) };
+            snapshot = WithDefinitionState(snapshot, liquidTotal: double.NaN, liquidContents: contents);
+            return WithLiquidQualities(snapshot, _ => item.Qualities.Select(quality => quality.id));
+        }
+
+        if (item.NativeItemInfo is LiquidItemInfo vessel)
+        {
+            // The game initializes a new vessel from its definition. A missing list starts empty.
+            var contents = vessel.defaultContents?.Where(part => part != null)
+                .Select(part => new KeyValuePair<string, double>(part.liquidId, part.amount))
+                ?? Enumerable.Empty<KeyValuePair<string, double>>();
+            snapshot = WithDefinitionState(snapshot, liquidCapacity: vessel.capacity, liquidContents: contents);
+            return WithLiquidQualities(snapshot, ReadLiquidQualities);
+        }
+
+        return item.NativeItemInfo is BatteryInfo battery
+            ? WithDefinitionState(snapshot, batteryMaxCharge: battery.maxCharge, batteryType: item.Id)
+            : snapshot;
+    }
+
+    private object WithDefinitionState(object snapshot, double? batteryMaxCharge = null, string? batteryType = null,
+        double? liquidTotal = null, double? liquidCapacity = null,
+        IEnumerable<KeyValuePair<string, double>>? liquidContents = null) =>
+        _withRuntimeState!.Invoke(snapshot, new object?[]
+        {
+            null, null, null, null, batteryMaxCharge, batteryType, liquidTotal, liquidCapacity, liquidContents
+        }) ?? throw new InvalidOperationException("Inventory Rule Sorter returned no item metadata.");
+
+    private object WithLiquidQualities(object snapshot, Func<string, IEnumerable<string>?> resolve) =>
+        _withLiquidQualities == null ? snapshot : _withLiquidQualities.Invoke(snapshot, new object[] { resolve })
+            ?? throw new InvalidOperationException("Inventory Rule Sorter returned no liquid metadata.");
+
+    private static IEnumerable<string>? ReadLiquidQualities(string id)
+    {
+        LiquidType? liquid = null;
+        Liquids.Registry?.TryGetValue(id, out liquid);
+        var qualities = liquid?.qualities;
+        if ((qualities == null || qualities.Count == 0) && LiquidRegistry.TryGetCustomInfo(id, out var custom))
+            qualities = custom?.qualities;
+        return qualities?.Where(quality => quality != null).Select(quality => quality.id);
+    }
+
+    private static object?[] DescribeArguments(CatalogItem item, int registryOrder, Func<string, string>? sourceName,
         bool describesQualities)
     {
         var info = item.NativeItemInfo;
@@ -178,7 +245,7 @@ internal sealed class RuleSort
             info?.value,
             null, // condition belongs to a live instance, not a catalog definition
             null, // count belongs to a stack or group
-            null, // registry order is not part of the catalog snapshot
+            registryOrder,
             modId,
             item.Tags,
             info?.wearable,
