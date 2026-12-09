@@ -9,7 +9,7 @@
 
 ## 合成所用的现有素材
 
-脚本直接解析 [ModernityFrames.cs](../../../src/NotEnoughItems/UI/Styling/ModernityFrames.cs#L32-L79) 的帧坐标和资源路径，从 [GUI 资源目录](../../../resourcepacks/default/assets/notenoughitems/textures/gui/) 裁切原始 RGBA 像素。发布图按默认 1280×720（GUI 缩放 1）的书签、物品目录与配方面板布局离线复现；使用最近邻缩放和九宫格固定边框，不重绘控件图标。侧栏在默认皮肤下透明，没有背景格或目录滚动条；配方九格使用状态图集内的 `recipe_slot`。
+脚本直接解析 [ModernityFrames.cs](../../../src/NotEnoughItems/UI/Styling/ModernityFrames.cs#L32-L79) 的帧坐标和资源路径，从 [GUI 资源目录](../../../resourcepacks/default/assets/notenoughitems/textures/gui/) 裁切原始 RGBA 像素。发布图按默认 1280×720（GUI 缩放 1）的书签、物品目录与配方面板布局离线复现；使用最近邻缩放和九宫格固定边框，不重绘控件图标。侧栏在默认皮肤下透明，没有背景格或目录滚动条；配方九格使用随包的原版 18×18 槽位贴图 `panels/recipe_slot.png`。
 
 发布图使用的原始 PNG：
 

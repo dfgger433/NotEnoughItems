@@ -20,7 +20,11 @@ This pack is a local, adapted NEI GUI subset selected from the user-provided
   [AE2 asset credits](<../../docs/ae2/SOURCES.md>)) with dark-theme colors.
   The reduced dark state sheet is no longer bundled. The renderer crops the
   same full sheets as the light theme and applies the dark palette to tabs,
-  recipe slots and scrollbars, with lighter thumb highlights for contrast.
+  recipe slots, scrollbars and the order-terminal glyphs and rail, with lighter
+  thumb highlights for contrast. This pack no longer keeps its own slot,
+  terminal-control or terminal-size sheets: the shared `panels/recipe_slot.png`,
+  `ae2_states.png` crops and `gui/sprites/order_terminal_rail.png` are recoloured
+  at load time instead.
   See the [full atlas credits](<../../docs/BROWSE-SPRITES.md>).
 - Attribution: Modernity-GTNH-Dark-UI project and its contributors.
 - License stated by the supplied source README: **CC BY-NC-SA 3.0**
@@ -29,7 +33,8 @@ This pack is a local, adapted NEI GUI subset selected from the user-provided
 The files in this pack are an adapted composition: relevant GUI surfaces and
 controls were selected, cropped, converted where needed, and placed at the
 existing Not Enough Items frame sizes. The 184×174 recipe panel retains its
-original dimensions; the slot and tabs are cropped from the full sheets.
+original dimensions; the tabs are cropped from the full sheets, and the recipe
+slot reuses the shared `panels/recipe_slot.png` with the dark palette applied.
 Other omitted frames are left to the default-pack fallback.
 The dark recipe-panel interior/fill sampled from the source artwork is RGB
 **(66, 67, 75)**; its dark edge is RGB **(10, 9, 14)** with a light outline
