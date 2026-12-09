@@ -5,7 +5,8 @@ using System.Linq;
 namespace NotEnoughItems;
 
 // Tags remains readable so existing configurations can migrate to Category.
-internal enum CatalogSortMode { Source, Name, Category, Tags }
+// Rules is handled by NeiWindow because it needs the optional Inventory Rule Sorter profile.
+internal enum CatalogSortMode { Source, Name, Category, Tags, Rules }
 
 internal static class CatalogListing
 {

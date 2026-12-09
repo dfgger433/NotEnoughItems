@@ -68,7 +68,7 @@ internal sealed partial class NeiWindow
     private bool CatalogSidebarHit(Vector2 pointer)
     {
         if (!_right.Contains(pointer) && !_catalogControls.Contains(pointer)) return false;
-        if (_catalogFilterDirty || _catalogSort.Value != _sortedBrowseMode) ApplyFilter();
+        if (_catalogFilterDirty || EffectiveCatalogSort != _sortedBrowseMode || RuleProfileChanged()) ApplyFilter();
         int historyCount = 0;
         Rect history = _catalogLayout.History;
         if (history.height > 0f && _recent.Count > 0)

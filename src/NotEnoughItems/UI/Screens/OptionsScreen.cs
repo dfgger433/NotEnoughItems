@@ -13,8 +13,12 @@ internal sealed partial class NeiWindow
     private bool _deferOptionMenuDismiss;
     internal bool OptionMenuOpen => _options && _optionsTab == OptionsTab.Display && _openOptionMenu != NeiLayout.OptionsDropdown.None;
     private static readonly string[] LanguageChoices = { "auto", "en", "zh-CN" };
-    private static readonly CatalogSortMode[] CatalogSortChoices =
+    private static readonly CatalogSortMode[] CatalogSortsWithoutRules =
         { CatalogSortMode.Source, CatalogSortMode.Name, CatalogSortMode.Category };
+    private static readonly CatalogSortMode[] CatalogSortsWithRules =
+        { CatalogSortMode.Source, CatalogSortMode.Name, CatalogSortMode.Category, CatalogSortMode.Rules };
+    private CatalogSortMode[] CatalogSortChoices =>
+        RuleSortProvider == null ? CatalogSortsWithoutRules : CatalogSortsWithRules;
     private ConfigEntry<KeyCode>? _pendingBinding;
     private static readonly KeyCode[] ShortcutKeys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
 
@@ -203,12 +207,13 @@ internal sealed partial class NeiWindow
     {
         CatalogSortMode.Name => "options.catalog_sort.name",
         CatalogSortMode.Category or CatalogSortMode.Tags => "options.catalog_sort.category",
+        CatalogSortMode.Rules => "options.catalog_sort.rules",
         _ => "options.catalog_sort.source"
     });
 
     private void DrawCatalogSortTrigger(Rect row, bool expanded)
     {
-        if (NeiSkin.DropDownButton(row, L("options.catalog_sort.label", CatalogSortName(_catalogSort.Value)), expanded))
+        if (NeiSkin.DropDownButton(row, L("options.catalog_sort.label", CatalogSortName(EffectiveCatalogSort)), expanded))
             ToggleOptionMenu(NeiLayout.OptionsDropdown.CatalogSort);
     }
 
@@ -268,12 +273,13 @@ internal sealed partial class NeiWindow
 
     private void DrawCatalogSortOptions(NeiLayout.DisplayDropdownLayout display)
     {
-        ScrollOptionList(display.CatalogSort, display.List, CatalogSortChoices.Length, display.VisibleRows);
-        var current = _catalogSort.Value;
+        var choices = CatalogSortChoices;
+        ScrollOptionList(display.CatalogSort, display.List, choices.Length, display.VisibleRows);
+        var current = EffectiveCatalogSort;
         float height = display.CatalogSort.height;
         for (int i = 0; i < display.VisibleRows; i++)
         {
-            var choice = CatalogSortChoices[_optionScroll + i];
+            var choice = choices[_optionScroll + i];
             var row = new Rect(display.List.x, display.List.y + i * height, display.List.width, height);
             if (!NeiSkin.DropDownOption(row, CatalogSortName(choice), choice == current)) continue;
             if (choice != current) _catalogSort.Value = choice;
