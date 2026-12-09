@@ -67,11 +67,14 @@ public sealed class Plugin : BaseUnityPlugin
     private bool _pointerCapture;
     private int _ownedHotControl;
     private PlayerCamera? _observedDragCamera;
-    private bool _clearFocus;
+    private bool _resetInput, _blurText;
     private bool _escapeDown, _backspaceDown;
     private float _nextRefresh;
     private int _updatedFrame = -1;
     private int _bindingFrame = -1;
+    private int _middleOrderFrame = -1;
+    private PlayerCamera? _middleInteractOwner;
+    private (PlayerCamera Camera, Body Body, WorldGeneration World, NativePlaySession Session, string Id)? _backpackOrder;
     private int _inventoryRefreshFrame = -1;
     private PlayerCamera? _inventoryRefreshCamera;
     private Body? _inventoryRefreshBody;
@@ -108,6 +111,8 @@ public sealed class Plugin : BaseUnityPlugin
     internal bool IsCrafting => _active == GameSurface.Kind.Crafting;
     internal bool NativeDragCancelledThisFrame => _nativeCancelFrame == Time.frameCount;
     internal bool TracksNativeDrag(PlayerCamera camera) => OverlayActive || _observedDragCamera == camera;
+    internal bool OwnsMiddleInteract(PlayerCamera camera) => _middleInteractOwner == camera && !camera.dragItem &&
+        (_middleOrderFrame == Time.frameCount || Input.GetMouseButton(2) || Input.GetMouseButtonUp(2));
     internal bool PointerOverOverlay
     {
         get
@@ -192,14 +197,15 @@ public sealed class Plugin : BaseUnityPlugin
         _observedDragCamera = null;
     }
     internal bool ShouldBlockInput => isActiveAndEnabled && !NativePointerActive &&
-        (_capturedFrame == Time.frameCount && _surface.IsCurrent(_capturedSurface, _capturedHost) ||
+        (_backpackOrder is { } order && _middleOrderFrame == Time.frameCount && PlayerCamera.main == order.Camera && order.Camera.body == order.Body ||
+         _capturedFrame == Time.frameCount && _surface.IsCurrent(_capturedSurface, _capturedHost) ||
          _active == GameSurface.Kind.Inventory && (OwnsKeyboard || OwnsPointer && AnyInteractTransition()));
 
     internal void YieldToNativePointer()
     {
         _nativePressFrame = Time.frameCount;
         _pointerCapture = false;
-        _clearFocus = true;
+        _resetInput = true;
         _window.SearchFocused = false;
     }
     internal string ToggleKey => _toggle.Value.ToString();
@@ -322,6 +328,7 @@ public sealed class Plugin : BaseUnityPlugin
             GameSurface.RefreshContainerRows(camera!);
             if (refreshRecipes) GameSurface.RefreshWearableRows(camera!);
             _window.RefreshBookmarkStock();
+            _window.RefreshOrderStock();
         }
         catch (Exception error) { Logger.LogWarning("Could not refresh the changed inventory: " + error.Message); }
 
@@ -346,7 +353,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal static ConfigEntry<bool> BindDebugSpawnMissingMaterials(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,
-        "Enable the bookmark-chain missing-material button and shortcut. Still requires Cheat mode and authorized permissions.");
+        "Enable bookmark group spawning. Crafting chains spawn missing materials. Requires Cheat mode and permission.");
 
     internal static ConfigEntry<bool> BindDebugRequireCraftingPanel(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugRequireCraftingPanel", false,
@@ -480,10 +487,11 @@ public sealed class Plugin : BaseUnityPlugin
     private void OnVisibilityChanged(object sender, EventArgs args)
     {
         MirrorVisibility();
-        _clearFocus = true;
+        _resetInput = true;
         _pointerCapture = false;
         if (!_enabled.Value)
         {
+            _backpackOrder = null;
             _active = GameSurface.Kind.Closed;
             _host = null;
             _window.ResetView();
@@ -507,6 +515,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_window == null || !isActiveAndEnabled || _updatedFrame == Time.frameCount) return;
         _updatedFrame = Time.frameCount;
+        if (!Input.GetMouseButton(2) && !Input.GetMouseButtonUp(2) || Input.GetMouseButtonDown(2)) _middleInteractOwner = null;
         // Sample the release edge before stock or other mods can clear dragItem.
         var releaseCamera = PlayerCamera.main;
         if (NeiDiagnostics.Enabled && releaseCamera && releaseCamera.dragItem && Input.GetKeyUp(KeyBinds.GetBind("iteminteract")))
@@ -524,7 +533,19 @@ public sealed class Plugin : BaseUnityPlugin
             return;
         }
         bool typing = _window.SearchFocused || GameSurface.OtherTextInputFocused() || _surface.TerminalTextInputFocused;
-        if (!typing && togglePressed)
+        bool bookmark = Pressed(_bookmark);
+        bool control = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+        bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        bool extraModifier = bookmark && shift && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt) ||
+            Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand) ||
+            Input.GetKey(KeyCode.LeftWindows) || Input.GetKey(KeyCode.RightWindows));
+        var bookmarkAction = PatternEncoding.Shortcut(_window.OrderMode, control, shift, extraModifier);
+        bool patternKey = bookmark && bookmarkAction != PatternShortcut.Bookmark;
+        var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+        // Binding capture wins above. Otherwise the fixed middle button owns a concrete target,
+        // even when a configurable game/NEI action was rebound to Mouse2. Blanks still fall through.
+        if (_enabled.Value && Input.GetMouseButtonDown(2) && TryMiddleOrder(mouse)) return;
+        if (!typing && togglePressed && !patternKey)
         {
             CaptureKey();
             SetOverlayVisible(!_enabled.Value);
@@ -544,16 +565,21 @@ public sealed class Plugin : BaseUnityPlugin
             else YieldToNativePointer();
             return;
         }
-        var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-        if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2) ||
-            Input.GetKeyDown(KeyBinds.GetBind("iteminteract")))
+        bool mouseDown = Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2);
+        if (mouseDown || Input.GetKeyDown(KeyBinds.GetBind("iteminteract")))
         {
             if (_window.Hit(mouse))
             {
                 _pointerCapture = true;
                 if (EventSystem.current) EventSystem.current.SetSelectedGameObject(null);
             }
-            if (!_window.TextInputHit(mouse) && _window.SearchFocused) _clearFocus = true;
+            else if (mouseDown && _window.SearchFocused)
+            {
+                // Native input is polled before OnGUI. Let the host receive this outside press,
+                // and blur only the editor on the next GUI pass (not a newly pressed button).
+                _window.SearchFocused = false;
+                _blurText = true;
+            }
         }
         bool pausePressed = Input.GetKeyDown(KeyBinds.GetBind("pause"));
         bool dismissMenu = _window.OptionMenuOpen && (pausePressed || Input.GetKeyDown(KeyCode.Escape));
@@ -563,11 +589,25 @@ public sealed class Plugin : BaseUnityPlugin
         {
             CaptureKey();
             if (dismissMenu) _window.CloseOptionMenus();
-            else if (_window.SearchFocused) _clearFocus = true;
+            else if (_window.SearchFocused) _blurText = true;
             else _window.Back();
             return;
         }
         if (typing) return;
+        if (patternKey)
+        {
+            // A rebound Shift+bookmark owns this chord even over a blank target. In particular,
+            // do not let the fixed Shift+T/F/C/S actions or a native hovered item claim it.
+            if (bookmarkAction == PatternShortcut.Encode && !_window.CloseOverlayHit(mouse) &&
+                !_window.ItemTooltipPopupHit(mouse) && !_window.CandidatePopupHit(mouse) &&
+                _window.HandleBookmarkShortcut(mouse, _window.ItemAt(mouse), control, shift, bookmarkAction))
+            {
+                // Bindings may be mouse buttons. Consume the IMGUI press as well as the game input.
+                _bindingFrame = Time.frameCount;
+                CaptureKey();
+            }
+            return;
+        }
         if (Input.GetKeyDown(KeyCode.Backspace) && _window.ModalOpen)
         {
             _backspaceDown = true;
@@ -586,21 +626,19 @@ public sealed class Plugin : BaseUnityPlugin
             if (_window.RequestSearchFocus()) CaptureKey();
             return;
         }
-        bool control = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-        bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         if (_window.CloseOverlayHit(mouse) || _window.ItemTooltipPopupHit(mouse)) return;
         bool candidatePopup = _window.CandidatePopupHit(mouse);
-        if (!candidatePopup && TryBookmarkKey(mouse, control, shift))
+        if (!candidatePopup && !_window.OrderTerminalHit(mouse) && TryBookmarkKey(mouse, control, shift))
         {
             CaptureKey();
             return;
         }
         if (IsCrafting)
         {
-            if (Pressed(_bookmark) && _window.Hit(mouse) && _window.HandleBookmarkShortcut(mouse, _window.ItemAt(mouse), control, shift)) CaptureKey();
+            if (bookmark && _window.Hit(mouse) && _window.HandleBookmarkShortcut(mouse, _window.ItemAt(mouse), control, shift, bookmarkAction)) CaptureKey();
             return;
         }
-        bool recipes = Pressed(_recipes), usages = Pressed(_usages), bookmark = Pressed(_bookmark);
+        bool recipes = Pressed(_recipes), usages = Pressed(_usages);
         if (!recipes && !usages && !bookmark) return;
         if (recipes && !usages && !bookmark && _window.TryLookupPropertyAt(mouse))
         {
@@ -618,12 +656,57 @@ public sealed class Plugin : BaseUnityPlugin
         }
         if (bookmark)
         {
-            if (!candidatePopup && _window.HandleBookmarkShortcut(mouse, id, control, shift)) CaptureKey();
+            if (!candidatePopup && _window.HandleBookmarkShortcut(mouse, id, control, shift, bookmarkAction)) CaptureKey();
             return;
         }
         if (string.IsNullOrEmpty(id)) return;
         _window.Lookup(id, usages, contents);
         CaptureKey();
+    }
+
+    private bool TryMiddleOrder(Vector2 mouse)
+    {
+        if (!OverlayActive || !_window.AcceptsMiddleOrder || NativePointerActive || _ownedHotControl != 0 ||
+            Input.GetMouseButton(0) || Input.GetMouseButton(1) || GameSurface.OtherTextInputFocused() ||
+            _surface.TerminalTextInputFocused || _window.ItemTooltipPopupHit(mouse) || _window.CloseOverlayHit(mouse)) return false;
+        // NEI owns visible controls, not the blank spaces around them. A foreground modal or
+        // popup without an item must not fall back to a native slot behind it.
+        bool overlay = _window.Hit(mouse);
+        if (overlay && _active == GameSurface.Kind.Terminal && _bounds.Contains(mouse) &&
+            !_window.DragBlockingHit(mouse)) return false; // The external host can cover a sidebar on compact layouts.
+        var id = overlay ? _window.MiddleOrderItemAt(mouse) : _surface.HoveredOrderProduct(_active);
+        if (_window.ConcreteOrderProduct(id) is not { } product) return false;
+        if (IsCrafting)
+        {
+            if (!_window.CanChooseOrderRecipe(product))
+            {
+                TraceMiddleHandoff(product, "no_producer");
+                _window.NoOrderProducer(product);
+            }
+            else
+            {
+                var camera = PlayerCamera.main;
+                var session = NativePlaySession.Detect(camera.body);
+                if (!(session.Offline || session.Together != null) || !_surface.RequestOrderBackpack(camera))
+                {
+                    TraceMiddleHandoff(product, "backpack_unavailable");
+                    return false;
+                }
+                _backpackOrder = (camera, camera.body, WorldGeneration.world, session, product);
+            }
+        }
+        else _window.OpenMiddleOrder(product);
+        _resetInput = true;
+        _middleOrderFrame = Time.frameCount;
+        if (KeyBinds.GetBind("iteminteract") == KeyCode.Mouse2) _middleInteractOwner = PlayerCamera.main;
+        CaptureKey();
+        return true;
+    }
+
+    private static void TraceMiddleHandoff(string product, string result)
+    {
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
+            $"phase=handoff source=middle product={NeiDiagnostics.Value(product)} result={result}");
     }
 
     private static readonly KeyCode[] BookmarkActionKeys = { KeyCode.T, KeyCode.F, KeyCode.V, KeyCode.C, KeyCode.M, KeyCode.L, KeyCode.S };
@@ -658,6 +741,19 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_window == null) return;
         if (_enabled.Value) DetectSurface(refresh: true);
+        if (_backpackOrder is { } order)
+        {
+            // Never carry an order across frames, host switches, a new player, or a failed open.
+            _backpackOrder = null;
+            if (_middleOrderFrame == Time.frameCount && IsNativeInventory && OverlayActive &&
+                PlayerCamera.main == order.Camera && order.Camera.body == order.Body && WorldGeneration.world == order.World &&
+                !order.Camera.dragItem && order.Session.Matches(NativePlaySession.Detect(order.Body)))
+            {
+                _window.OpenMiddleOrder(order.Id);
+                CaptureKey();
+            }
+            else TraceMiddleHandoff(order.Id, "context_changed");
+        }
         // Let the native Update finish its count-based refresh and world-item simulation first.
         RefreshChangedInventory();
         var dragCamera = _observedDragCamera;
@@ -683,7 +779,7 @@ public sealed class Plugin : BaseUnityPlugin
         bool switched = detected != _active || _host != host;
         if (switched)
         {
-            _clearFocus = true;
+            _resetInput = true;
             _host = host;
             _window.ResetView();
             _window.Hide();
@@ -713,20 +809,25 @@ public sealed class Plugin : BaseUnityPlugin
         // Recover releases controls could not see if a modal closed mid-press.
         if (Event.current.type == EventType.Repaint && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0))
             NeiSkin.CancelButtonPress();
-        if (_clearFocus)
+        if (_resetInput || _blurText)
         {
-            if (NeiWindow.IsTextControl(GUI.GetNameOfFocusedControl())) GUI.FocusControl(null);
-            if (_ownedHotControl != 0 && GUIUtility.hotControl == _ownedHotControl) GUIUtility.hotControl = 0;
-            _ownedHotControl = 0;
-            _window.SearchFocused = false;
-            _clearFocus = false;
+            _window.BlurTextEditor();
+            // Only teardown/native handoff may cancel an arbitrary NEI pointer capture. Losing
+            // keyboard focus must not cancel the button between its MouseDown and MouseUp.
+            if (_resetInput)
+            {
+                if (_ownedHotControl != 0 && GUIUtility.hotControl == _ownedHotControl) GUIUtility.hotControl = 0;
+                _ownedHotControl = 0;
+            }
+            _resetInput = _blurText = false;
         }
         if (!OverlayActive) return;
         if (Event.current.type == EventType.KeyDown &&
             ((_escapeDown && (Event.current.keyCode == KeyCode.Escape || Event.current.keyCode == KeyBinds.GetBind("pause"))) ||
              (_backspaceDown && Event.current.keyCode == KeyCode.Backspace))) Event.current.Use();
         var guiEvent = Event.current;
-        if (_bindingFrame == Time.frameCount && guiEvent.type is EventType.KeyDown or EventType.MouseDown)
+        if (_bindingFrame == Time.frameCount && guiEvent.type is EventType.KeyDown or EventType.MouseDown ||
+            _middleOrderFrame == Time.frameCount && guiEvent.type == EventType.MouseDown && guiEvent.button == 2)
         { guiEvent.Use(); return; }
         // Both inventory and terminal hosts draw the same editors. Stop IMGUI traversal without
         // capturing the gameplay key, which is polled separately (for example, to close inventory).
@@ -794,6 +895,8 @@ public sealed class Plugin : BaseUnityPlugin
         FlushDebugDragRelease();
         NeiDiagnostics.SetSink(null);
         _diagnosticDrag = null;
+        _backpackOrder = null;
+        _middleInteractOwner = null;
         TogetherCheats.Suspend();
         TogetherCraftCapability.Suspend();
         _surface?.SetInputShield(transform, false);
@@ -803,7 +906,7 @@ public sealed class Plugin : BaseUnityPlugin
         _active = GameSurface.Kind.Closed;
         _host = null;
         _pointerCapture = false;
-        _clearFocus = true;
+        _resetInput = true;
     }
 
     private void OnDestroy()

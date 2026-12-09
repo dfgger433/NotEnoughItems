@@ -130,7 +130,13 @@ internal sealed partial class NeiWindow
         }
         if (!inside)
         {
-            if (e.type == EventType.MouseDown) ClearSupportedItemsTip();
+            if (e.type == EventType.MouseDown)
+            {
+                bool sourceClick = items.Origin == CandidateSource.Bookmark &&
+                    TooltipPlacement.CandidateSourceClickDismisses(pointer, _supportedItemsBox, items.Source);
+                ClearSupportedItemsTip();
+                if (sourceClick) e.Use();
+            }
             return;
         }
         if (e.type is not (EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag)) return;

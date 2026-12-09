@@ -507,6 +507,14 @@ internal static class NeiSkin
             DrawTexture(rect, texture, ScaleMode.ScaleToFit, Color.white);
     }
 
+    internal static void OrderTerminalFrame(Rect rect, string name) => TreeFrame(rect, name, Color.white);
+
+    internal static void TreeFrame(Rect rect, string name, Color tint)
+    {
+        if (CanPaint(rect) && CropFrame(name) is { } texture)
+            DrawTexture(rect, texture, ScaleMode.StretchToFill, tint);
+    }
+
     // Sidebars are transparent unless the player supplies a background override.
     internal static void Background(Rect rect, string screen)
     {
@@ -638,11 +646,11 @@ internal static class NeiSkin
                 try
                 {
                     GUI.color = Color.white;
-                    // Draw the single highlight texel as its own strip so point sampling cannot skip it.
-                    const int seam = NeiAssets.RecipeTabHighlightRow;
+                    // Draw the source's highlight band separately so point sampling cannot skip it.
+                    var (seam, rows) = ModernityFrames.TabHighlight(texture.height);
                     DrawBand(body, 0, seam);
-                    DrawBand(highlight, seam, seam + 1);
-                    DrawBand(fill, seam + 1, texture.height);
+                    DrawBand(highlight, seam, seam + rows);
+                    DrawBand(fill, seam + rows, texture.height);
                 }
                 finally { GUI.color = previous; }
 
@@ -1054,13 +1062,15 @@ internal static class NeiSkin
             int x = frame.X, width = frame.Width, height = frame.Height;
             int bottom = atlas.height - frame.Y - height;
             var pixels = atlas.GetPixels(x, bottom, width, height);
-            if (name == "back" && !ModernityFrames.HasBackArtwork(pixels))
+            if ((name == "back" || NeiAssets.IsFullAtlas(frame.ResourcePath)) && !ModernityFrames.HasArtwork(pixels))
             {
                 // A legacy atlas that passed the canvas check owns its other frames, but a
                 // placeholder Back skips the other legacy atlases and uses the default art.
                 skipLegacy = source.Legacy;
                 continue;
             }
+            if (source.ApplyDarkPalette)
+                ModernityFrames.ApplyDarkPalette(name, pixels);
             bool dark = source.Dark && IsDarkFace(pixels, width, height);
             if (name is "back" or "favorite" or "favorite_selected")
             {

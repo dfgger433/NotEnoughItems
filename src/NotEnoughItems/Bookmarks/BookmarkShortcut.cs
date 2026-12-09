@@ -7,6 +7,7 @@ internal enum BookmarkShortcut { None, Tree, OrderTree, OrderFavorite, Pull, Pul
 internal enum BookmarkBracketClick { None, ToggleLayout, ToggleChain, ToggleCollapse, Ungroup }
 internal enum BookmarkSlotClick { None, Default, ExpandLane, ToggleRecipeCollapse, Ungroup }
 internal enum BookmarkGesture { Slot, SortSlot, ClickSlot, Range, Group, Grow, Shrink }
+internal enum BookmarkCellRemoval { RemoveEntry, RemoveGroup, WarnRecipe }
 
 internal static class BookmarkClicks
 {
@@ -33,6 +34,18 @@ internal static class BookmarkClicks
         if (grouped && !shift) return BookmarkSlotClick.Ungroup;
         if (!grouped && laneCollapsed) return BookmarkSlotClick.ExpandLane;
         return canFoldRecipe ? BookmarkSlotClick.ToggleRecipeCollapse : BookmarkSlotClick.None;
+    }
+}
+
+internal static class BookmarkRemoval
+{
+    // A folded group draws one summary cell per bracket, but the plain bookmark key must still
+    // remove the bookmark under the pointer; Shift keeps removing the whole folded bracket.
+    internal static BookmarkCellRemoval Resolve(bool shift, bool foldedChainGroup, bool ingredient)
+    {
+        if (foldedChainGroup) return shift ? BookmarkCellRemoval.RemoveGroup : BookmarkCellRemoval.RemoveEntry;
+        if (ingredient && !shift) return BookmarkCellRemoval.WarnRecipe;
+        return BookmarkCellRemoval.RemoveEntry;
     }
 }
 

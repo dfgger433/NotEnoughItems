@@ -340,17 +340,27 @@ internal sealed partial class NeiWindow
                 if (repaint && hovered == current)
                     details = BookmarkSlotHint(current, e, moving);
                 var ingredient = current.Ingredient >= 0 && BookmarkedRecipe(current.Entry.Id) is { } bookmarkedRecipe &&
-                    current.Ingredient < bookmarkedRecipe.Inputs.Count ? bookmarkedRecipe.Inputs[current.Ingredient] : null;
-                bool liquidId = current.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase);
-                bool tracked = liquidId || current.Entry.ShowQuantity || _book.IsChainEnabled(_group, current.Entry.Group);
-                bool unresolvedProperty = PropertyQuery(ingredient) != null && !liquidId;
-                SlotQuantity? amount = tracked && !unresolvedProperty ? new SlotQuantity(current.Amount, liquidId || ingredient?.IsLiquid == true) : null;
+                    current.Ingredient < bookmarkedRecipe.Inputs.Count ? bookmarkedRecipe.Inputs[current.Ingredient] :
+                    OrderShortageBookmarks.ToIngredient(current.Entry);
+                bool liquid = current.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
+                    current.Entry.RequirementIsLiquid || ingredient?.IsLiquid == true;
+                bool chainCell = _book.IsChainEnabled(_group, current.Entry.Group);
+                bool tracked = liquid || current.Entry.ShowQuantity || chainCell;
+                bool unresolvedProperty = current.Ingredient >= 0 && PropertyQuery(ingredient) != null && !liquid;
+                SlotQuantity? amount = tracked && !unresolvedProperty ? new SlotQuantity(current.Amount, liquid) : null;
                 var candidates = repaint && hovered == current && ingredient?.MatchesAny == true ? _catalog.GetMatchingItems(ingredient) : null;
-                ItemSlot(slot, current.Id, amount: amount, details: details, interactive: false, backing: current.Tint,
+                string? fallback = current.IsRequirement && ingredient is { IsCatalyst: true, IsLiquid: false } &&
+                    ingredient.QualityId.Length > 0 && ingredient.RequiredTag.Length == 0
+                    ? $"{RequirementTitle(ingredient)} ≥ {ingredient.Amount:G}" : null;
+                ItemSlot(slot, current.Id, amount: amount, fallback: fallback, details: details, interactive: false, backing: current.Tint,
                     corner: current.Multiplier, requirementIngredient: ingredient, candidates: candidates,
                     candidateRequirement: candidates != null ? RequirementTitle(ingredient!) : null,
-                    selectCandidate: candidates != null ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
-                    candidateSource: CandidateSource.Bookmark, alert: current.Alert);
+                    selectCandidate: candidates != null && (current.Ingredient >= 0 || current.Entry.IsRequirement)
+                        ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
+                    candidateSource: CandidateSource.Bookmark,
+                    // Only an enabled chain folds its waiting-for-upstream status into the green
+                    // bucket; plain bookmark groups keep their uncoloured slots.
+                    alert: chainCell ? ChainSlotAlert(current.Alert) : current.Alert);
             }
         }
         BookmarkCell? gridTail = null;
@@ -702,10 +712,11 @@ internal sealed partial class NeiWindow
     {
         // Casualties items are individual instances, not Minecraft stacks. Use the NEI display
         // units (64 items / 144 mL) only as a readable decomposition of larger amounts.
-        int unit = cell.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ? 144 : 64;
+        bool liquid = cell.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) || cell.Entry.RequirementIsLiquid;
+        int unit = liquid ? 144 : 64;
         if (cell.Amount < unit) return null;
         double groups = Math.Floor(cell.Amount / unit);
-        return $"{BookmarkAmount(cell.Id, cell.Amount)} = {groups:0} × {BookmarkAmount(cell.Id, unit)} + {BookmarkAmount(cell.Id, cell.Amount - groups * unit)}";
+        return $"{BookmarkAmount(cell.Id, cell.Amount, liquid)} = {groups:0} × {BookmarkAmount(cell.Id, unit, liquid)} + {BookmarkAmount(cell.Id, cell.Amount - groups * unit, liquid)}";
     }
 
     private void DrawLeftTools(NeiLayout.ToolButtons buttons)

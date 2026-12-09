@@ -34,7 +34,12 @@ internal sealed partial class NeiWindow
 
     private (string Id, double Quantity) BookmarkSpawnQuantity(BookmarkBook.Entry entry)
     {
-        if (!entry.IsRecipe) return (entry.Id, entry.Quantity);
+        if (!entry.IsRecipe)
+        {
+            var requirement = entry.IsRequirement ? OrderShortageBookmarks.ToIngredient(entry) : null;
+            var selected = SelectedRequirementCandidate(entry, requirement);
+            return (selected?.BrowseId ?? entry.Id, RequirementBookmarkAmount(entry, requirement, selected));
+        }
         if (BookmarkedRecipe(entry.Id) is { } recipe && BookmarkProduct(entry, recipe) is { Amount: > 0 } product)
             return (product.BrowseId, (double)product.Amount * BookmarkBatches(entry, recipe));
         return (entry.Id, entry.Quantity);

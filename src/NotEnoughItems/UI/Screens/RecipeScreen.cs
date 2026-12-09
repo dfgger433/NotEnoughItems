@@ -410,11 +410,6 @@ internal sealed partial class NeiWindow
                 : string.Empty;
             if (DrawFavorite(grid.Favorite, favorite, hover, hint, clip)) ToggleFavorite(product, RecipeKey(recipe));
         }
-        if (_orderMode)
-        {
-            DrawEncodePattern(grid.Transfer, recipe, clip);
-            return;
-        }
         // A click opens native crafting when available. Bookmark orders are independent of that menu.
         var native = recipe.NativeRecipe;
         bool enabled = native is not null && _plugin.CanOpenCrafting(native);
@@ -423,7 +418,9 @@ internal sealed partial class NeiWindow
             CloseRecipe();
         if (actions.Plus.Contains(pointer))
         {
-            string? shortcuts = hasOutputs ? BookmarkHelp.OrderRows(_plugin.Chinese, BookmarkBinding) : null;
+            string? shortcuts = null;
+            if (hasOutputs && !_orderMode) shortcuts = BookmarkHelp.OrderRows(_plugin.Chinese, BookmarkBinding);
+            else if (hasOutputs && BookmarkBinding is { } key) shortcuts = L("order.encode_shortcut", key);
             Tip(L(enabled ? "recipe.open_crafting_menu" : "recipe.crafting_unavailable"), shortcuts);
         }
     }

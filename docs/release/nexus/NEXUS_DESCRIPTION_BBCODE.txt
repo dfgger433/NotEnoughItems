@@ -29,7 +29,7 @@
 [b]1. 物品索引与高级检索 (Catalog & Advanced Search)[/b]
 [list]
 [*] [b]有序网格布局[/b]：右侧目录保持稳定索引排列，拾取、丢弃或刷取均不会打乱目录顺序。
-[*] [b]高级前缀过滤[/b]：支持 [color=#ffb454]@模组名[/color]（如 [i]@CasualtiesUnknown[/i]）、[color=#ffb454]$标签[/color]、[color=#ffb454]#描述文字[/color]、[color=#ffb454]&内部ID[/color]、[color=#ffb454]-排除项[/color] 及 [color=#ffb454]|[/color] 备选词。
+[*] [b]高级前缀过滤[/b]：支持 [color=#ffb454]@模组名[/color]（如 [i]@CasualtiesUnknown[/i]）、[color=#ffb454]$类别[/color]（按物品悬浮框的类别筛选）、[color=#ffb454]#描述文字[/color]、[color=#ffb454]&内部ID[/color]、[color=#ffb454]-排除项[/color] 及 [color=#ffb454]|[/color] 备选词。
 [*] [b]拼音检索互操作[/b]：配合可选的 [i]Just-Unknown-Characters[/i] 模组，支持全拼与拼音首字母检索（如 [i]st[/i] 查石头）。
 [*] [b]Shift 快捷复制[/b]：按住 [b]Shift[/b] 悬停任意物品，点击 ID 或模组名称行即可直接复制到剪贴板。
 [/list]
@@ -43,9 +43,9 @@
 
 [b]3. 书签管理与合成链平衡 (Bookmarks & Crafting Chains)[/b]
 [list]
-[*] [b]一键收藏[/b]：按 [b]A[/b] 或中键收藏条目；在配方页按 [b]Shift + A[/b] 收藏当前配方。
+[*] [b]一键收藏[/b]：按 [b]A[/b] 收藏条目；在配方页按 [b]Shift + A[/b] 收藏当前配方。
 [*] [b]自由划选编组[/b]：在书签栏左侧空白处拖拽即可快速编组，拖拉括号两端轻松调节范围。
-[*] [b]整组状态合成链[/b]：右键点击分组括号开启合成链。括号统一显示整组状态，绿色表示目标仍需制作且剩余链可完成，红色表示整组缺料或不可完成，目标库存已满足时保持中性；悬停可查看净产物、原料缺口、所需工具及副产物，[b]Shift[/b] 固定悬浮窗逐级溯源。
+[*] [b]整组状态合成链[/b]：右键点击分组括号开启合成链。括号统一显示整组状态，并且只用红绿两色：绿色表示整组目标已满足或剩余链可以完成，红色表示整组缺料或不可完成；悬停可查看净产物、原料缺口、所需工具及副产物，[b]Shift[/b] 固定悬浮窗逐级溯源。
 [*] [b]自动制作与补齐[/b]：在原生制作面板中对绿色合成链按 [b]Shift + C[/b] 自动制作，按 [b]Ctrl + Shift + C[/b] 自动根据随身库存补齐差额！
 [/list]
 
@@ -65,7 +65,8 @@
 [*] [b]O[/b] — 开关侧栏 / Toggle the NEI overlay with the inventory or terminal open.
 [*] [b]R / U[/b] — 悬停查询配方／用途 / Hover an item to look up its recipes or uses.
 [*] [b]Ctrl + F[/b] — 聚焦搜索栏 / Focus search; right-click the field to clear it.
-[*] [b]A or middle-click / Shift + A[/b] — 收藏物品／配方 / Toggle an item bookmark or save the current recipe.
+[*] [b]Middle-click[/b] — 对准物品直接下单 / Start an order for the hovered item without switching modes.
+[*] [b]A / Shift + A[/b] — 收藏物品／配方 / Toggle an item bookmark or save the current recipe.
 [*] [b]Shift + click tooltip ID[/b] — 复制物品 ID 或来源 / Copy the item ID or mod name from its tooltip.
 [*] [b]Drag the left margin / Alt + left-click[/b] — 建组／解散整组（保留书签） / Group bookmarks by dragging; Alt-left-click any grouped bookmark or its bracket to ungroup without deleting bookmarks.
 [*] [b]Right-click a bracket[/b] — 开启合成链 / Toggle crafting-chain planning for the group. Hold Shift over a green bracket to pin the tooltip and see the steps.

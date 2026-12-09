@@ -9,16 +9,16 @@
 
 ## 现用图集
 
-[interface_states.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/interface_states.png>) 为本项目组装和修改的 256×256 合图，包含 Modernity 图案、AE2 导航图案及本地编辑元素；详细许可和发布限制见[第三方鸣谢与许可说明](<../THIRD_PARTY_NOTICES.md>)。Unity 的实际切片见 [ModernityFrames.cs](<../../src/NotEnoughItems/UI/Styling/ModernityFrames.cs>)。返回使用原图集中左上角 `(0,80)`、大小 16×16 的双色精灵；不读取 `(64,144)` 的替代图案。翻页和配方箭头继续用原有图集帧；制作方式页签从该图集裁切选中 `(160,112,48,47)` 与未选中 `(208,112,48,47)` 背景，y=156 是拼接高光，y=157–158 是配方面板底色，透明的 y=159 不参与绘制；加减图标由程序绘制，NEI 设置开关继续使用贴图。
+旧版 `interface_states.png` 是项目组装的 256×256 合图，曾包含 Modernity 图案、AE2 导航图案与本地编辑元素；相关发布限制见[第三方鸣谢与许可说明](<../THIRD_PARTY_NOTICES.md>)。现在改为直接使用四张完整图集，不再随包分发这张合图。其他当前帧可查看[亮色屏幕描述](<../../resourcepacks/default/assets/notenoughitems/screens/nei/nei_gui.json>)。
 
-下方原件清单和 Java 坐标仅记录上游来源，不是新图集的坐标。
+完整图集的顺序、裁切及暗色配色见[图集来源与裁切表](<../BROWSE-SPRITES.md>)。下方 Java UV 记录是上游参考；以实际使用的物理像素坐标为准。
 
 ## 原件清单
 
 | 原件（移动后的位置或历史文件名） | 上游资源路径 | PNG 尺寸 | Git blob SHA-1 |
 |---|---|---:|---|
-| `nei_sprites.png`（旧版） | `assets/nei/textures/nei_sprites.png` | 512×512 | `f2bafb0e2d0b500803fe4d4cd08a92c9751ab3c5` |
-| `nei_tabbed_sprites.png`（旧版） | `assets/nei/textures/nei_tabbed_sprites.png` | 256×256 | `d6fcf66eeea0b3e7e494f77e028b49565edd3df8` |
+| [nei_sprites.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/nei_sprites.png>) | `assets/nei/textures/nei_sprites.png` | 512×512 | `f2bafb0e2d0b500803fe4d4cd08a92c9751ab3c5` |
+| [nei_tabbed_sprites.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/nei_tabbed_sprites.png>) | `assets/nei/textures/nei_tabbed_sprites.png` | 256×256 | `d6fcf66eeea0b3e7e494f77e028b49565edd3df8` |
 | [recipe_background.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/panels/recipe_background.png>) | `assets/nei/textures/gui/recipebg.png` | 256×256 | `248a84f2a9dcb00dd6692d0642f7aa5a0eeba549` |
 | [button_backgrounds.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/button_backgrounds.png>) | `assets/minecraft/textures/gui/widgets.png` | 256×256 | `70b604335dc15097b60b570a25e9ecfb0297a357` |
 | [catalyst_tab.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/panels/catalyst_tab.png>) | `assets/nei/textures/catalyst_tab.png` | 36×36 | `55f4b55ef67068779ce2f80192b3593ff9ef5641` |
@@ -82,6 +82,6 @@
 
 下列预览直接链接本地原始 PNG，不新增预览衍生图。
 
-![NEI 现用状态图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/interface_states.png>)
+![Modernity GTNH 浏览图标补充图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/modernity_gtnh_states.png>)
 ![Modernity NEI 配方窗原图](<../../resourcepacks/default/assets/notenoughitems/textures/gui/panels/recipe_background.png>)
 ![Modernity 通用按钮图集原图](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/button_backgrounds.png>)

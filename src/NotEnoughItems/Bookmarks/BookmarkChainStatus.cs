@@ -26,6 +26,7 @@ internal sealed class BookmarkChainInputShortage(string itemId, double required,
     bool isLiquid, bool isCatalyst, bool isRequirement, RecipeIngredient? ingredient, int ingredientIndex)
 {
     internal string ItemId { get; } = itemId;
+    internal string BillItemId { get; set; } = itemId;
     internal double Required { get; } = required;
     internal double Available { get; } = available;
     internal double Shortage { get; } = shortage;
@@ -126,17 +127,17 @@ internal sealed class BookmarkChainStatus
 
     internal BookmarkChainBalanceAmount? TotalInputFor(BookmarkChainBalanceAmount missing) =>
         Plan.Inputs.FirstOrDefault(input => MatchesBucket(input.ItemId, input.IsRequirement, input.IsLiquid, input.IsCatalyst,
-            missing.ItemId, missing.IsRequirement, missing.IsLiquid, missing.IsCatalyst));
+            missing.BillItemId, missing.IsRequirement, missing.IsLiquid, missing.IsCatalyst));
 
     internal IReadOnlyList<BookmarkChainStepStatus> BlockedStepsFor(BookmarkChainBalanceAmount amount) =>
-        BlockedStepsFor(amount.ItemId, amount.IsRequirement, amount.IsLiquid, amount.IsCatalyst);
+        BlockedStepsFor(amount.BillItemId, amount.IsRequirement, amount.IsLiquid, amount.IsCatalyst);
 
     internal IReadOnlyList<BookmarkChainStepStatus> BlockedStepsFor(string itemId, bool isRequirement, bool isLiquid, bool isCatalyst)
     {
         var matches = new List<BookmarkChainStepStatus>();
         foreach (var step in Bottlenecks)
         {
-            if (step.DirectShortages.Any(shortage => MatchesBucket(shortage.ItemId, shortage.IsRequirement,
+            if (step.DirectShortages.Any(shortage => MatchesBucket(shortage.BillItemId, shortage.IsRequirement,
                     shortage.IsLiquid, shortage.IsCatalyst, itemId, isRequirement, isLiquid, isCatalyst)))
                 matches.Add(step);
         }
@@ -201,29 +202,28 @@ internal sealed class BookmarkChainStatus
 
     private static IReadOnlyList<BookmarkChainInputShortage> CollectDirectShortages(BookmarkChainBalanceStep step)
     {
-        List<BookmarkChainInputShortage>? list = null;
-        foreach (var input in step.Inputs)
+        var shortages = new List<BookmarkChainInputShortage>();
+        foreach (var group in step.Inputs.Where(IsShort).GroupBy(a => (a.BillItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst)))
         {
-            double shortage = ShortageOf(input);
-            if (shortage <= 0d) continue;
-            list ??= new List<BookmarkChainInputShortage>();
-            int existing = list.FindIndex(entry => MatchesBucket(entry.ItemId, entry.IsRequirement, entry.IsLiquid,
-                entry.IsCatalyst, input.ItemId, input.IsRequirement, input.IsLiquid, input.IsCatalyst));
-            if (existing < 0)
+            var input = group.First();
+            double required, available, shortage;
+            if (input.IsCatalyst)
             {
-                list.Add(new BookmarkChainInputShortage(input.ItemId, input.Quantity, input.AvailableQuantity,
-                    shortage, input.IsLiquid, input.IsCatalyst, input.IsRequirement, input.Ingredient, input.IngredientIndex));
-                continue;
+                var bill = RetainedToolBill.Count(group);
+                input = bill.Representative;
+                required = shortage = bill.Missing;
+                available = 0;
             }
-            // Retained tools reuse one physical copy across slots of the same recipe; consumed inputs sum.
-            var prior = list[existing];
-            double required = prior.IsCatalyst ? Math.Max(prior.Required, input.Quantity) : prior.Required + input.Quantity;
-            double available = prior.IsCatalyst ? Math.Max(prior.Available, input.AvailableQuantity) : prior.Available + input.AvailableQuantity;
-            double combined = prior.IsCatalyst ? Math.Max(prior.Shortage, shortage) : prior.Shortage + shortage;
-            list[existing] = new BookmarkChainInputShortage(prior.ItemId, required, available, combined,
-                prior.IsLiquid, prior.IsCatalyst, prior.IsRequirement, prior.Ingredient ?? input.Ingredient, prior.IngredientIndex);
+            else
+            {
+                required = group.Sum(a => a.Quantity);
+                available = group.Sum(a => a.AvailableQuantity);
+                shortage = group.Sum(ShortageOf);
+            }
+            shortages.Add(new(input.ItemId, required, available, shortage, input.IsLiquid, input.IsCatalyst,
+                input.IsRequirement, input.Ingredient, input.IngredientIndex) { BillItemId = input.BillItemId });
         }
-        return (IReadOnlyList<BookmarkChainInputShortage>?)list ?? Array.Empty<BookmarkChainInputShortage>();
+        return shortages;
     }
 
     private static bool MatchesBucket(string aId, bool aReq, bool aLiquid, bool aCat,

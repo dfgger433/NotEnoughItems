@@ -17,6 +17,7 @@ internal static class NativeCraftBatchSmoke
         Check(Offline(false, false) && !Offline(false, true) && !Offline(true, true) && !Offline(true, false) && !Offline(null, false),
             "Only a stopped Together backend with no transport is offline; an open lobby is online regardless of peers.");
 
+        VerifySlotClaims();
         var craft = Plugin.GetType("NotEnoughItems.BookmarkCrafting", throwOnError: true)!;
         var selectRoute = craft.GetMethod("RouteForSession", Static)!;
         var entryType = selectRoute.GetParameters()[0].ParameterType.GenericTypeArguments[0];
@@ -34,6 +35,26 @@ internal static class NativeCraftBatchSmoke
             Equals(Read(online.GetValue(1), "Quantity"), 3) && Equals(Read(online.GetValue(1), "ShowRecipe"), true) &&
             Equals(Read(online.GetValue(1), "PreferredRecipe"), true) && ReferenceEquals(Read(route.GetValue(1), "PreferredIngredients"), pins),
             "Together planning clears pins only in the execution snapshot and preserves order metadata.");
+    }
+
+    private static void VerifySlotClaims()
+    {
+        // Stand-ins represent two distinct instances of the same item type; no Unity objects are needed.
+        var type = Plugin.GetType("NotEnoughItems.CraftSlotClaims`1", throwOnError: true)!.MakeGenericType(typeof(int));
+        var claims = Activator.CreateInstance(type, nonPublic: true)!;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var canUse = type.GetMethod("CanUse", flags)!.CreateDelegate<Func<int, bool, bool>>(claims);
+        var take = type.GetMethod("Take", flags)!.CreateDelegate<Action<int, bool>>(claims);
+        var release = type.GetMethod("Release", flags)!.CreateDelegate<Action<int>>(claims);
+        take(1, false);
+        Check(canUse(1, false) && !canUse(1, true) && canUse(2, true), "A retained tool can serve another tool slot, but not a consumable slot.");
+        take(1, false);
+        release(1);
+        Check(!canUse(1, true), "Backtracking one slot must preserve the other slot's claim.");
+        release(1);
+        Check(canUse(1, true), "After backtracking both slots the item is free.");
+        take(1, true);
+        Check(!canUse(1, false) && !canUse(1, true) && canUse(2, false), "Selecting the consumable first must also exclude that instance from tool slots.");
     }
 
     internal static void Delivery()

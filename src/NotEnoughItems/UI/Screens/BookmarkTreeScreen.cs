@@ -103,6 +103,12 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Tab(new Rect(detailX + tab + 3, y, tab, 22), billLabel, _treeView == TreeView.Bill)) SelectTreeView(TreeView.Bill);
         y += 26;
         _searchRect = new Rect(x, y, w, 22);
+        bool compactTree = _treeView == TreeView.Steps && _chainPreview.Tree;
+        if (compactTree)
+        {
+            PreparePlanPreview(_chainPreview, plan, status);
+            _searchRect = DrawTreeTools(_searchRect, _chainPreview);
+        }
         string query = DrawSearchInput(_searchRect, _treeQuery, L("chain.tree.search_hint"));
         if (query != _treeQuery) { _treeQuery = query; _treeScroll = Vector2.zero; FilterTreeRows(); }
         y += 26;
@@ -149,8 +155,8 @@ internal sealed partial class NeiWindow
             var help = new Rect(x, viewport.yMax + 1, w, 18);
             NeiSkin.Label(help, BookmarkHelpPrompt, muted: true);
             if (expanded && panel.Contains(Event.current.mousePosition))
-                _bookmarkHelp = (L("chain.tree.help_title"), BookmarkHelp.TreeRows(_plugin.Chinese,
-                    ShowLeft && ShowSpawnMissingHelp, BoundKey(_plugin.RecipeKey), BoundKey(_plugin.UsageKey)));
+                _bookmarkHelp = (L("chain.tree.help_title"), compactTree ? L("plan.tree.controls") : BookmarkHelp.TreeRows(_plugin.Chinese,
+                    ShowLeft && ShowBookmarkSpawnHelp, BoundKey(_plugin.RecipeKey), BoundKey(_plugin.UsageKey)));
         }
         if (_treeView == TreeView.Steps)
         {
@@ -376,7 +382,14 @@ internal sealed partial class NeiWindow
     }
 
     private string TreeBatches(BookmarkChainBalanceStep step) => L("chain.tree.batches", step.Batches);
-    private string TreeName(BookmarkChainBalanceAmount a) => a.IsRequirement && a.Ingredient != null ? RequirementTitle(a.Ingredient) : Display(a.ItemId);
+    private string TreeName(BookmarkChainBalanceAmount a)
+    {
+        if (!a.IsRequirement || a.Ingredient is not { } ingredient) return Display(a.ItemId);
+        string name = RequirementTitle(ingredient);
+        // The number after ≥ is tool strength, not the number of tools to obtain.
+        return ingredient.IsCatalyst && !ingredient.IsLiquid && ingredient.QualityId.Length > 0 && ingredient.RequiredTag.Length == 0
+            ? $"{name} ≥ {ingredient.Amount:G}" : name;
+    }
     private static string TreeQty(BookmarkChainBalanceAmount a, double quantity) => BookmarkAmount(a.ItemId, Math.Max(0, quantity)) +
         (a.IsLiquid && !a.ItemId.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ? "mL" : "");
     private string TreeAmountTitle(BookmarkChainBalanceAmount a) => TreeQty(a, a.Quantity) + "  ×  " + TreeName(a);
@@ -455,12 +468,7 @@ internal sealed partial class NeiWindow
                     NeiSkin.BookmarkTint(rect, new Color32(198, 66, 61, 56));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(232, 93, 83, 255));
                 }
-                else if (row.Alert == BookmarkSlotAlert.BlockedUpstream)
-                {
-                    NeiSkin.BookmarkTint(rect, new Color32(211, 181, 59, 44));
-                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(230, 199, 72, 255));
-                }
-                else if (row.Alert == BookmarkSlotAlert.Ready)
+                else if (row.Alert is BookmarkSlotAlert.BlockedUpstream or BookmarkSlotAlert.Ready)
                 {
                     NeiSkin.BookmarkTint(rect, new Color32(83, 175, 112, 44));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(91, 164, 111, 255));
@@ -473,7 +481,7 @@ internal sealed partial class NeiWindow
                     var icon = new Rect(3, rect.y + (rect.height - iconSize) / 2, iconSize, iconSize);
                     string name = row.Ingredient is { MatchesAny: true } requirement && SameId(row.Item, requirement.BrowseId)
                         ? RequirementTitle(requirement) : item?.DisplayName ?? row.Item;
-                    if (row.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(icon, row.Alert);
+                    if (row.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(icon, ChainSlotAlert(row.Alert));
                     DrawItemSprite(icon, row.Item, item, name, row.Ingredient);
                     start = iconSize + 8;
                     var iconHit = RecipeListLayout.VisibleHit(icon, visible, offset);
@@ -481,8 +489,7 @@ internal sealed partial class NeiWindow
                     if (e.type == EventType.Repaint && rowHit.width > 0 && rowHit.height > 0)
                     {
                         var property = PropertyQuery(row.Ingredient);
-                        if (item != null || property != null)
-                            _itemTargets.Add((row.Step < 0 ? rowHit : iconHit, item?.BrowseId, property));
+                        RegisterPlanItemTarget(row.Step < 0 ? rowHit : iconHit, item?.BrowseId, property, bookmark: true, typedMaterial: row.Item);
                         // Dependency rows keep their navigation on text and expose the item on the icon.
                         if (hover && (row.Step < 0 || onItem))
                         {
@@ -505,7 +512,7 @@ internal sealed partial class NeiWindow
                 float width = rect.width - start - (row.Step >= 0 ? 15 : 2);
                 NeiSkin.Label(new Rect(start, rect.y, width, 19), row.Title);
                 Color? noteTint = row.Alert == BookmarkSlotAlert.Missing ? ShortageAccentInk :
-                    row.Alert == BookmarkSlotAlert.BlockedUpstream ? UpstreamAccentInk : null;
+                    row.Alert == BookmarkSlotAlert.BlockedUpstream ? ReadyAccentInk : null;
                 NeiSkin.Label(new Rect(start, rect.y + 17, width, 18), row.Note, muted: noteTint == null, color: noteTint);
                 if (row.Step >= 0)
                 {

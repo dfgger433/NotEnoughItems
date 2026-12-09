@@ -188,7 +188,8 @@ internal sealed partial class NeiWindow
 
         void AddCell(BookmarkCell part, double amount)
         {
-            var input = part.Ingredient >= 0 ? BookmarkedRecipe(part.Entry.Id)?.Inputs[part.Ingredient] : null;
+            var input = part.Ingredient >= 0 ? BookmarkedRecipe(part.Entry.Id)?.Inputs[part.Ingredient] :
+                part.Entry.IsRequirement ? OrderShortageBookmarks.ToIngredient(part.Entry) : null;
             Add(part.Id, amount, input, input?.IsCatalyst == true);
         }
         PullLine? Add(string id, double amount, RecipeIngredient? input, bool tool)

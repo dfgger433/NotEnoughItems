@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -8,6 +10,16 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     internal const string OrderAmountControl = "NEI.OrderAmount";
+    internal const string OrderSearchControl = "NEI.OrderSearch";
+    private readonly OrderPatternQuery _patternQuery = new();
+    private string _patternSearch = string.Empty;
+    private OrderPatternSort _patternSort;
+    private bool _patternDescending, _dragPatternScroll;
+    private int _sizePressButton = -1;
+    private float _patternGrabOffset;
+    private int _patternScrollRow;
+    private string? _managedPattern;
+    private OrderTerminalSkin TerminalSkin => new(_plugin.TexturePack.Dark);
     private enum OrderPage { Library, Amount, Plan }
     private OrderPage _orderPage;
     private RecipePatternLibrary _orderPatterns = null!;
@@ -17,81 +29,161 @@ internal sealed partial class NeiWindow
     private string _orderAmount = "1";
     private readonly PlanPreviewState _orderPreview = new();
 
-    private bool OrderTerminalAtHome => _orderPage == OrderPage.Library && !_confirmPatternDelete;
-    private bool OrderTextHit(Vector2 local) => _orderPage == OrderPage.Amount && _orderTextRect.Contains(local);
+    private bool OrderTerminalAtHome => _orderPage == OrderPage.Library && _managedPattern == null;
+    private bool OrderTextHit(Vector2 local) => _orderTextRect.Contains(local);
 
     private void ResetOrderTerminal()
     {
         _orderPage = OrderPage.Library;
-        _orderProduct = _awaitingOrderPattern = _replacePatternKey = null;
+        _orderProduct = _awaitingOrderPattern = _replacePatternKey = _managedPattern = null;
         _orderAmount = "1";
-        _confirmPatternDelete = _focusOrderAmount = false;
+        _confirmPatternDelete = _focusOrderAmount = _dragPatternScroll = false;
+        _sizePressButton = -1;
         _orderTextRect = default;
         ClearOrderPlan();
     }
 
     private bool BackOrderTerminal()
     {
-        if (_confirmPatternDelete) { _confirmPatternDelete = false; return true; }
+        if (_confirmPatternDelete)
+        {
+            _confirmPatternDelete = false;
+            TraceOrderBack("delete_confirm", "manage", _managedPattern);
+            return true;
+        }
+        if (_managedPattern != null)
+        {
+            string managed = _managedPattern;
+            _managedPattern = null;
+            TraceOrderBack("manage", "library", managed);
+            return true;
+        }
         if (_orderPage == OrderPage.Library) return false;
         if (_orderPage == OrderPage.Plan)
         {
             _orderPage = OrderPage.Amount;
             ClearOrderPlan();
+            TraceOrderBack("plan", "amount", _orderProduct);
         }
-        else ResetOrderTerminal();
+        else
+        {
+            string? product = _orderProduct;
+            ResetOrderTerminal();
+            TraceOrderBack("amount", "library", product);
+        }
         _skipFocusFrame = true;
         return true;
     }
 
-    private void ReloadOrderPatterns()
+    private static void TraceOrderBack(string from, string to, string? product)
+    {
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
+            $"phase=back from={from} to={to} product={NeiDiagnostics.Value(product)}");
+    }
+
+    private void ReloadOrderPatterns(string source)
     {
         if (_orderPatterns == null) _orderPatterns = RecipePatternLibrary.OpenLocal();
         else _orderPatterns.Reload();
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.pattern", () =>
+            $"phase=load source={source} result={(_orderPatterns.Issues.Count == 0 ? "ok" : "issues")} patterns={_orderPatterns.Patterns.Count} issues={_orderPatterns.Issues.Count}");
         ResetOrderTerminal();
+        RefreshOrderStock();
+    }
+
+    internal string? ConcreteOrderProduct(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        // Providers can publish typed recipe outputs without registering a CatalogItem. Do not
+        // substitute a requirement's illustrative sprite, a recipe row or an untyped stale ID.
+        if (_catalog.TryGetItem(id, out var item)) id = item.BrowseId;
+        int colon = id.IndexOf(':');
+        return colon > 0 && !string.IsNullOrWhiteSpace(id.Substring(colon + 1)) &&
+            (id.StartsWith("item:", StringComparison.OrdinalIgnoreCase) || id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
+             id.StartsWith("virtual:", StringComparison.OrdinalIgnoreCase)) ? id : null;
+    }
+
+    internal bool CanChooseOrderRecipe(string id) => _catalog.GetRecipesProducing(id)
+        .Any(recipe => recipe.Outputs.Any(output => output.Amount > 0 && SameId(output.BrowseId, id)));
+
+    internal void NoOrderProducer(string id) => Status(L("order.no_producer", Display(id)));
+
+    // A middle click enters the same explicit quantity/encoding flow as a catalog order. In
+    // particular it never saves a pattern, calculates a plan, gives an item or starts a craft.
+    internal void OpenMiddleOrder(string product)
+    {
+        if (!_orderMode) SwitchOrderMode("middle");
+        else
+        {
+            // Discard the prior draft/inspector (and its hit map), not the already-loaded patterns.
+            ResetViewState();
+            _orderMode = true;
+        }
+        OpenOrderAmount(product, "middle");
     }
 
     // An unencoded product opens the real production lookup so the player can choose the recipe.
-    private void OpenOrderAmount(string browseId)
+    private void OpenOrderAmount(string browseId, string source = "catalog")
+    {
+        string id = _catalog.TryGetItem(browseId, out var item) ? item.BrowseId : browseId;
+        switch (BeginOrderDraft(id, source))
+        {
+            case OrderDraftResult.ChoosePattern:
+                Status(L("order.choose_pattern", Display(id), KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)));
+                break;
+            case OrderDraftResult.NoProducer:
+                NoOrderProducer(id);
+                break;
+        }
+    }
+
+    private enum OrderDraftResult { Amount, ChoosePattern, NoProducer }
+
+    private OrderDraftResult BeginOrderDraft(string id, string source)
     {
         ResetOrderTerminal();
-        string id = _catalog.TryGetItem(browseId, out var item) ? item.BrowseId : browseId;
         _selectedPattern = id;
-        if (_orderPatterns.Find(id)?.Resolve(_catalog) == null)
+        var pattern = _orderPatterns.Find(id);
+        if (pattern?.Resolve(_catalog) == null)
         {
             _awaitingOrderPattern = id;
-            Status(L("order.choose_pattern", Display(id)));
             Lookup(id, false);
-            return;
+            bool choose = CanChooseOrderRecipe(id);
+            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
+                $"phase=open source={source} product={NeiDiagnostics.Value(id)} result={(choose ? "choose_pattern" : "no_producer")} pattern={(pattern == null ? "missing" : "unresolved")}");
+            return choose ? OrderDraftResult.ChoosePattern : OrderDraftResult.NoProducer;
         }
         _orderProduct = id;
         _orderPage = OrderPage.Amount;
         _focusOrderAmount = true;
         _skipFocusFrame = true;
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
+            $"phase=open source={source} product={NeiDiagnostics.Value(id)} result=amount pattern=resolved quantity=1 recipe={NeiDiagnostics.Value(pattern.RecipeId)} provider={NeiDiagnostics.Value(pattern.Source)}");
+        return OrderDraftResult.Amount;
     }
 
     private void DrawOrderTerminal(Rect bounds)
     {
         _orderTextRect = default;
+        if (_orderPage == OrderPage.Library) { DrawPatternLibrary(_orderLibraryLayout); return; }
         if (bounds.width < 156f || bounds.height < 200f) return;
-        NeiSkin.RecipePanel(bounds);
-        float inset = NeiAssets.RecipeBackgroundSlice + 1f;
+
+        TerminalSkin.Panel(bounds, 2f);
+        const float inset = 10f;
         Rect inner = Rect.MinMaxRect(bounds.xMin + inset, bounds.yMin + inset, bounds.xMax - inset, bounds.yMax - inset);
-        Rect bar = new(inner.x, inner.y, inner.width, 24f);
-        NeiSkin.RecipeBar(bar);
-        var header = _orderPage switch { OrderPage.Library => "order.library", OrderPage.Amount => "order.amount", _ => "order.plan" };
-        NeiSkin.CenteredPanelCaption(new Rect(bar.x + 26f, bar.y, bar.width - 52f, bar.height), L(header));
-        if (_orderPage != OrderPage.Library && NeiSkin.IconButton(new Rect(bar.x, bar.y, 23f, 24f), "back", L("recipe.back")))
-        { BackOrderTerminal(); return; }
-        if (NeiSkin.IconButton(new Rect(bar.xMax - 23f, bar.y, 23f, 24f), "close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction))))
-        { CloseCurrentLayer(); return; }
-        var body = Rect.MinMaxRect(inner.x, bar.yMax + 5f, inner.xMax, inner.yMax);
-        switch (_orderPage)
+        var header = new Rect(inner.x, inner.y - 4f, inner.width, 25f);
+        var body = Rect.MinMaxRect(inner.x, header.yMax + 6f, inner.xMax, inner.yMax);
+        if (_orderPage == OrderPage.Plan)
         {
-            case OrderPage.Library: DrawPatternLibrary(body); break;
-            case OrderPage.Amount: DrawOrderAmount(body); break;
-            case OrderPage.Plan: DrawOrderPlanPage(body); break;
+            OrderHeading(header, L("order.plan"));
+            DrawOrderPlanPage(body); // Cancel and Start are the only plan actions.
+            return;
         }
+        const float backWidth = 23f;
+        var back = new Rect(header.xMax - backWidth, header.y, backWidth, header.height);
+        OrderHeading(Rect.MinMaxRect(header.x, header.y, back.xMin - 3f, header.yMax), L("order.amount"));
+        if (NeiSkin.IconButton(back, "back", L("recipe.back"))) { BackOrderTerminal(); return; }
+        DrawOrderAmount(body);
     }
 
     // This is an output-unit target (mL for liquids), not a craft/batch count.
@@ -136,6 +228,8 @@ internal sealed partial class NeiWindow
             _focusOrderAmount = false;
         }
         bool valid = TryOrderQuantity(_orderAmount, out int quantity);
+        if (enter && !valid && NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft",
+            $"phase=reject reason=invalid_quantity product={NeiDiagnostics.Value(id)}");
         if (NeiSkin.Button(next, L("order.next"), valid) || enter && valid)
         {
             RefreshOrderPlan(id, quantity);

@@ -65,10 +65,44 @@ internal static class ResourcePackTests
 
         var back = ModernityFrames.Find("back")!.Value;
         var legacy = NeiAssets.FrameSources("back", back, plugin, true, catalog.Default, defaults, catalog.Default, null).ToArray();
-        Check(System.IO.Path.GetFullPath(legacy[0].Path) == System.IO.Path.GetFullPath(PackPath("active", NeiAssets.RelativePath(NeiAssets.StatesAtlas))) &&
-            System.IO.Path.GetFullPath(legacy[1].Path) == System.IO.Path.GetFullPath(PackPath("active", NeiAssets.RelativePath("guis/states.png"))) &&
-            !NeiAssets.CanCrop(legacy[0], 32, 96) && NeiAssets.CanCrop(legacy[1], 256, 256),
-            "Old active-pack paths keep the original atlas-canvas checks.");
+        Check(legacy[0].Frame.ResourcePath == NeiAssets.Ae2States &&
+            System.IO.Path.GetFullPath(legacy[0].Path) == System.IO.Path.GetFullPath(PackPath("active", NeiAssets.RelativePath(NeiAssets.Ae2States))) &&
+            legacy[1].Frame is { ResourcePath: NeiAssets.StatesAtlas, X: 0, Y: 80 } &&
+            System.IO.Path.GetFullPath(legacy[2].Path) == System.IO.Path.GetFullPath(PackPath("active", NeiAssets.RelativePath("guis/states.png"))) &&
+            !NeiAssets.CanCrop(legacy[1], 32, 96) && NeiAssets.CanCrop(legacy[2], 256, 256),
+            "Active packs skip the Modernity Back cell and try legacy Back overrides after AE2.");
+        string[] EmbeddedOrder(string name) => NeiAssets.FrameSources(name, ModernityFrames.Find(name)!.Value,
+            null, false, null, null, null, null).Select(s => s.Frame.ResourcePath).ToArray();
+        Check(EmbeddedOrder("bookmark").SequenceEqual(new[] { NeiAssets.NeiSprites, NeiAssets.NeiTabbedSprites, NeiAssets.Ae2States }) &&
+            EmbeddedOrder("back").SequenceEqual(new[] { NeiAssets.Ae2States }) &&
+            EmbeddedOrder("favorite").SequenceEqual(new[] { NeiAssets.NeiSprites, NeiAssets.ModernityStates }) &&
+            EmbeddedOrder("order_sort_name").SequenceEqual(new[] { NeiAssets.Ae2States }) &&
+            EmbeddedOrder("recipe_slot").SequenceEqual(new[] { NeiAssets.RecipeSlotTexture }),
+            "All frames follow the four sheet ranks, skipping sheets without a verified crop; standalone sheets stay single-sourced.");
+        var primary = NeiAssets.FrameSources("recipe_tab_candidate", ModernityFrames.Find("recipe_tab_candidate")!.Value,
+            plugin, false, catalog.Default, defaults, null, null).ToArray();
+        Check(primary[2].Embedded && primary[2].Frame.ResourcePath == NeiAssets.NeiSprites &&
+            primary[3].Frame.ResourcePath == NeiAssets.NeiTabbedSprites &&
+            !NeiAssets.CanCrop(primary[0], 256, 256) && NeiAssets.CanCrop(primary[0], 512, 512),
+            "An embedded higher tier still precedes the loose lower tier; small incompatible sheets are skipped.");
+        PackFile("modernity_dark", "pack.json", """{"name":{"en_us":"Dark","zh_cn":"暗色"},"dark":true}""");
+        var darkPack = NeiResourcePacks.Discover(plugin, warnings.Add).Find("modernity_dark");
+        var darkLayout = NeiResourcePacks.ReadLayout(darkPack, warnings.Add);
+        foreach (var (name, resource) in new[] { ("recipe_slot", NeiAssets.RecipeSlotTexture), ("order_sort_name", NeiAssets.Ae2States),
+                     ("order_tool_rail_four", NeiAssets.OrderRail) })
+        {
+            string expectedPath = System.IO.Path.GetFullPath(PackPath("default", NeiAssets.RelativePath(resource)));
+            var shared = NeiAssets.FrameSources(name, ModernityFrames.Find(name)!.Value, plugin, false, catalog.Default, defaults, darkPack, darkLayout)
+                .FirstOrDefault(source => source.Frame.ResourcePath == resource && System.IO.Path.GetFullPath(source.Path) == expectedPath);
+            Check(shared.ApplyDarkPalette && System.IO.Path.GetFullPath(shared.Path) == expectedPath,
+                $"The dark theme must recolour the shared {name} artwork at load time instead of shipping its own copy.");
+        }
+        Check(!NeiAssets.FrameSources("recipe_background", ModernityFrames.Find("recipe_background")!.Value, plugin, false,
+                catalog.Default, defaults, darkPack, darkLayout).Any(source => source.ApplyDarkPalette),
+            "Frames with dedicated dark PNGs must not also ask for the palette.");
+        Check(ModernityFrames.FitsFrameSize("bookmark", ModernityFrames.Find("bookmark")!.Value, 32, 32) &&
+            !ModernityFrames.FitsFrameSize("close", ModernityFrames.Find("close")!.Value, 32, 32),
+            "Only older toolbar frames that were 32×32 retain support for 32×32 overrides.");
         string background = NeiAssets.Background("catalog");
         Check(NeiAssets.BackgroundSources(background, plugin, false, catalog.Default, catalog.Default, null).Contains(
             System.IO.Path.Combine(plugin, "Textures/background-catalog.png")), "Preserve the original sidebar path.");

@@ -317,7 +317,7 @@ internal static class NeiResourcePacks
 
             try
             {
-                overrides.Add(property.Name, ParseFrameEntry(property.Value, baseline.Value));
+                overrides.Add(property.Name, ParseFrameEntry(property.Name, property.Value, baseline.Value));
             }
             catch (Exception error) when (error is InvalidDataException or FormatException or OverflowException)
             {
@@ -328,7 +328,7 @@ internal static class NeiResourcePacks
         return new Layout(allowsFallbackToSharedPaths: true, overrides);
     }
 
-    private static ModernityFrames.Frame ParseFrameEntry(JToken token, ModernityFrames.Frame baseline)
+    private static ModernityFrames.Frame ParseFrameEntry(string name, JToken token, ModernityFrames.Frame baseline)
     {
         if (token is not JObject entry || entry.Count != 2 ||
             !entry.TryGetValue("texture", StringComparison.Ordinal, out var textureToken) ||
@@ -343,8 +343,8 @@ internal static class NeiResourcePacks
         int y = ReadNonNegativeInteger(rect[1], "srcRect y");
         int width = ReadPositiveInteger(rect[2], "srcRect width");
         int height = ReadPositiveInteger(rect[3], "srcRect height");
-        if (width != baseline.Width || height != baseline.Height)
-            throw new InvalidDataException($"Frame dimensions must remain {baseline.Width}×{baseline.Height} for the existing renderer.");
+        if (!ModernityFrames.FitsFrameSize(name, baseline, width, height))
+            throw new InvalidDataException($"Unsupported frame size {width}×{height}; use {baseline.Width}×{baseline.Height}.");
         if ((long)x + width > int.MaxValue || (long)y + height > int.MaxValue)
             throw new InvalidDataException("'srcRect' coordinates overflow the supported integer range.");
 

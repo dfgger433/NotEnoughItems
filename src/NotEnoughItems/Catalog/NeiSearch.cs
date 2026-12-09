@@ -27,10 +27,15 @@ internal static class NeiSearch
                 passes = true;
                 continue;
             }
-            hadTerm = true;
-            if (!passes) continue;
             bool exclude = raw.Length > 1 && raw[0] == '-';
             string term = exclude ? raw.Substring(1) : raw;
+            if (term.Length == 1 && IsFieldPrefix(term[0]))
+            {
+                hadTerm = true;
+                continue;
+            }
+            hadTerm = true;
+            if (!passes) continue;
             string? selected = term.Length > 1 ? field(term[0]) : null;
             char prefix = selected == null ? '\0' : term[0];
             if (selected != null) term = term.Substring(1);
@@ -43,6 +48,8 @@ internal static class NeiSearch
         }
         return hadTerm && passes;
     }
+
+    private static bool IsFieldPrefix(char value) => value is '@' or '$' or '#' or '&';
 
     private static bool MatchesSource(string source, string term, Func<string, string>? sourceName)
     {

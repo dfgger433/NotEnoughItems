@@ -62,6 +62,7 @@ internal static class PatternOrderTests
         Expect(plan, "Results", "item:gear", 5); Expect(plan, "Surplus", "item:gear", 1);
         Expect(plan, "Surplus", "item:ingot", 2); Expect(plan, "Surplus", "liquid:sludge", 2);
         Expect(plan, "Missing", "item:ore", 3); Expect(plan, "Inputs", "item:tool", 1);
+        VerifyOnlyShiftCancelPersistsShortages(catalog, lib, plan);
         Check(onHand["ingot"] == 2 && Rows(plan, "Missing").Length == 1 && Rows(plan, "Links").Any(link =>
             Prop<int?>(link, "ProducerEntryIndex") == Prop<int>(steps[0], "EntryIndex") && Prop<int?>(link, "ConsumerEntryIndex") == Prop<int>(steps[1], "EntryIndex") &&
             Prop<string>(link, "ItemId") == "item:ingot" && Prop<double>(link, "Quantity") == 4), "Shares exact planned allocations, reuses tools, and keeps stock snapshots read-only.");
@@ -74,6 +75,10 @@ internal static class PatternOrderTests
         plan = Plan("item:ingot", 4, new() { ["ingot"] = 100 });
         Check(Rows(plan, "Steps").Length == 0 && Has(plan, "MissingRecipe"), "A fresh production request with no encoded route is incomplete.");
         Expect(plan, "Missing", "item:ingot", 4);
+        var emptyBook = Activator.CreateInstance(PluginType("BookmarkBook"), nonPublic: true)!;
+        var sync = PluginType("OrderShortageBookmarks").GetMethod("Sync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Check(sync.Invoke(null, [emptyBook, "0", "item:ingot", 4, plan])!.ToString() == "NoShortages",
+            "An unavailable target recipe is a diagnostic, not a request to bookmark the missing output as a material.");
 
         var first = Recipe("cycle1", [new("beta")], [new("alpha")]);
         var second = Recipe("cycle2", [new("alpha")], [new("beta")]);
@@ -112,12 +117,87 @@ internal static class PatternOrderTests
         Recipe("gear", [new("new-raw")], [new("gear", 20)]);
         plan = Plan("item:gear");
         Check(Has(plan, "MissingRecipe") && !Rows(plan, "Steps").Any(), "A provider changing the same recipe ID requires re-encoding.");
-        string broken = Path.Combine(directory, "broken.json");
-        File.WriteAllText(broken, "{not-json");
+        string active = Path.Combine(directory, "patterns.json");
+        var document = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(active));
+        ((Newtonsoft.Json.Linq.JArray)document["patterns"]!).Add("broken-record");
+        File.WriteAllText(active, document.ToString());
         lib = Open();
         Check(!(bool)Call(lib, "Reload")! && Rows(lib, "Issues").Length == 1 && Call(lib, "Find", "item:cloth") != null,
-            "A corrupt file is reported while unrelated valid patterns still load.");
+            "A corrupt record is reported while unrelated valid patterns still load.");
         Check(!Rows(Plan("item:cloth", stock: new() { ["fiber"] = 2 }), "Missing").Any(), "Healthy patterns remain usable after a partial reload.");
+    }
+
+    // Use actual allocation results and the built window's normal bookmark config. No GUI event,
+    // network request or native crafting action is needed to exercise these transitions.
+    private static void VerifyOnlyShiftCancelPersistsShortages(Catalog catalog, object patterns, object oldSnapshot)
+    {
+        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(AppContext.BaseDirectory, $"shortage-{Guid.NewGuid():N}.cfg"),
+            saveOnInit: false) { SaveOnConfigSet = false };
+        Type type = PluginType("NeiWindow");
+        object Window() => Activator.CreateInstance(type, Members, null, [null, config], null)!;
+        var window = Window();
+        FieldInfo Field(string name) => type.GetField(name, Members)!;
+        object? Get(string name) => Field(name).GetValue(window);
+        object[] Entries() => ((IEnumerable)Get("_book")!.GetType().GetField("Entries", Members)!.GetValue(Get("_book"))!).Cast<object>().ToArray();
+        int Version() => (int)Get("_productionContext")!;
+        string? Cancel(bool shift, int quantity = 5) => Call(window, "CancelOrderPlan", "item:gear", quantity, shift)?.ToString();
+        void Preview(int quantity = 5)
+        {
+            Field("_orderPage").SetValue(window, Enum.Parse(Field("_orderPage").FieldType, "Plan"));
+            Field("_orderProduct").SetValue(window, "item:gear");
+            Field("_orderAmount").SetValue(window, quantity.ToString());
+            Call(window, "RefreshOrderPlan", "item:gear", quantity); // Shared by Next and Start's fresh-stock review.
+        }
+
+        Field("_catalog").SetValue(window, catalog);
+        Field("_orderPatterns").SetValue(window, patterns);
+        Field("_orderMode").SetValue(window, true);
+        Field("_patternSearch").SetValue(window, "gear");
+        Field("_patternDescending").SetValue(window, true);
+        Preview();
+        Check(Rows(Get("_orderPlan")!, "Missing").Length > 0 && Entries().Length == 0 && Version() == 0,
+            "Opening an incomplete plan (or recalculating it for confirmation) cannot create a shortage bookmark.");
+        Check((bool)Call(window, "BackOrderTerminal")! && Get("_orderPage")!.ToString() == "Amount" && Version() == 0, "Back is read-only.");
+        Preview();
+        Check(Call(window, "CloseCurrentLayer")!.ToString() == "BackOrder" && Get("_orderPage")!.ToString() == "Amount" && Version() == 0,
+            "The global close action behaves as Back, not as Shift+Cancel.");
+        Preview();
+        Check(Cancel(false) == null && Get("_orderPage")!.ToString() == "Library" && Get("_orderProduct") == null &&
+            Get("_orderPlan") == null && (string?)Get("_orderAmount") == "1" && (string?)Get("_patternSearch") == "gear" &&
+            (bool)Get("_patternDescending")! && !(bool)Get("_producing")! && Entries().Length == 0 && Version() == 0,
+            "Plain Cancel discards just the draft, preserves the library search/sort, and never saves or starts the order.");
+
+        Preview();
+        Field("_orderPlan").SetValue(window, oldSnapshot); // Preview said 3 ore, and the tool was covered.
+        Check(Cancel(true) == "Changed" && Get("_orderPage")!.ToString() == "Library" && !(bool)Get("_producing")!,
+            "An explicit shortage save cancels the order without crafting.");
+        var saved = Entries();
+        Check(saved.Select(e => (Prop<string>(e, "Id"), (int)e.GetType().GetField("Quantity", Members)!.GetValue(e)!))
+            .SequenceEqual([("item:ore", 4), ("item:tool", 1)]) &&
+            (bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
+            "Shift+Cancel must recalculate from current (empty) stock, saving four ore and one shared tool, not the stale preview.");
+        int version = Version();
+        Preview();
+        Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && Version() == version,
+            "Viewing or discarding a plan must not refresh a saved shortage list.");
+        Preview();
+        Check(Cancel(true) == "Unchanged" && Version() == version, "Saving the same snapshot twice must not duplicate or rewrite it.");
+
+        var book = Get("_book")!;
+        for (int i = saved.Length; i < 2048; ++i)
+            Check(Call(book, "Add", Get("_group"), "item:manual", 1, "", true, null, false) != null, "Fill the remaining space.");
+        Preview(6);
+        var before = Call(book, "Serialize", new object?[] { null });
+        Check(Cancel(true, 6) == "NoCapacity" && (bool)Get("_shortageBookFull")! && Get("_orderPage")!.ToString() == "Plan" &&
+            Version() == version && Equals(Call(book, "Serialize", new object?[] { null }), before),
+            "A failed save for another order quantity leaves the plan open with a capacity warning and never evicts a list.");
+        Check(Cancel(false, 6) == null && Get("_orderPage")!.ToString() == "Library" && Version() == version, "Plain Cancel still works after a failed save.");
+        Field("_catalog").SetValue(window, new Catalog()); // Simulate an unavailable recipe; the missing root isn't a shopping item.
+        Preview();
+        Check(Cancel(true) == "NoShortages" && Get("_orderPage")!.ToString() == "Library" && Version() == version &&
+            Equals(Call(book, "Serialize", new object?[] { null }), before), "Without an identifiable shortage, leave the old list untouched.");
+        window = Window();
+        Check(Entries().Length == saved.Length, "Only the originally saved list reloads through the normal bookmark configuration.");
     }
 
     private static Type PluginType(string name) => typeof(Catalog).Assembly.GetType("NotEnoughItems." + name, true)!;

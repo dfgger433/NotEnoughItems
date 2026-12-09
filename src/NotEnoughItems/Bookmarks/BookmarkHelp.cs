@@ -79,7 +79,11 @@ internal static class BookmarkHelp
         Add("bookmark.help.slot.share_item");
         Add("bookmark.help.slot.share_bookmark");
         if (bookmarkKey != null)
-            Add(removeGroup ? "bookmark.help.remove_group" : ingredient ? "bookmark.help.slot.remove_with_shift" : "bookmark.help.slot.remove", bookmarkKey);
+        {
+            if (!ingredient) Add("bookmark.help.slot.remove", bookmarkKey);
+            if (removeGroup) Add("bookmark.help.remove_group", bookmarkKey);
+            if (ingredient) Add("bookmark.help.slot.remove_with_shift", bookmarkKey);
+        }
         Add("bookmark.help.paste_page");
         return string.Join("\n", lines);
     }

@@ -10,31 +10,124 @@ internal sealed partial class NeiWindow
     private BookmarkChainBalanceResult? _orderPlan;
     private IReadOnlyList<BookmarkChainBalanceEntry> _orderRoute = Array.Empty<BookmarkChainBalanceEntry>();
     private int _orderCatalogRevision, _orderQuantity;
-    private bool _orderCanStart, _orderOverLimit, _orderAutoMaterials;
+    private bool _shortageBookFull;
+    private bool _orderOverLimit, _orderAutoMaterials;
+    private string? _orderStartBlock;
+    private int _orderStartBlockEntry = -1;
 
     private void ClearOrderPlan()
     {
         _orderPlan = null;
         _orderRoute = Array.Empty<BookmarkChainBalanceEntry>();
         _orderQuantity = 0;
+        _shortageBookFull = false;
         _orderPreview.Reset();
     }
 
-    private void RefreshOrderPlan(string id, int quantity)
+    private void RefreshOrderPlan(string id, int quantity) => CalculateOrderPlan(id, quantity, "preview");
+
+    private void CalculateOrderPlan(string id, int quantity, string phase)
     {
-        // Take both snapshots together, only on explicit navigation, refresh or confirmation (never per repaint).
+        // Explicit actions only. Use the same two stock snapshots for planning and for the summary counts.
         var camera = PlayerCamera.main;
         var body = camera ? camera.body : null;
-        _orderPlan = PatternOrderPlanner.Plan(_catalog, _orderPatterns, id, quantity,
-            NativeCraftStock.Quantities(body), out _orderRoute, NativeCraftStock.Quantities(body, nearby: true));
-        _orderOverLimit = _orderPlan.Steps.Sum(step => (long)step.Batches) > BookmarkCrafting.OrderLimit;
-        _orderCanStart = !_orderOverLimit && _orderPlan.Missing.Count == 0 && _orderPlan.Diagnostics.Count == 0 &&
-            _orderPlan.Steps.Count > 0 && CanStartPatternOrder(_orderPlan);
+        var carried = NativeCraftStock.Quantities(body);
+        var nearby = NativeCraftStock.Quantities(body, nearby: true);
+        bool offline = body && body is not null && NativePlaySession.Detect(body).Offline;
+        _orderPlan = PatternOrderPlanner.Plan(_catalog, _orderPatterns, id, quantity, carried, out _orderRoute, nearby,
+            offline && _book != null ? PreferredMaterials : null, offline ? r => r.NativeRecipe is { } native &&
+                body!.skills.INT >= native.INT && _plugin.CanOpenCrafting(native) : null);
+        long batches = _orderPlan.Steps.Sum(step => (long)step.Batches);
+        _orderOverLimit = batches > BookmarkCrafting.OrderLimit;
+        _orderStartBlockEntry = -1;
+        _orderStartBlock = _orderOverLimit ? "batch_limit" : _orderPlan.Missing.Count != 0 ? "missing_materials" :
+            _orderPlan.Diagnostics.Count != 0 ? "plan_diagnostics" : _orderPlan.Steps.Count == 0 ? "no_steps" :
+            PatternOrderStartBlock(_orderPlan, out _orderStartBlockEntry);
         _orderAutoMaterials = body && body is not null && _orderRoute.Any(entry => entry.PreferredIngredients?.Count > 0) &&
-            !NativePlaySession.Detect(body).Offline;
+            !offline;
+        _shortageBookFull = false;
         _orderCatalogRevision = _catalog.Revision;
         _orderQuantity = quantity;
         _orderPreview.Reset();
+
+        var plan = _orderPlan;
+        if (NeiDiagnostics.Enabled && NeiDiagnostics.CaptureAction("order.plan", () =>
+            FormattableString.Invariant($"phase={phase} {OrderIdentity(id, quantity)} revision={_orderCatalogRevision} carried_kinds={carried.Count} nearby_kinds={nearby.Count} route={_orderRoute.Count} steps={plan.Steps.Count} batches={batches} batch_limit={BookmarkCrafting.OrderLimit} inputs={plan.Inputs.Count} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} external_missing={plan.ExternalShortages.Count} startup_missing={plan.StartupShortages.Count} can_start={_orderStartBlock == null} reason={_orderStartBlock ?? "ready"} blocked_entry={_orderStartBlockEntry} auto_materials={_orderAutoMaterials}")))
+            NeiDiagnostics.Dump("order.plan", OrderPlanRows(id, quantity, phase, plan), rowLimit: 6 * OrderDetailLimit);
+    }
+
+    private static string OrderIdentity(string id, int quantity) =>
+        FormattableString.Invariant($"target={NeiDiagnostics.Value(id)} quantity={quantity}");
+
+    // Independent caps keep a large material bill from hiding the steps or diagnostics. All rows
+    // describe the planner's completed allocation; no lookup, inventory scan or UI text is needed.
+    private const int OrderDetailLimit = 16;
+
+    private static IEnumerable<string> OrderPlanRows(string id, int quantity, string phase, BookmarkChainBalanceResult plan)
+    {
+        const int perKind = OrderDetailLimit;
+        string V(string? value) => NeiDiagnostics.Value(value);
+        static string Conditions(RecipeIngredient? input) => input == null ? "" : FormattableString.Invariant(
+            $" quality={NeiDiagnostics.Value(input.QualityId)} tag={NeiDiagnostics.Value(input.RequiredTag)} slot_amount={input.Amount} min_condition={input.MinimumCondition} no_max_condition={input.NoMaxCondition} ignored_item={NeiDiagnostics.Value(input.IgnoredItemId)}");
+        string context = $"phase={phase} {OrderIdentity(id, quantity)}";
+        for (int i = 0; i < Math.Min(plan.Missing.Count, perKind); i++)
+        {
+            var row = plan.Missing[i];
+            yield return FormattableString.Invariant($"{context} kind=missing index={i} item={V(row.ItemId)} units={row.Quantity} tool={row.IsCatalyst} requirement={row.IsRequirement} slot={row.IngredientIndex}{Conditions(row.Ingredient)}");
+        }
+        for (int i = 0; i < Math.Min(plan.StartupShortages.Count, perKind); i++)
+        {
+            var row = plan.StartupShortages[i];
+            yield return FormattableString.Invariant($"{context} kind=startup index={i} item={V(row.ItemId)} units={row.Quantity} tool={row.IsCatalyst} requirement={row.IsRequirement} slot={row.IngredientIndex}{Conditions(row.Ingredient)}");
+        }
+        for (int i = 0; i < Math.Min(plan.Diagnostics.Count, perKind); i++)
+        {
+            var issue = plan.Diagnostics[i];
+            yield return FormattableString.Invariant($"{context} kind=diagnostic index={i} code={issue.Code} entry={issue.EntryIndex ?? -1} item={NeiDiagnostics.Value(issue.ItemId)} recipe={NeiDiagnostics.Value(issue.RecipeId)}");
+        }
+        int toolRows = 0, materialRows = 0;
+        for (int i = 0; i < Math.Min(plan.Steps.Count, perKind); i++)
+        {
+            var step = plan.Steps[i];
+            yield return FormattableString.Invariant($"{context} kind=step index={i} entry={step.EntryIndex} recipe={V(step.Recipe.Id)} batches={step.Batches} result={step.IsResult} inputs={step.Inputs.Count} outputs={step.Outputs.Count}");
+            // Bound probing too, even for provider recipes with thousands of non-tool slots.
+            for (int j = 0; j < Math.Min(step.Inputs.Count, 64) && (toolRows < perKind || materialRows < perKind); j++)
+            {
+                var slot = step.Inputs[j];
+                string kind;
+                if (slot.IsCatalyst && toolRows < perKind) { toolRows++; kind = "tool_slot"; }
+                else if (!slot.IsCatalyst && slot.Ingredient?.MatchesAny == true && materialRows < perKind)
+                { materialRows++; kind = "material_slot"; }
+                else continue;
+                yield return FormattableString.Invariant($"{context} kind={kind} entry={step.EntryIndex} slot={slot.IngredientIndex} item={V(slot.ItemId)} bill_id={V(slot.BillItemId)} requirement={slot.IsRequirement} stored={slot.AvailableQuantity - slot.PlannedSupply} planned={slot.PlannedSupply} missing={BookmarkChainStatus.ShortageOf(slot)}{Conditions(slot.Ingredient)}");
+            }
+        }
+    }
+
+    // Plain cancellation does not calculate, save, delete or start anything. Only the completed
+    // Shift+left click requests a fresh stock snapshot for this order's material list.
+    private ShortageSyncResult? CancelOrderPlan(string id, int quantity, bool saveShortages)
+    {
+        ShortageSyncResult? result = null;
+        if (saveShortages)
+        {
+            CalculateOrderPlan(id, quantity, "shiftcancel");
+            result = OrderShortageBookmarks.Sync(_book, _group, id, quantity, _orderPlan!);
+            if (result == ShortageSyncResult.Changed) SaveBookmarks();
+        }
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.cancel", () =>
+        {
+            var counts = saveShortages ? _book.GetShortageCounts(id, quantity) : default;
+            return $"phase={(saveShortages ? "shiftcancel" : "cancel")} {OrderIdentity(id, quantity)} bookmarks={result?.ToString() ?? "not_requested"} plan_kept={result == ShortageSyncResult.NoCapacity} group_concrete_rows={counts.Concrete} group_requirement_rows={counts.Requirements}";
+        });
+        if (result == ShortageSyncResult.NoCapacity)
+        {
+            _shortageBookFull = true;
+            return result; // Leave the plan and the previous book intact so the player can retry or just cancel.
+        }
+        ResetOrderTerminal();
+        _skipFocusFrame = true;
+        return result;
     }
 
     private void DrawOrderPlanPage(Rect body)
@@ -49,31 +142,60 @@ internal sealed partial class NeiWindow
         Rect actions = new(body.x, body.yMax - 24f, body.width, 24f);
         bool complete = plan.Missing.Count == 0 && plan.Diagnostics.Count == 0 && plan.Steps.Count != 0;
         bool current = _orderCatalogRevision == _catalog.Revision;
-        bool canStart = current && _orderCanStart;
+        bool canStart = current && _orderStartBlock == null;
         string? reason = !current ? L("order.catalog_changed") : _orderOverLimit ? L("order.batch_limit", BookmarkCrafting.OrderLimit) :
             !complete ? L("order.plan_incomplete") : !canStart ? L("order.preview_only") : _orderAutoMaterials ? L("order.auto_materials") : null;
-        float noteHeight = reason == null ? 0f : Mathf.Min(44f, NeiSkin.OptionsNoteHeight(reason, body.width) + 4f);
+        if (_shortageBookFull) reason = L("order.shortage.no_capacity") + (reason == null ? "" : "\n" + reason);
+        float noteHeight = reason == null ? 0f : Mathf.Min(Mathf.Max(44f, body.height * .33f), NeiSkin.OptionsNoteHeight(reason, body.width) + 4f);
         var preview = Rect.MinMaxRect(body.x, slot.yMax + 5f, body.xMax, actions.yMin - noteHeight - 4f);
         if (preview.height > 12f) DrawPlanPreview(preview, _orderPreview, plan);
         if (reason != null) NeiSkin.OptionsNote(new Rect(body.x, preview.yMax + 2f, body.width, noteHeight), reason);
 
         float half = (actions.width - 4f) * .5f;
-        if (NeiSkin.Button(new Rect(actions.x, actions.y, half, actions.height), L("order.refresh")))
-        { RefreshOrderPlan(id, _orderQuantity); return; }
-        var start = new Rect(actions.xMax - half, actions.y, half, actions.height);
-        if (reason != null && start.Contains(Event.current.mousePosition)) Tip(reason);
-        if (!NeiSkin.Button(start, L("order.start"), canStart)) return;
-
-        var oldRoute = _orderRoute;
-        bool oldAutoMaterials = _orderAutoMaterials;
-        RefreshOrderPlan(id, _orderQuantity);
-        var fresh = _orderPlan!;
-        if (!_orderCanStart || _orderAutoMaterials != oldAutoMaterials || !SameOrderPlan(plan, oldRoute, fresh, _orderRoute))
+        var cancel = new Rect(actions.x, actions.y, half, actions.height);
+        bool saveShortages = Event.current.shift; // Read before Button consumes the left-button release.
+        if (NeiSkin.Button(cancel, L("order.cancel"), tooltip: L("order.cancel_hint")))
         {
-            Status(L("order.review_changes"));
+            int quantity = _orderQuantity;
+            var result = CancelOrderPlan(id, quantity, saveShortages);
+            if (result == ShortageSyncResult.NoShortages) Status(L("order.shortage.none"));
+            else if (result is ShortageSyncResult.Changed or ShortageSyncResult.Unchanged && _book.GetShortagePage(id, quantity) is { } page)
+            {
+                var counts = _book.GetShortageCounts(id, quantity);
+                Status(L("order.shortage.saved_counts", page == BookmarkBook.DefaultPage ? L("bookmark.page.default") : page, counts.Concrete, counts.Requirements));
+            }
             return;
         }
-        StartPatternOrder(fresh, _orderRoute);
+        var start = new Rect(actions.xMax - half, actions.y, half, actions.height);
+        if (reason != null && start.Contains(Event.current.mousePosition)) Tip(reason);
+        if (NeiDiagnostics.Enabled && !canStart && Event.current.type == EventType.MouseDown && Event.current.button == 0 &&
+            start.Contains(Event.current.mousePosition))
+            LogOrderStartRejected(id, _orderQuantity, "disabled", current ? _orderStartBlock! : "catalog_changed", current ? _orderStartBlockEntry : -1);
+        if (!NeiSkin.Button(start, L("order.start"), canStart)) return;
+        if (!ConfirmOrderPlan(id, _orderQuantity, plan)) Status(L("order.review_changes"));
+    }
+
+    private bool ConfirmOrderPlan(string id, int quantity, BookmarkChainBalanceResult approved)
+    {
+        var oldRoute = _orderRoute;
+        bool oldAutoMaterials = _orderAutoMaterials;
+        CalculateOrderPlan(id, quantity, "confirm");
+        var fresh = _orderPlan!;
+        string? block = _orderStartBlock ?? (_orderAutoMaterials != oldAutoMaterials ? "auto_materials_changed" :
+            !SameOrderPlan(approved, oldRoute, fresh, _orderRoute) ? "plan_changed" : null);
+        if (block != null)
+        {
+            LogOrderStartRejected(id, quantity, "review", block, _orderStartBlockEntry);
+            return false;
+        }
+        StartPatternOrder(id, quantity, fresh, _orderRoute);
+        return true;
+    }
+
+    private static void LogOrderStartRejected(string id, int quantity, string stage, string reason, int entry = -1)
+    {
+        NeiDiagnostics.CaptureAction("order.start", () => FormattableString.Invariant(
+            $"phase=rejected {OrderIdentity(id, quantity)} stage={stage} reason={reason} entry={entry}"));
     }
 
     // No serialized/display-name comparison: two methods or ingredient choices can look identical.

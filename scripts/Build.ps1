@@ -29,9 +29,24 @@ $packFiles = @(foreach ($pack in 'default', 'modernity_dark') {
         if ($frame.texture -isnot [string] -or $frame.texture -cnotmatch '\Anotenoughitems:(textures/gui/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.png)\z') {
             throw "Invalid built-in UI pack texture location in ${layout}: $($frame.texture)"
         }
-        "$packPath/assets/notenoughitems/$($Matches[1])"
+        $relative = "$packPath/assets/notenoughitems/$($Matches[1])"
+        # Validate the declared crop against the loose PNG, not just the embedded fallback.
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $projectRoot $relative)))
+        try {
+            $header = $reader.ReadBytes(24)
+            if ($header.Length -ne 24 -or [BitConverter]::ToString($header, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+                [Text.Encoding]::ASCII.GetString($header, 12, 4) -ne 'IHDR') { throw "Invalid PNG: $relative" }
+            $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($header, 16))
+            $h = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($header, 20))
+            $r = $frame.srcRect
+            if ($r.Count -ne 4 -or $r[0] -lt 0 -or $r[1] -lt 0 -or $r[2] -le 0 -or $r[3] -le 0 -or
+                $r[0] + $r[2] -gt $w -or $r[1] + $r[3] -gt $h) { throw "Invalid srcRect $r for ${relative} (${w}x${h})." }
+        } finally { $reader.Dispose() }
+        $relative
     }
 }) | Sort-Object -Unique
+# This second-tier atlas is only referenced when the first-tier frame is unavailable.
+$packFiles += 'resourcepacks/default/assets/notenoughitems/textures/gui/sprites/nei_tabbed_sprites.png'
 Assert-PackFiles $projectRoot $packFiles
 
 $dist = Join-Path $projectRoot 'dist'

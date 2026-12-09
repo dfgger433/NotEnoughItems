@@ -20,6 +20,27 @@ internal static class ButtonVisualTests
             ButtonVisual.Input(type, button, enabled, inside, owns, canCapture);
     }
 
+    internal static void FocusedEditorToButton()
+    {
+        const int editor = 7, button = 12;
+        Check(!TextFocusHandoff.LeavesEditor("amount", "amount") && TextFocusHandoff.LeavesEditor("amount", "search"),
+            "Clicking inside the editor retains selection; a different editor gets focus on the same press.");
+        foreach (int initialCapture in new[] { 0, editor })
+        {
+            int hot = initialCapture;
+            Check(TextFocusHandoff.LeavesEditor("amount", null), "Clicking a button leaves the editor.");
+            if (TextFocusHandoff.EditorOwnsPointer(editor, hot)) hot = 0;
+            var down = ButtonVisual.Input(EventType.MouseDown, 0, true, true, false, hot == 0);
+            Check(down == ButtonInput.Capture, "The first press after typing must reach the button.");
+            hot = button;
+            Check(!TextFocusHandoff.EditorOwnsPointer(editor, hot) && !TextFocusHandoff.EditorOwnsPointer(0, hot),
+                "Blur must not steal a button or another control's capture between press and release.");
+            Check(ButtonVisual.Input(EventType.MouseUp, 0, true, true, hot == button, false) == ButtonInput.Click &&
+                ButtonVisual.Input(EventType.MouseUp, 0, true, false, hot == button, false) == ButtonInput.Release,
+                "One release inside activates; releasing outside only cancels the captured press.");
+        }
+    }
+
     internal static void ClickKeepsHoverArtwork()
     {
         var hit = new Rect(20, 32, 16, 16);

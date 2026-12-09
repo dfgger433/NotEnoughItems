@@ -76,6 +76,11 @@ internal static class TooltipPlacement
         return (index, pages, start, start + Math.Min(perPage, count - start));
     }
 
+    // Clicking the exposed source of a pinned candidate popup dismisses it without
+    // also activating the slot underneath. Popup pixels themselves keep priority.
+    internal static bool CandidateSourceClickDismisses(Vector2 pointer, Rect box, Rect source) =>
+        !box.Contains(pointer) && source.Contains(pointer);
+
     // A pinned grid is anchored to its source slot rather than to the moving pointer.
     internal static Rect AtSlot(Rect anchor, Vector2 size, Rect viewport)
     {

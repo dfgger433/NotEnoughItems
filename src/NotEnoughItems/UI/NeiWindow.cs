@@ -32,6 +32,7 @@ internal sealed partial class NeiWindow
     private bool _bookmarksVisible = true;
     private float _scale = 1f, _optionsZoom = 1f;
     private float _width, _height;
+    private int _screenWidthPx, _screenHeightPx;
     private string _query = string.Empty, _group = BookmarkBook.DefaultPage, _editGroup = string.Empty;
     private string? _selectedRecipeBookmark;
     private int _selectedRecipeIngredient = -1;
@@ -49,7 +50,8 @@ internal sealed partial class NeiWindow
     private int _seenRevision = -1;
     private string? _item, _method;
     private bool _usage, _open, _options, _groups, _searchFocused;
-    private string? _focusSearch;
+    private string? _focusSearch, _lastEditorName;
+    private int _lastEditorId;
     private bool _skipFocusFrame;
     private string? _tipTitle, _tipBody, _status;
     private string? _debugLastTip, _debugLastTooltip;
@@ -57,9 +59,29 @@ internal sealed partial class NeiWindow
     private Rect _itemTipSource;
     private float _statusUntil;
     private RecipePanelLayout _recipePanel;
-    private Rect OrderTerminalBounds => _orderPage == OrderPage.Amount ? NeiLayout.OrderAmountBounds(_inspector) : _inspector;
-    private Rect ActiveInspectorBounds => _options ? CurrentOptionsBounds : _helpOpen ? _optionsBounds :
-        !_treeOpen && _open ? _recipePanel.Bounds : OrderTerminalVisible ? OrderTerminalBounds : _inspector;
+    private readonly ConfigEntry<OrderTerminalSize> _orderSize;
+    private OrderTerminalLayout _orderLibraryLayout;
+    private Rect OrderTerminalBounds => _orderPage switch
+    {
+        OrderPage.Library => _orderLibraryLayout.Bounds,
+        OrderPage.Amount => NeiLayout.OrderAmountBounds(_inspector),
+        _ => _inspector,
+    };
+    private bool OrderLibraryVisible => OrderTerminalVisible && _orderPage == OrderPage.Library;
+    private bool OrderLibraryCovers(Vector2 local) => OrderLibraryVisible && _orderLibraryLayout.Covers(local);
+    // Boundary between the sidebars and the foreground inspector on the last repaint.
+    private int _firstOrderTarget;
+    private readonly List<(Rect Rect, string Id)> _planOrderTargets = new();
+
+    private void RegisterPlanItemTarget(Rect rect, string? id, RecipeIngredient? property, bool bookmark, string? typedMaterial = null)
+    {
+        if (rect.width <= 0 || rect.height <= 0) return;
+        if (bookmark && (id != null || property != null)) _itemTargets.Add((rect, id, property)); // Preserve R/U/A.
+        if ((id ?? typedMaterial) is { } product) _planOrderTargets.Add((rect, product));
+    }
+    private bool ActiveInspectorHit(Vector2 local) => OrderLibraryVisible ? _orderLibraryLayout.Covers(local) :
+        (_options ? CurrentOptionsBounds : _helpOpen ? _optionsBounds : !_treeOpen && _open ? _recipePanel.Bounds :
+            OrderTerminalVisible ? OrderTerminalBounds : _inspector).Contains(local);
     private Rect RecipeNavigationBounds => _open && !DialogOpen && !_treeOpen && !_layoutEditing && !_plugin.IsCrafting
         ? _recipePanel.NavigationBounds : default;
     private int _expandedRequirement = -1;
@@ -70,23 +92,30 @@ internal sealed partial class NeiWindow
     private IReadOnlyList<CatalogItem>? _browseSnapshot;
     private CatalogItem[] _sortedBrowseItems = Array.Empty<CatalogItem>();
     private CatalogSortMode _sortedBrowseMode;
+    private RuleSort? _ruleSort;
+    private bool _ruleSortTried;
+    private object? _lastRuleProfile;
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
     private string? _lastError;
     internal bool SearchFocused { get => _searchFocused; set => _searchFocused = value; }
     private bool _returnToTree, _orderMode;
+    internal bool OrderMode => _orderMode;
     private bool OrderTerminalVisible => _orderMode && !_open && !_treeOpen && !DialogOpen && !_layoutEditing;
     internal bool ModalOpen => _orderMode || _open || DialogOpen || _treeOpen || _layoutEditing;
     internal bool OrderTerminalHit(Vector2 pointer) => OrderTerminalVisible && !_plugin.IsCrafting &&
-        OrderTerminalBounds.Contains(pointer / Mathf.Max(.01f, _scale));
+        ActiveInspectorHit(pointer / Mathf.Max(.01f, _scale));
 
-    private void ToggleOrderMode()
+    private void ToggleOrderMode() => SwitchOrderMode("toggle");
+
+    private void SwitchOrderMode(string source)
     {
         bool entering = !_orderMode;
-        ResetView(); // The order browser is independent of the recipe/cheat permission switch.
+        ResetViewState(); // The order browser is independent of the recipe/cheat permission switch.
         _orderMode = entering;
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.mode", () => $"phase={(entering ? "enter" : "exit")} source={source}");
         RefreshCatalogLayout();
-        if (entering) ReloadOrderPatterns();
+        if (entering) ReloadOrderPatterns("mode_enter");
         _skipFocusFrame = true;
     }
 
@@ -100,6 +129,8 @@ internal sealed partial class NeiWindow
         _showGrid = config.Bind("NotEnoughItems", "ItemList", true, "Show the right-hand item catalog beside the Inventory Terminal.");
         _showInventoryGrid = config.Bind("NotEnoughItems", "ItemListInInventory", true, "Show the right-hand item catalog beside the native radial inventory.");
         _catalogSort = BindCatalogSort(config);
+        _orderSize = BindOrderSize(config);
+        _orderSize.SettingChanged += (_, _) => RefreshOrderLibraryLayout();
         _spawnAmount = Plugin.BindSpawnAmount(config);
         _bookmarkWidth = LayoutOption("BookmarkWidth", 100, 65, 120, "Bookmark panel width percentage.");
         _catalogWidth = LayoutOption("CatalogWidth", 100, 65, 120, "Catalog panel width percentage.");
@@ -118,9 +149,12 @@ internal sealed partial class NeiWindow
     private string L(string key, params object[] args) => NeiText.Get(key, _plugin.Chinese, args);
     internal void Position(Rect center, float scale)
     {
-        _scale = NeiLayout.GuiScale(Screen.width, Screen.height, scale, _bookmarkWidth.Value, _catalogWidth.Value);
-        _width = Screen.width / _scale;
-        _height = Screen.height / _scale;
+        _screenWidthPx = Screen.width;
+        _screenHeightPx = Screen.height;
+        _scale = NeiLayout.GuiScale(_screenWidthPx, _screenHeightPx, scale, _bookmarkWidth.Value, _catalogWidth.Value);
+        RefreshOrderLibraryLayout();
+        _width = _screenWidthPx / _scale;
+        _height = _screenHeightPx / _scale;
         _closeOverlayButton = _plugin.IsCrafting ? default : NeiLayout.CloseOverlayButton(_width);
         _center = new Rect(center.position / _scale, center.size / _scale);
         PositionPanels();
@@ -169,6 +203,7 @@ internal sealed partial class NeiWindow
         _catalogLayout = default;
         _recipePanel = default;
         _itemTargets.Clear();
+        _planOrderTargets.Clear();
         NativeTooltipPreview.Release();
         ClearItemTooltipInput();
         _tooltipCopyPressed = false;
@@ -191,6 +226,14 @@ internal sealed partial class NeiWindow
     }
     internal void ResetView()
     {
+        bool leavingOrder = _orderMode;
+        ResetViewState();
+        if (leavingOrder && NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.mode", "phase=exit source=view_reset");
+    }
+
+    // A middle order can reset the entire old draft while remaining in the same mode.
+    private void ResetViewState()
+    {
         _orderMode = false;
         ResetOrderTerminal();
         _catalogQuantityDraft = null;
@@ -211,6 +254,7 @@ internal sealed partial class NeiWindow
         ClearBookmarkHits();
         _back.Clear();
         _itemTargets.Clear();
+        _planOrderTargets.Clear();
     }
 
     private bool HideBookmarksForDrag
@@ -231,7 +275,7 @@ internal sealed partial class NeiWindow
         if (ItemTooltipHit(pointer)) return true;
         if (_plugin.IsCrafting) return (ShowLeft && BookmarkSidebarHit(pointer)) || SupportedItemsHit(pointer);
         return _closeOverlayButton.Contains(pointer) || LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
-            (ModalOpen && ActiveInspectorBounds.Contains(pointer)) || (ShowLeft && BookmarkSidebarHit(pointer)) ||
+            (ModalOpen && ActiveInspectorHit(pointer)) || (ShowLeft && BookmarkSidebarHit(pointer)) ||
             (ShowRight && CatalogSidebarHit(pointer)) || _searchRect.Contains(pointer) ||
             _leftTools.Hit(pointer, !HideBookmarksForDrag);
     }
@@ -245,7 +289,7 @@ internal sealed partial class NeiWindow
         if (_plugin.IsCrafting) return SupportedItemsHit(pointer);
         bool centerModal = !_layoutEditing && ModalOpen;
         return ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
-            (centerModal && (ActiveInspectorBounds.Contains(pointer) || RecipeNavigationBounds.Contains(pointer)));
+            (centerModal && (ActiveInspectorHit(pointer) || RecipeNavigationBounds.Contains(pointer)));
     }
     internal bool OptionsHit(Vector2 pointer)
     {
@@ -262,17 +306,71 @@ internal sealed partial class NeiWindow
 
     internal bool ItemTooltipPopupHit(Vector2 pointer) => ItemTooltipHit(pointer / Mathf.Max(.01f, _scale));
 
-    internal bool TextInputHit(Vector2 pointer)
+    private string? TextControlAt(Vector2 pointer)
     {
-        pointer /= _scale;
-        return (OrderTerminalVisible && OrderTextHit(pointer)) || _searchRect.Contains(pointer) || _groupRect.Contains(pointer) ||
-            (ShowRight && (_catalogLayout.Search.Contains(pointer) || _catalogLayout.Quantity.Contains(pointer)));
+        var local = pointer / Mathf.Max(.01f, _scale);
+        if (CloseOverlayHit(pointer) || ItemTooltipHit(local) || SupportedItemsHit(local) || ChainTipHit(local)) return null;
+        if (!_plugin.IsCrafting && ModalOpen && ActiveInspectorHit(local))
+        {
+            if (OrderLibraryVisible) return _orderLibraryLayout.Search.Contains(local) ? OrderSearchControl : null;
+            if (OrderTerminalVisible && OrderTextHit(local)) return _orderPage == OrderPage.Amount ? OrderAmountControl : OrderSearchControl;
+            return !DialogOpen && _treeOpen && _searchRect.Contains(local) ? SearchControl : null;
+        }
+        if (ShowLeft && _groupRect.Contains(local)) return GroupControl;
+        if (!ShowRight) return null;
+        if (_catalogLayout.Search.Contains(local)) return CatalogSearchControl;
+        return _catalogLayout.Quantity.Contains(local) ? CatalogQuantityControl : null;
     }
+
+    // Control names may not be registered yet at the very start of a new IMGUI pass.
+    // Only reuse the last editor name if Unity still reports the exact same keyboard owner.
+    private string? FocusedEditor()
+    {
+        string name = GUI.GetNameOfFocusedControl();
+        if (IsTextControl(name)) return name;
+        return string.IsNullOrEmpty(name) && _lastEditorId != 0 && GUIUtility.keyboardControl == _lastEditorId ? _lastEditorName : null;
+    }
+
+    internal void BlurTextEditor()
+    {
+        if (FocusedEditor() != null)
+        {
+            int keyboard = GUIUtility.keyboardControl;
+            if (TextFocusHandoff.EditorOwnsPointer(keyboard, GUIUtility.hotControl)) GUIUtility.hotControl = 0;
+            GUIUtility.keyboardControl = 0;
+        }
+        _lastEditorName = null;
+        _lastEditorId = 0;
+        _searchFocused = false;
+    }
+
     internal bool CloseOverlayHit(Vector2 pointer) => _closeOverlayButton.Contains(pointer / Mathf.Max(.01f, _scale));
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
-    internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or OrderAmountControl or GroupControl;
+    internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or OrderAmountControl or OrderSearchControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
     internal string? ItemAt(Vector2 pointer) => ItemTargetAt(pointer).Id;
+
+    internal bool AcceptsMiddleOrder => !_layoutEditing && !_producing && _bookmarkDrag == null &&
+        !_dragPatternScroll && _sizePressButton < 0 && _pendingBinding == null;
+
+    // Resolve against the last painted, clipped item, never through an opaque inspector or popup.
+    internal string? MiddleOrderItemAt(Vector2 pointer)
+    {
+        if (!AcceptsMiddleOrder || CloseOverlayHit(pointer) || OptionsHit(pointer)) return null;
+        Vector2 local = pointer / Mathf.Max(.01f, _scale);
+        if (ItemTooltipHit(local)) return null;
+        if (CandidatePopupHit(pointer)) return ItemAt(pointer);
+        bool inspector = !_plugin.IsCrafting && ModalOpen && ActiveInspectorHit(local);
+        if (inspector && (_treeOpen || OrderTerminalVisible && _orderPage == OrderPage.Plan))
+            foreach (var target in _planOrderTargets)
+                if (target.Rect.Contains(local)) return target.Id;
+        if (!inspector && !((ShowLeft && BookmarkSidebarHit(local)) || (ShowRight && CatalogSidebarHit(local)))) return null;
+        int first = inspector ? _firstOrderTarget : 0;
+        int end = inspector ? _itemTargets.Count : Math.Min(_firstOrderTarget, _itemTargets.Count);
+        for (int i = end - 1; i >= first; i--)
+            if (_itemTargets[i].Rect.Contains(local)) return _itemTargets[i].Id;
+        return null;
+    }
 
     private (string? Id, RecipeIngredient? Property) ItemTargetAt(Vector2 pointer)
     {
@@ -285,7 +383,8 @@ internal sealed partial class NeiWindow
             return index < 0 ? default : (_pinnedItems!.Candidates[index].BrowseId, null);
         }
         if (ChainTipHit(pointer)) return ChainTipItemAt(pointer);
-        for (int i = _itemTargets.Count - 1; i >= 0; i--)
+        int first = OrderLibraryCovers(pointer) ? _firstOrderTarget : 0;
+        for (int i = _itemTargets.Count - 1; i >= first; i--)
         {
             var target = _itemTargets[i];
             if (target.Rect.Contains(pointer)) return (target.Id, target.Property);
@@ -301,15 +400,16 @@ internal sealed partial class NeiWindow
         pointer /= Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(pointer)) return true;
         if (_plugin.IsCrafting) return (ShowLeft && _left.Contains(pointer)) || SupportedItemsHit(pointer);
-        return LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) || _leftTools.Hit(pointer, !HideBookmarksForDrag) || NativeTooltip.Hit(pointer,
-            (ModalOpen, ActiveInspectorBounds), (ShowLeft, _left), (ShowRight, _right), (ShowRight, _catalogControls),
+        return LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) || _leftTools.Hit(pointer, !HideBookmarksForDrag) ||
+            (ModalOpen && ActiveInspectorHit(pointer)) || NativeTooltip.Hit(pointer, (ShowLeft, _left), (ShowRight, _right), (ShowRight, _catalogControls),
             (true, _searchRect), (true, _groupRect));
     }
 
     internal bool RequestSearchFocus()
     {
         if (!_treeOpen && !ShowRight) return false;
-        _focusSearch = !DialogOpen && _treeOpen ? SearchControl : CatalogSearchControl;
+        _focusSearch = OrderTerminalVisible && (_orderPage == OrderPage.Library || _orderPage == OrderPage.Plan && _orderPreview.Tree) ? OrderSearchControl :
+            !DialogOpen && _treeOpen ? SearchControl : CatalogSearchControl;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("catalog.search", $"phase=focus control={NeiDiagnostics.Value(_focusSearch)} tree={_treeOpen} catalog_visible={ShowRight}");
         return true;
@@ -333,6 +433,7 @@ internal sealed partial class NeiWindow
         try
         {
             RefreshBookmarkStock();
+            RefreshOrderStock();
             int revision = _catalog.Revision;
             if (_seenRevision != revision)
             {
@@ -356,10 +457,32 @@ internal sealed partial class NeiWindow
         }
     }
 
+    internal static ConfigEntry<OrderTerminalSize> BindOrderSize(ConfigFile config)
+    {
+        var size = config.Bind("OrderTerminal", "TerminalStyle", OrderTerminalSize.Small,
+            "Height of the order library: Small, Medium, Tall, or Full. Cycle with the terminal size button.");
+        size.Value = OrderTerminalLayout.ValidSize(size.Value);
+        return size;
+    }
+
+    private void RefreshOrderLibraryLayout()
+    {
+        var layout = new OrderTerminalLayout(_screenWidthPx, _screenHeightPx, _scale, _orderSize.Value);
+        if (layout.Bounds.Equals(_orderLibraryLayout.Bounds)) return; // The host moved, but our screen-relative rows did not.
+        _orderLibraryLayout = layout;
+        _dragPatternScroll = false;
+        // Old item and tooltip rectangles must not intercept shortcuts before the next repaint.
+        if (!OrderLibraryVisible) return;
+        if (_itemTargets.Count > _firstOrderTarget) _itemTargets.RemoveRange(_firstOrderTarget, _itemTargets.Count - _firstOrderTarget);
+        _orderTextRect = _orderLibraryLayout.Search;
+        ClearItemTooltipInput();
+    }
+
     internal static ConfigEntry<CatalogSortMode> BindCatalogSort(ConfigFile config)
     {
         var setting = config.Bind("NotEnoughItems", "CatalogSort", CatalogSortMode.Source,
-            "Sort order within each mod group. Source preserves the original entry order.");
+            "Sort order within each mod group. Source preserves the original entry order. " +
+            "Rules applies the Inventory Rule Sorter profile to the whole catalog and is only offered when that mod is installed.");
         if (setting.Value == CatalogSortMode.Tags) setting.Value = CatalogSortMode.Category;
         return setting;
     }
@@ -367,21 +490,71 @@ internal sealed partial class NeiWindow
     private void ApplyFilter()
     {
         var snapshot = _catalog.BrowseItems;
-        var mode = _catalogSort.Value;
+        var mode = EffectiveCatalogSort;
+        var provider = mode == CatalogSortMode.Rules ? RuleSortProvider : null;
+        object? profile = provider?.CurrentProfile;
+        if (mode == CatalogSortMode.Rules && (provider == null || profile == null))
+        {
+            // The mod can disappear between repaints; keep the catalog usable and hide the option.
+            if (profile == null) _ruleSort = null;
+            mode = CatalogSortMode.Source;
+            provider = null;
+        }
         bool snapshotChanged = !ReferenceEquals(snapshot, _browseSnapshot);
         bool sortChanged = mode != _sortedBrowseMode;
+        bool rulesChanged = mode == CatalogSortMode.Rules && !ReferenceEquals(profile, _lastRuleProfile);
         int before = _sortedBrowseItems.Length;
-        if (sortChanged) _page = 0;
-        if (snapshotChanged || sortChanged)
+        if (sortChanged || rulesChanged) _page = 0;
+        if (snapshotChanged || sortChanged || rulesChanged)
         {
-            _sortedBrowseItems = CatalogListing.Sort(snapshot, NativeTooltip.SourceName, mode);
+            _sortedBrowseItems = mode == CatalogSortMode.Rules
+                ? SortCatalogByRules(snapshot, profile!, provider!)
+                : CatalogListing.Sort(snapshot, NativeTooltip.SourceName, mode);
             _browseSnapshot = snapshot;
             _sortedBrowseMode = mode;
+            _lastRuleProfile = mode == CatalogSortMode.Rules ? profile : null;
         }
         _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("catalog.search", $"query_length={_query.Length} query_empty={_query.Trim().Length == 0} revision={_catalog.Revision} source_count={_sortedBrowseItems.Length} previous_count={before} result_count={_filtered.Count} snapshot_changed={snapshotChanged} sort_changed={sortChanged} page={_page}");
         _catalogFilterDirty = false;
+    }
+
+    private RuleSort? RuleSortProvider
+    {
+        get
+        {
+            if (!_ruleSortTried)
+            {
+                _ruleSortTried = true;
+                _ruleSort = RuleSort.Connect();
+            }
+            return _ruleSort;
+        }
+    }
+
+    // A saved Rules choice stays in the config so reinstalling the sorter restores it, but without
+    // the provider the option is hidden and the catalog behaves as its default Source order.
+    private CatalogSortMode EffectiveCatalogSort => _catalogSort.Value == CatalogSortMode.Rules && RuleSortProvider == null
+        ? CatalogSortMode.Source
+        : _catalogSort.Value;
+
+    private bool RuleProfileChanged() => EffectiveCatalogSort == CatalogSortMode.Rules &&
+        RuleSortProvider is { } provider && !ReferenceEquals(provider.CurrentProfile, _lastRuleProfile);
+
+    private CatalogItem[] SortCatalogByRules(IReadOnlyList<CatalogItem> snapshot, object profile, RuleSort provider)
+    {
+        try
+        {
+            return provider.Sort(snapshot, profile, NativeTooltip.SourceName);
+        }
+        catch (Exception error)
+        {
+            Debug.LogWarning("Could not apply the Inventory Rule Sorter profile; using source order. " + error.Message);
+            _ruleSort = null;
+            _lastRuleProfile = null;
+            return CatalogListing.Sort(snapshot, NativeTooltip.SourceName, CatalogSortMode.Source);
+        }
     }
 
     internal void ToggleBookmark(string id, int quantity = 1)
@@ -398,29 +571,67 @@ internal sealed partial class NeiWindow
         InvalidateBookmarkView();
     }
 
-    internal bool HandleBookmarkShortcut(Vector2 pointer, string? id, bool control, bool shift)
+    private void RemoveBookmarkGroup(string group, string source)
     {
-        if (DialogOpen) return false;
-        pointer /= Mathf.Max(.01f, _scale);
-        if (ShowLeft && _left.Contains(pointer))
+        string page = _group;
+        bool removed = _book.RemoveGroup(page, group);
+        if (removed) SaveBookmarks();
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("bookmark.remove", () =>
+            $"phase=group source={NeiDiagnostics.Value(source)} page={NeiDiagnostics.Value(page)} group={NeiDiagnostics.Value(group)} removed={removed}");
+    }
+
+    private void RemoveBookmarkEntry(BookmarkCell cell)
+    {
+        string page = _group, group = cell.Entry.Group, id = cell.Entry.Id;
+        bool removed = _book.Remove(cell.Entry);
+        if (removed) SaveBookmarks();
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("bookmark.remove", () =>
+            $"phase=entry page={NeiDiagnostics.Value(page)} group={NeiDiagnostics.Value(group)} id={NeiDiagnostics.Value(id)} removed={removed}");
+    }
+
+    internal bool HandleBookmarkShortcut(Vector2 pointer, string? id, bool control, bool shift, PatternShortcut action)
+    {
+        if (DialogOpen || action == PatternShortcut.Ignore) return false;
+        Vector2 local = pointer / Mathf.Max(.01f, _scale);
+        if (action == PatternShortcut.Encode)
+        {
+            if (_bookmarkDrag != null) return true;
+            var row = _open ? _recipeTargets.Find(target => target.Row.Contains(local)).Recipe : null;
+            if (row != null) EncodePattern(row, PatternEncoding.RowProduct(row, id, FavoriteProduct(row)));
+            else if (id != null) EncodeHoveredProduct(local, id);
+            else return Hit(pointer);
+            return true;
+        }
+        pointer = local;
+        if (ShowLeft && _left.Contains(pointer) && !OrderLibraryCovers(pointer))
         {
             if (_bookmarkDrag != null) return false;
             var group = _bookmarkNavigation.Contains(pointer) ? "" : _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
             if (shift && group != null)
             {
-                if (_book.RemoveGroup(_group, group)) SaveBookmarks();
+                RemoveBookmarkGroup(group, "header");
                 return true;
             }
             var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
             if (cell != null)
             {
-                if (_book.IsCollapsed(_group, cell.Entry.Group) && _book.IsChainEnabled(_group, cell.Entry.Group))
+                // A folded chain shows a summary cell per bracket. The plain bookmark key still removes
+                // the hovered bookmark; Shift keeps deleting the whole bracket or the saved recipe.
+                bool foldedChain = _book.IsCollapsed(_group, cell.Entry.Group) && _book.IsChainEnabled(_group, cell.Entry.Group);
+                switch (BookmarkRemoval.Resolve(shift, foldedChain, cell.Ingredient >= 0))
                 {
-                    if (shift && _book.RemoveGroup(_group, cell.Entry.Group)) SaveBookmarks();
+                    case BookmarkCellRemoval.RemoveGroup:
+                        RemoveBookmarkGroup(cell.Entry.Group, "cell");
+                        break;
+                    case BookmarkCellRemoval.WarnRecipe:
+                        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("bookmark.remove", () =>
+                            $"phase=warn reason=recipe_ingredient page={NeiDiagnostics.Value(_group)} group={NeiDiagnostics.Value(cell.Entry.Group)} ingredient={cell.Ingredient}");
+                        Status(L("bookmark.remove_recipe_warning", _plugin.BookmarkKey));
+                        break;
+                    default:
+                        RemoveBookmarkEntry(cell);
+                        break;
                 }
-                else if (cell.Ingredient >= 0 && !shift)
-                    Status(L("bookmark.remove_recipe_warning", _plugin.BookmarkKey));
-                else if (_book.Remove(cell.Entry)) SaveBookmarks();
                 return true;
             }
         }
@@ -430,7 +641,7 @@ internal sealed partial class NeiWindow
             if (hit.Actions.Favorite.Contains(pointer)) return false;
             if (hit.Actions.Plus.Contains(pointer))
             {
-                if (_orderMode || !shift || !hit.Actions.CanOrderAt(pointer)) return false;
+                if (!shift || !hit.Actions.CanOrderAt(pointer)) return false;
                 BookmarkOrder(recipe, control ? BookmarkQuantity : 1, FavoriteProduct(recipe));
                 return true;
             }
@@ -651,9 +862,18 @@ internal sealed partial class NeiWindow
     {
         var e = Event.current;
         Vector2 screenMouse = e.mousePosition;
+        // Decide on the IMGUI press itself (before clearing the last visible field rects).
+        // Do not consume the event: its original target still gets this same press and release.
+        if (e.type == EventType.MouseDown && FocusedEditor() is { } focused &&
+            TextFocusHandoff.LeavesEditor(focused, TextControlAt(screenMouse)))
+        {
+            BlurTextEditor();
+            _focusSearch = null;
+            _focusOrderAmount = false;
+        }
         if (_skipFocusFrame)
         {
-            if (IsTextControl(GUI.GetNameOfFocusedControl())) GUI.FocusControl(null);
+            BlurTextEditor();
             _skipFocusFrame = false;
         }
         _tipTitle = _tipBody = null;
@@ -665,6 +885,7 @@ internal sealed partial class NeiWindow
         _searchRect = _groupRect = default;
         if (e.type == EventType.Repaint)
         {
+            _planOrderTargets.Clear();
             _itemTargets.Clear(); _recipeTargets.Clear(); ClearBookmarkHits();
             if ((_bookmarkDrag is { } drag && !Input.GetMouseButton(drag.Button)) || !ShowLeft || _plugin.NativePointerActive) _bookmarkDrag = null;
             EnsureDiagramRevision();
@@ -696,16 +917,30 @@ internal sealed partial class NeiWindow
             HandleSupportedItemsInput(e);
             HandleChainTipInput(e);
             bool modalAtStart = ModalOpen;
-            if (ShowLeft) DrawBookmarkPanel(_left);
-            if (ShowRight)
+            // On a narrow screen the order dialog may overlap a sidebar editor. Keep sidebar control
+            // IDs and paint order stable, but route the actual press to the visible foreground control.
+            Vector2 pointer = e.mousePosition;
+            var planSurface = OrderTerminalVisible && _orderPage == OrderPage.Plan ? _orderPreview :
+                _treeOpen && _treeView == TreeView.Steps ? _chainPreview : null;
+            bool cover = _bookmarkDrag == null && (_dragPatternScroll || OrderLibraryVisible && _sizePressButton >= 0 ||
+                (OrderTerminalVisible || planSurface != null) && ActiveInspectorHit(pointer) || planSurface?.DragThumb == true);
+            if (cover) e.mousePosition = new Vector2(-100000, -100000);
+            try
             {
-                if ((_catalogFilterDirty || _catalogSort.Value != _sortedBrowseMode) && e.type == EventType.Repaint) ApplyFilter();
-                DrawCatalogControls(_catalogControls, _catalogLayout);
-                DrawCatalog(_right, _catalogLayout);
+                if (ShowLeft) DrawBookmarkPanel(_left);
+                if (ShowRight)
+                {
+                    if ((_catalogFilterDirty || EffectiveCatalogSort != _sortedBrowseMode || RuleProfileChanged()) &&
+                        e.type == EventType.Repaint) ApplyFilter();
+                    DrawCatalogControls(_catalogControls, _catalogLayout);
+                    DrawCatalog(_right, _catalogLayout);
+                }
+                else if (GUI.GetNameOfFocusedControl() is CatalogSearchControl or CatalogQuantityControl)
+                    GUI.FocusControl(null);
+                if (!_plugin.IsCrafting) DrawLeftTools(_leftTools);
             }
-            else if (GUI.GetNameOfFocusedControl() is CatalogSearchControl or CatalogQuantityControl)
-                GUI.FocusControl(null);
-            if (!_plugin.IsCrafting) DrawLeftTools(_leftTools);
+            finally { if (cover) e.mousePosition = pointer; }
+            if (e.type == EventType.Repaint) _firstOrderTarget = _itemTargets.Count;
             if (modalAtStart && ModalOpen && !_plugin.IsCrafting && !_layoutEditing)
             {
                 if (_options) DrawOptions(CurrentOptionsBounds);
@@ -751,7 +986,9 @@ internal sealed partial class NeiWindow
                 }
                 DrawQueuedItemTip();
             }
-            _searchFocused = IsTextControl(GUI.GetNameOfFocusedControl());
+            _lastEditorName = FocusedEditor();
+            _searchFocused = _lastEditorName != null;
+            _lastEditorId = _searchFocused ? GUIUtility.keyboardControl : 0;
             if (Hit(screenMouse) && (e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.ScrollWheel)) e.Use();
         }
         finally { GUI.matrix = savedMatrix; }
@@ -770,10 +1007,15 @@ internal sealed partial class NeiWindow
                 _debugLastTip = key;
         }
     }
-    private void Status(string text)
+    private void DisplayStatus(string text)
     {
         _status = text;
         _statusUntil = Time.unscaledTime + 3.5f;
+    }
+
+    private void Status(string text)
+    {
+        DisplayStatus(text);
         if (NeiDiagnostics.Enabled)
         {
             string key = text;

@@ -8,26 +8,38 @@ internal sealed partial class NeiWindow
 {
     private float _replacePatternUntil;
 
-    // In a multi-output recipe, honor the inspected output (and the product selector on the recipe row).
-    private void DrawEncodePattern(Rect button, Recipe recipe, Rect? clip = null)
+    private void EncodeHoveredProduct(Vector2 local, string id)
     {
-        string? product = FavoriteProduct(recipe);
-        bool valid = product != null && recipe.Outputs.Any(o => SameId(o.BrowseId, product) && o.Amount > 0);
-        var saved = valid ? _orderPatterns.Find(product!) : null;
-        bool identical = ReferenceEquals(saved?.Resolve(_catalog), recipe);
-        string hint = !valid ? L("order.no_output") : identical ? L("order.pattern_exists", Display(product!)) :
-            L(saved == null ? "order.encode" : "order.replace", Display(product!));
-        bool clicked = NeiSkin.IconButton(button, "order_pattern", hint, enabled: valid, selected: identical, backed: true,
-            maxIconSize: 14f, inputClip: clip);
-        var mouse = Event.current.mousePosition;
-        if (button.Contains(mouse) && (!clip.HasValue || clip.Value.Contains(mouse))) Tip(hint, valid ? recipe.Name : null);
-        if (clicked) EncodePattern(recipe);
+        var cell = OrderLibraryCovers(local) ? null : _bookmarkCells.Find(hit => hit.Rect.Contains(local)).Cell;
+        if (cell is { Ingredient: < 0 } && cell.Entry.IsRecipe && BookmarkedRecipe(cell.Entry.Id) is { } bookmarked)
+        {
+            EncodePattern(bookmarked, PatternEncoding.RowProduct(bookmarked, id, cell.Entry.ProductId));
+            return;
+        }
+        var saved = _orderPatterns.Find(id)?.Resolve(_catalog);
+        var producer = PatternEncoding.Producer(_catalog, id, FavoriteForProduct(id), saved, out bool choose);
+        if (producer != null) EncodePattern(producer, id);
+        else if (choose)
+        {
+            Lookup(id, usage: false);
+            TracePatternAction("encode", "choose_recipe", id);
+            Status(L("order.choose_pattern", Display(id), _plugin.BookmarkKey));
+        }
+        else
+        {
+            TracePatternAction("encode", "no_producer", id);
+            Status(L("order.no_producer", Display(id)));
+        }
     }
 
-    private void EncodePattern(Recipe recipe)
+    private void EncodePattern(Recipe recipe, string? id)
     {
-        string? id = FavoriteProduct(recipe);
-        if (id == null || !recipe.Outputs.Any(o => SameId(o.BrowseId, id) && o.Amount > 0)) { Status(L("order.no_output")); return; }
+        if (id == null)
+        {
+            TracePatternAction("encode", "no_output", id, recipe.Id, recipe.Source);
+            Status(L("order.no_output"));
+            return;
+        }
         var saved = _orderPatterns.Find(id);
         bool same = ReferenceEquals(saved?.Resolve(_catalog), recipe);
         if (saved != null && !same)
@@ -37,127 +49,264 @@ internal sealed partial class NeiWindow
             {
                 _replacePatternKey = key;
                 _replacePatternUntil = Time.unscaledTime + 3.5f;
-                Status(L("order.confirm_replace", Display(id)));
+                TracePatternAction("replace", "confirm", id, recipe.Id, recipe.Source);
+                Status(L("order.confirm_replace", Display(id), _plugin.BookmarkKey));
                 return;
             }
         }
         _replacePatternKey = null;
-        if (!same && !_orderPatterns.TrySave(recipe, id, out string error)) { Status(L("order.write_failed", error)); return; }
+        string phase = saved != null && !same ? "replace" : "encode";
+        if (!same && !_orderPatterns.TrySave(recipe, id, out string error))
+        {
+            TracePatternAction(phase, "write_failed", id, recipe.Id, recipe.Source);
+            DisplayStatus(L("order.write_failed", error)); // File errors are for the player; they can include local paths.
+            return;
+        }
         _selectedPattern = id;
+        TracePatternAction(phase, same ? "exists" : "saved", id, recipe.Id, recipe.Source);
         Status(L(same ? "order.pattern_exists" : "order.saved", Display(id)));
         if (_open && !_usage && SameId(_awaitingOrderPattern, id) && SameId(_item, id))
         {
             CloseRecipe();
-            OpenOrderAmount(id);
+            OpenOrderAmount(id, "encoded");
         }
     }
 
-    private void DrawPatternLibrary(Rect body)
+    private static void TracePatternAction(string phase, string result, string? id, string? recipe = null, string? provider = null)
     {
-        _awaitingOrderPattern = _replacePatternKey = null;
-        var patterns = _orderPatterns.Patterns;
-        float x = body.x, w = body.width;
-        const float gap = 4f, buttonHeight = 23f, detailHeight = 123f;
-        int count = patterns.Count;
-        string hint = L(count == 0 ? "order.empty" : "order.library_hint");
-        float hintHeight = Mathf.Min(52f, NeiSkin.OptionsNoteHeight(hint, w) + 2f);
-        NeiSkin.OptionsNote(new Rect(x, body.y, w, hintHeight), hint);
-        var tools = new Rect(x, body.y + hintHeight + gap, w, buttonHeight);
-        float half = (w - gap) * .5f;
-        if (NeiSkin.Button(new Rect(x, tools.y, half, tools.height), L("order.add")))
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.pattern", () =>
+            $"phase={phase} result={result} product={NeiDiagnostics.Value(id)} recipe={NeiDiagnostics.Value(recipe)} provider={NeiDiagnostics.Value(provider)}");
+    }
+
+    private void DrawPatternLibrary(OrderTerminalLayout face)
+    {
+        _awaitingOrderPattern = null;
+        if (face.Rows == 0) return;
+        float u = face.Unit;
+        var skin = TerminalSkin;
+        var e = Event.current;
+        skin.Library(face);
+        skin.Caption(face.Title, L("order.library"), 8 * u, bold: true);
+        if (OrderTerminalSkin.Tool(face.Close, u, "order_close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction))))
+        { CloseCurrentLayer(); return; }
+        if (face.Title.Contains(e.mousePosition)) Tip(L("order.library"), L("order.library_hint"));
+        _orderTextRect = face.Search;
+        if (GUI.GetNameOfFocusedControl() == OrderSearchControl && e.type == EventType.KeyDown &&
+            e.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
+        { GUI.FocusControl(null); e.Use(); }
+        string previous = _patternSearch;
+        if (e.type == EventType.MouseDown && e.button == 1 && face.Search.Contains(e.mousePosition))
+        { _patternSearch = string.Empty; _focusSearch = OrderSearchControl; e.Use(); }
+        _patternSearch = OrderTerminalSkin.Search(face.Search, u, _patternSearch, L("order.search"), OrderSearchControl);
+        if (_focusSearch == OrderSearchControl && e.type == EventType.Repaint)
+        { GUI.FocusControl(OrderSearchControl); _focusSearch = null; }
+        if (face.Search.Contains(e.mousePosition) && GUI.GetNameOfFocusedControl() != OrderSearchControl)
+            Tip(L("catalog.search_title"), L("order.search_hint"));
+        bool changed = previous != _patternSearch;
+
+        bool byName = _patternSort == OrderPatternSort.Name;
+        if (OrderTerminalSkin.Tool(face.Tool(0), u, byName ? "order_sort_name" : "order_sort_yield", L(byName ? "order.sort_name" : "order.sort_stock")))
         {
-            _confirmPatternDelete = false;
-            OpenView(null, false);
-            return;
+            _patternSort = byName ? OrderPatternSort.StoredAmount : OrderPatternSort.Name;
+            _patternDescending = byName;
+            changed = true;
         }
-        var reload = new Rect(body.xMax - half, tools.y, half, tools.height);
-        bool issues = _orderPatterns.Issues.Count > 0;
-        if (NeiSkin.Button(reload, L(issues ? "order.reload_issues" : "order.reload", _orderPatterns.Issues.Count)))
+        if (OrderTerminalSkin.Tool(face.Tool(1), u, _patternDescending ? "order_sort_descending" : "order_sort_ascending",
+                L(_patternDescending ? "order.sort_descending" : "order.sort_ascending")))
+        { _patternDescending = !_patternDescending; changed = true; }
+        if (DrawSizeTool(face.Tool(2), u)) return;
+        var issues = _orderPatterns.Issues;
+        string reload = L(issues.Count == 0 ? "order.reload" : "order.reload_issues", issues.Count);
+        if (OrderTerminalSkin.Tool(face.Tool(3), u, "order_reload", reload, 8))
         {
-            ReloadOrderPatterns();
+            ReloadOrderPatterns("reload_button");
             Status(L(_orderPatterns.Issues.Count > 0 ? "order.read_errors" : "order.reloaded", _orderPatterns.Issues.Count));
             return;
         }
-        if (reload.Contains(Event.current.mousePosition))
-            Tip(L("order.reload"), _orderPatterns.DirectoryPath + (issues ? "\n" + _orderPatterns.Issues[0] : ""));
+        if (face.Tool(3).Contains(e.mousePosition))
+            Tip(reload, _orderPatterns.DirectoryPath + (issues.Count == 0 ? "" : "\n" + issues[0]));
+        if (changed)
+        {
+            _confirmPatternDelete = _dragPatternScroll = false;
+            _managedPattern = null;
+            _patternScrollRow = 0;
+        }
 
-        // The terminal's pattern rack has real, selectable output slots. Page rather than laying out every file every frame.
-        float gridY = tools.yMax + gap;
-        float cell = Mathf.Clamp(33f * IconScale, 22f, 44f);
-        int columns = Math.Max(1, (int)(w / cell));
-        int rows = Math.Max(1, (int)((body.yMax - gridY - detailHeight - 26f) / cell));
-        int capacity = columns * rows;
-        int pages = Math.Max(1, (count + capacity - 1) / capacity);
-        int index = -1;
-        // Keep selection by canonical output ID when a pack is reloaded or the viewport changes width.
-        if (_selectedPattern != null)
-            for (int i = 0; i < count; i++) if (SameId(patterns[i].OutputId, _selectedPattern)) { index = i; break; }
-        if (index < 0 && count > 0) { index = 0; _selectedPattern = patterns[0].OutputId; _confirmPatternDelete = false; }
-        int patternPage = index < 0 ? 0 : index / capacity;
-        int start = patternPage * capacity;
-        var grid = new Rect(body.center.x - columns * cell * .5f, gridY, columns * cell, rows * cell);
-        for (int n = 0; n < capacity; n++)
+        var rows = _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock, _patternSearch,
+            _patternSort, _patternDescending, _plugin.Pinyin, NativeTooltip.SourceName);
+        if (_managedPattern != null)
         {
-            var rect = new Rect(grid.x + n % columns * cell, grid.y + n / columns * cell, cell - 1f, cell - 1f);
-            int i = start + n;
-            if (i >= count) { NeiSkin.RecipeSlot(rect); continue; }
-            string product = patterns[i].OutputId;
-            ItemSlot(rect, product, bookmarked: index == i, diagram: true, interactive: false);
-            if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
-            { _selectedPattern = product; index = i; _confirmPatternDelete = false; }
-        }
-        var nav = new Rect(x, grid.yMax + 2f, w, 21f);
-        NeiSkin.RecipeBar(nav);
-        NeiSkin.CenteredPanelCaption(new Rect(x + 23f, nav.y, w - 46f, nav.height),
-            L("order.pattern_count", count, patternPage + 1, pages));
-        int turn = DrawArrowPair(new Rect(x, nav.y, 21f, 21f), new Rect(nav.xMax - 21f, nav.y, 21f, 21f), pages > 1,
-            L("recipe.previous_page"), L("recipe.next_page"));
-        if (pages > 1 && GUI.enabled && GUIUtility.hotControl == 0 && grid.Contains(Event.current.mousePosition) &&
-            Event.current.type == EventType.ScrollWheel && Event.current.delta.y != 0f)
-        { turn = Math.Sign(Event.current.delta.y); Event.current.Use(); }
-        if (turn != 0)
-        {
-            _selectedPattern = patterns[Wrap(patternPage + turn, pages) * capacity].OutputId;
+            var managed = rows.FirstOrDefault(row => SameId(row.OutputId, _managedPattern));
+            if (managed != null) { DrawPatternActions(face, managed); return; }
+            _managedPattern = null;
             _confirmPatternDelete = false;
-            return;
         }
-        if (index >= 0)
-            DrawPatternDetails(Rect.MinMaxRect(x, nav.yMax + 3f, body.xMax, body.yMax), patterns[index]);
+        DrawPatternScroll(face, rows.Count);
+        int first = _patternScrollRow * OrderTerminalLayout.Columns;
+        for (int n = 0; n < face.Rows * OrderTerminalLayout.Columns; n++)
+        {
+            int index = first + n;
+            var rect = face.Cell(n);
+            var row = index < rows.Count ? rows[index] : null;
+            bool hover = rect.Contains(e.mousePosition);
+            OrderTerminalSkin.Cell(rect, u, row != null && SameId(row.OutputId, _selectedPattern), hover);
+            if (row == null) continue;
+            if (e.type == EventType.Repaint) DrawStorageCell(rect, u, row, hover);
+            if (hover && GUI.enabled && e.type == EventType.MouseDown && e.button is 0 or 1 && GUIUtility.hotControl == 0)
+            {
+                bool manage = e.button == 1 || !row.IsCraftable;
+                _selectedPattern = row.OutputId;
+                e.Use();
+                ClearItemTooltipInput();
+                GUI.FocusControl(null);
+                if (manage) _managedPattern = row.OutputId;
+                else OpenOrderAmount(row.OutputId, "library");
+                return;
+            }
+        }
+        if (rows.Count == 0)
+            skin.Caption(OrderTerminalSkin.Pad(face.Grid, 3 * u), _patternQuery.TotalCount == 0 ?
+                L("order.empty", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)) : L("order.no_matches"), 6 * u, centered: true, wrap: true);
     }
 
-    private void DrawPatternDetails(Rect area, RecipePattern pattern)
+    private bool DrawSizeTool(Rect hit, float u)
     {
-        string id = pattern.OutputId;
-        if (area.height < 48f) return;
-        // Only resolve the selected pattern. Unavailable provider recipes stay removable/replaceable on disk.
-        var recipe = pattern.Resolve(_catalog);
-        var actions = new Rect(area.x, area.yMax - 24f, area.width, 24f);
-        var title = new Rect(area.x, area.y, area.width, 20f);
-        OrderHeading(title, Display(id));
+        var size = OrderTerminalLayout.ValidSize(_orderSize.Value);
+        var (icon, name) = size switch
+        {
+            OrderTerminalSize.Medium => ("order_size_medium", "order.size_medium"),
+            OrderTerminalSize.Tall => ("order_size_tall", "order.size_tall"),
+            OrderTerminalSize.Full => ("order_size_full", "order.size_full"),
+            _ => ("order_size_small", "order.size_small"),
+        };
+        var e = Event.current;
+        int id = GUIUtility.GetControlID("NEI.OrderSize".GetHashCode(), FocusType.Passive);
+        bool inside = hit.Contains(e.mousePosition);
+        if (GUIUtility.hotControl != id) _sizePressButton = -1;
+        switch (e.GetTypeForControl(id))
+        {
+            case EventType.MouseDown when GUI.enabled && inside && e.button is 0 or 1 && GUIUtility.hotControl == 0:
+                _sizePressButton = e.button;
+                GUIUtility.hotControl = id;
+                e.Use();
+                break;
+            case EventType.MouseDrag when GUIUtility.hotControl == id:
+                e.Use();
+                break;
+            case EventType.MouseUp when GUIUtility.hotControl == id && e.button == _sizePressButton:
+                bool backwards = e.button == 1;
+                GUIUtility.hotControl = 0;
+                _sizePressButton = -1;
+                e.Use();
+                if (!GUI.enabled || !inside) break;
+                _orderSize.Value = OrderTerminalLayout.NextSize(size, backwards);
+                return true;
+            case EventType.Repaint when GUIUtility.hotControl == id && (_sizePressButton < 0 ||
+                    !Input.GetMouseButton(_sizePressButton) && !Input.GetMouseButtonUp(_sizePressButton)):
+                // A surface switch or a release outside the game window can swallow MouseUp.
+                GUIUtility.hotControl = 0;
+                _sizePressButton = -1;
+                break;
+        }
+        OrderTerminalSkin.PaintTool(hit, u, icon, L("order.size", L(name)), 16, GUIUtility.hotControl == id);
+        return false;
+    }
+
+    private void DrawStorageCell(Rect rect, float u, OrderPatternRow row, bool hover)
+    {
+        _catalog.TryGetItem(row.OutputId, out var item);
+        DrawItemSprite(OrderTerminalSkin.Pad(rect, 3 * u), row.OutputId, item, row.DisplayName, liquid: row.IsLiquid);
+        _itemTargets.Add((rect, row.OutputId, null));
+        var stock = new SlotQuantity(row.StoredAmount, row.IsLiquid);
+        if (row.StoredAmount > 0)
+            OrderTerminalSkin.Badge(rect, u, stock.Fit(value => value.Length <= 5), row.IsLiquid);
+        else if (row.IsCraftable) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
+        else OrderTerminalSkin.Badge(rect, u, "?");
+        if (!hover) return;
+        string info = L("order.stock", stock.FullText);
+        info += "\n" + (row.Recipe?.Name ?? L("order.unresolved", row.Pattern.RecipeId));
+        info += "\n" + L("order.cell_hint");
+        ItemHover(rect, row.DisplayName, item, info, liquidVolume: row.StoredAmount > 0 ? stock.LiquidVolume : null);
+    }
+
+    private void DrawPatternScroll(OrderTerminalLayout face, int count)
+    {
+        int last = face.LastScrollRow(count);
+        _patternScrollRow = Mathf.Clamp(_patternScrollRow, 0, last);
+        var e = Event.current;
+        var hit = face.ScrollHit;
+        var thumb = face.ScrollThumb(_patternScrollRow, last);
+        float travel = hit.height - thumb.height;
+        if (last == 0) _dragPatternScroll = false;
+        if (last > 0 && GUI.enabled && GUIUtility.hotControl == 0)
+        {
+            if (e.type == EventType.ScrollWheel && (face.Grid.Contains(e.mousePosition) || hit.Contains(e.mousePosition)) && e.delta.y != 0)
+            {
+                _patternScrollRow = Mathf.Clamp(_patternScrollRow + Math.Sign(e.delta.y), 0, last);
+                e.Use();
+            }
+            if (e.type == EventType.MouseDown && e.button == 0 && hit.Contains(e.mousePosition))
+            {
+                _dragPatternScroll = true;
+                _patternGrabOffset = thumb.Contains(e.mousePosition) ? e.mousePosition.y - thumb.y : thumb.height / 2;
+            }
+            if (_dragPatternScroll && e.button == 0 && e.type is EventType.MouseDown or EventType.MouseDrag)
+            {
+                _patternScrollRow = Mathf.RoundToInt(last * Mathf.Clamp01((e.mousePosition.y - hit.y - _patternGrabOffset) / travel));
+                e.Use();
+            }
+        }
+        if (_dragPatternScroll && e.type == EventType.MouseUp && e.button == 0) { _dragPatternScroll = false; e.Use(); }
+        if (e.type == EventType.Repaint && !Input.GetMouseButton(0)) _dragPatternScroll = false;
+        NeiSkin.OrderTerminalFrame(thumb, last > 0 ? "order_scroll_thumb" : "order_scroll_thumb_disabled");
+    }
+
+    // Right-click replaces the rack contents briefly, without adding a persistent lower panel.
+    private void DrawPatternActions(OrderTerminalLayout face, OrderPatternRow row)
+    {
+        float u = face.Unit;
+        var box = face.Grid;
+        NeiSkin.RecipePanel(box);
+        Rect area = OrderTerminalSkin.Pad(box, 3 * u);
+        var actions = new Rect(area.x, area.yMax - 12 * u, area.width, 12 * u);
+        var body = Rect.MinMaxRect(area.x, area.y, area.xMax, actions.y - 2 * u);
+        float gap = 2 * u, half = (actions.width - gap) / 2;
+        string id = row.OutputId;
         if (_confirmPatternDelete)
         {
-            NeiSkin.OptionsNote(Rect.MinMaxRect(area.x, title.yMax + 2f, area.xMax, actions.y - 2f), L("order.confirm_delete", Display(id)));
-            float half = (actions.width - 4f) * .5f;
-            if (NeiSkin.Button(new Rect(area.x, actions.y, half, actions.height), L("bookmark.page.cancel_delete"))) _confirmPatternDelete = false;
+            TerminalSkin.Caption(body, L("order.confirm_delete", row.DisplayName), 6 * u, centered: true, wrap: true);
+            if (NeiSkin.Button(new Rect(actions.x, actions.y, half, actions.height), L("bookmark.page.cancel_delete")))
+            {
+                _confirmPatternDelete = false;
+                TracePatternAction("delete", "cancelled", id, row.Pattern.RecipeId, row.Pattern.Source);
+            }
             if (NeiSkin.Button(new Rect(actions.xMax - half, actions.y, half, actions.height), L("bookmark.page.delete_confirm")))
             {
                 _confirmPatternDelete = false;
-                if (_orderPatterns.TryDelete(id, out string error)) { _selectedPattern = null; Status(L("order.deleted", Display(id))); }
-                else Status(L("order.write_failed", error));
+                bool deleted = _orderPatterns.TryDelete(id, out string error);
+                TracePatternAction("delete", deleted ? "deleted" : "write_failed", id, row.Pattern.RecipeId, row.Pattern.Source);
+                if (deleted) { _selectedPattern = _managedPattern = null; Status(L("order.deleted", row.DisplayName)); }
+                else DisplayStatus(L("order.write_failed", error));
             }
             return;
         }
-        string sub = recipe?.Name ?? L("order.unresolved", pattern.RecipeId);
-        float subHeight = Mathf.Min(32f, NeiSkin.OptionsNoteHeight(sub, area.width));
-        NeiSkin.OptionsNote(new Rect(area.x, title.yMax, area.width, subHeight), sub);
-        var diagram = Rect.MinMaxRect(area.x, title.yMax + subHeight + 3f, area.xMax, actions.y - 4f);
-        if (recipe != null && diagram.height >= 21f) DrawPatternStrip(diagram, recipe, id);
-        float removeWidth = Mathf.Clamp(area.width * .21f, 45f, 76f);
-        float actionWidth = (area.width - removeWidth - 8f) * .5f;
-        if (NeiSkin.Button(new Rect(area.x, actions.y, removeWidth, actions.height), L("order.delete"))) _confirmPatternDelete = true;
-        if (NeiSkin.Button(new Rect(area.x + removeWidth + 4f, actions.y, actionWidth, actions.height), L("order.change_recipe"))) Lookup(id, false);
-        if (NeiSkin.Button(new Rect(area.xMax - actionWidth, actions.y, actionWidth, actions.height), L("order.request"), enabled: recipe != null))
-            OpenOrderAmount(id);
+        var title = new Rect(body.x, body.y, body.width, 11 * u);
+        TerminalSkin.Caption(title, row.DisplayName, 7 * u, centered: true, bold: true);
+        var diagram = Rect.MinMaxRect(body.x, title.yMax + u, body.xMax, body.yMax);
+        if (row.Recipe != null) DrawPatternStrip(diagram, row.Recipe, id);
+        else TerminalSkin.Caption(diagram, L("order.unresolved", row.Pattern.RecipeId), 6 * u, centered: true, wrap: true);
+        if (NeiSkin.Button(new Rect(area.x, actions.y, half, actions.height), L("order.delete")))
+        {
+            _confirmPatternDelete = true;
+            TracePatternAction("delete", "confirm", id, row.Pattern.RecipeId, row.Pattern.Source);
+        }
+        if (NeiSkin.Button(new Rect(actions.xMax - half, actions.y, half, actions.height), L("order.change_recipe")))
+        {
+            bool choose = _catalog.GetRecipesProducing(id).Count != 0;
+            TracePatternAction("replace", choose ? "choose_recipe" : "no_producer", id, row.Pattern.RecipeId, row.Pattern.Source);
+            if (!choose) Status(L("order.no_producer", row.DisplayName));
+            else { _managedPattern = null; Lookup(id, usage: false); }
+        }
     }
 
     private void DrawPatternStrip(Rect area, Recipe recipe, string id)

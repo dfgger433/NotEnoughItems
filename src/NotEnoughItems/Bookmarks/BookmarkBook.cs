@@ -18,6 +18,7 @@ internal sealed partial class BookmarkBook
     private const int IdLimit = 256;
     private const int SlotLimit = 128;
     private const int VariantLimit = 4096;
+    private const int RequirementLimit = 4096;
     private const int PayloadLimit = 32_000_000;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -47,6 +48,16 @@ internal sealed partial class BookmarkBook
             set { if (value != _group) ShortageOrder = null; _group = value; }
         }
         internal (string Id, int Quantity)? ShortageOrder { get; set; }
+        /// <summary>True when this saved row is an unresolved quality/tag requirement.</summary>
+        internal bool IsRequirement { get; set; }
+        /// <summary>Stable requirement identity, preserving the original condition and unit.</summary>
+        internal string? RequirementKey { get; set; }
+        /// <summary>Original required amount or condition threshold used for display and matching.</summary>
+        internal double RequirementAmount { get; set; }
+        /// <summary>True when RequirementAmount is a liquid volume.</summary>
+        internal bool RequirementIsLiquid { get; set; }
+        /// <summary>Canonical condition payload for generic requirements.</summary>
+        internal string? RequirementCondition { get; set; }
         internal string Id { get; } = id;
         internal int Quantity = quantity;
         internal bool IsRecipe => IsRecipeKey(Id);
@@ -289,9 +300,12 @@ internal sealed partial class BookmarkBook
         return candidates;
     }
 
+    private static bool CanHaveVariant(Entry entry, int slot) =>
+        entry.IsRecipe ? ValidSlot(slot) : entry.IsRequirement && slot == 0;
+
     internal bool SetVariant(Entry entry, int slot, string? productId)
     {
-        if (!entry.IsRecipe || !Entries.Contains(entry) || !ValidSlot(slot) || entry.Variant(slot) == productId) return false;
+        if (!CanHaveVariant(entry, slot) || !Entries.Contains(entry) || entry.Variant(slot) == productId) return false;
         if (productId == null) return entry.VariantChoices.Remove(slot);
         if (!ValidText(productId, IdLimit)) return false;
         int length = SlotRecordLength(slot, productId) + entry.Variants.Where(pair => pair.Key != slot).Sum(pair => SlotRecordLength(pair.Key, pair.Value));
@@ -558,7 +572,7 @@ internal sealed partial class BookmarkBook
         foreach (var entry in selected)
         {
             int flags = (entry.ShowRecipe ? 1 : 0) | (entry.LegacyRecipeQuantity ? 2 : 0) | (entry.ShowQuantity ? 4 : 0) |
-                (entry.IsRecipeCollapsed ? 8 : 0);
+                (entry.IsRecipeCollapsed ? 8 : 0) | (entry.IsRequirement ? 16 : 0);
             string serializedGroup = entry.Group.Length == 0 ? sharedDefaultGroup ?? "" : entry.Group;
             text.Append("|E:").Append(Escape(entry.Page)).Append(':').Append(Escape(serializedGroup)).Append(':').Append(Escape(entry.Id))
                 .Append(':').Append(Number(entry.Quantity)).Append(':').Append(Number(flags)).Append(':').Append(Escape(entry.ProductId ?? ""))
@@ -566,6 +580,10 @@ internal sealed partial class BookmarkBook
                 .Append(':').Append(string.Join(",", entry.IngredientOrder.Select(Number)));
             if (fullSave && entry.ShortageOrder is { } order)
                 text.Append(':').Append(Escape(order.Id)).Append(':').Append(Number(order.Quantity));
+            if (entry.IsRequirement)
+                text.Append(':').Append(Escape(entry.RequirementKey ?? entry.Id)).Append(':')
+                    .Append(Number(entry.RequirementAmount)).Append(':').Append(Escape(entry.RequirementCondition ?? entry.Id)).Append(':')
+                    .Append(entry.RequirementIsLiquid ? "1" : "0");
         }
         if (fullSave)
         {
@@ -595,7 +613,7 @@ internal sealed partial class BookmarkBook
         var legacyKeys = new HashSet<(string Page, string Group, string Id)>();
         for (int i = v3 || v2 ? 1 : 0; i < records.Length; i++)
         {
-            string[] fields = records[i].Split(new[] { ':' }, 12);
+            string[] fields = records[i].Split(new[] { ':' }, 16);
             bool valid;
             if (v3)
             {
@@ -705,24 +723,30 @@ internal sealed partial class BookmarkBook
 
     private static Entry? ReadEntry(string[] fields, bool import)
     {
-        if ((fields.Length != 9 && fields.Length != 11) || !Decode(fields[1], NameLimit, out var page) || !Decode(fields[2], NameLimit, out var group, true) ||
+        if (!Decode(fields[1], NameLimit, out var page) || !Decode(fields[2], NameLimit, out var group, true) ||
             !Decode(fields[3], IdLimit, out var id) || !ValidId(id) || !TryNumber(fields[4], out int quantity) ||
-            quantity > MaximumQuantity || !TryNumber(fields[5], out int flags) || flags > 15 || !Decode(fields[6], IdLimit, out var product, true)) return null;
+            quantity > MaximumQuantity || !TryNumber(fields[5], out int flags) || flags > 31 || !Decode(fields[6], IdLimit, out var product, true)) return null;
+        bool isRequirement = (flags & 16) != 0;
+        int baseLength = 9 + (isRequirement ? 4 : 0);
+        bool hasShortage = fields.Length == baseLength + 2;
+        if (fields.Length != baseLength && !hasShortage) return null;
         var entry = new Entry(page, group, id, quantity)
         {
             ShowRecipe = (flags & 1) != 0,
             LegacyRecipeQuantity = (flags & 2) != 0,
             ShowQuantity = (flags & 4) != 0,
             IsRecipeCollapsed = (flags & 8) != 0,
+            IsRequirement = isRequirement,
             ProductId = product.Length == 0 ? null : product
         };
-        if (!entry.IsRecipe && ((flags & 11) != 0 || product.Length != 0 || fields[7].Length != 0 || fields[8].Length != 0)) return null;
+        if (isRequirement && (entry.IsRecipe || !IsRequirementId(id))) return null;
+        if (!entry.IsRecipe && ((flags & 11) != 0 || product.Length != 0 || (!isRequirement && fields[7].Length != 0) || fields[8].Length != 0)) return null;
         if (fields[7].Length > VariantLimit || fields[8].Length > SlotLimit * 4) return null;
         if (fields[7].Length > 0)
             foreach (string choice in fields[7].Split(','))
             {
                 var parts = choice.Split('=');
-                if (parts.Length != 2 || !TryNumber(parts[0], out int index) || !ValidSlot(index) || !Decode(parts[1], IdLimit, out var variant) ||
+                if (parts.Length != 2 || !TryNumber(parts[0], out int index) || !CanHaveVariant(entry, index) || !Decode(parts[1], IdLimit, out var variant) ||
                     !entry.VariantChoices.TryAdd(index, variant)) return null;
             }
         if (fields[8].Length > 0)
@@ -736,12 +760,22 @@ internal sealed partial class BookmarkBook
             }
             entry.IngredientOrder = slots.ToArray();
         }
-        if (fields.Length == 11)
+        if (hasShortage)
         {
-            if (group.Length == 0 || flags != 4 || quantity == 0 || !IsPhysicalId(id) ||
+            if (group.Length == 0 || (flags & ~16) != 4 || quantity == 0 || !(isRequirement ? IsRequirementId(id) : IsPhysicalId(id)) ||
                 !Decode(fields[9], IdLimit, out var target) || !IsOrderTarget(target) ||
                 !TryNumber(fields[10], out int count) || count == 0) return null;
             if (!import) entry.ShortageOrder = (target, count);
+        }
+        if (isRequirement)
+        {
+            int offset = hasShortage ? 11 : 9;
+            if (!Decode(fields[offset], RequirementLimit, out var reqKey) || !TryDouble(fields[offset + 1], out double reqAmount) ||
+                !Decode(fields[offset + 2], RequirementLimit, out var reqCondition) || (fields[offset + 3] != "0" && fields[offset + 3] != "1")) return null;
+            entry.RequirementKey = reqKey;
+            entry.RequirementAmount = reqAmount;
+            entry.RequirementCondition = reqCondition;
+            entry.RequirementIsLiquid = fields[offset + 3] == "1";
         }
         return entry;
     }
@@ -782,7 +816,10 @@ internal sealed partial class BookmarkBook
     private static string NewGroup() => Guid.NewGuid().ToString("N");
     private static bool ValidSlot(int slot) => slot >= 0 && slot < SlotLimit;
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
     private static bool TryNumber(string value, out int number) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+    private static bool TryDouble(string value, out double number) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number) && number >= 0;
     private static string Escape(string text) => Uri.EscapeDataString(text);
     private static int SlotRecordLength(int slot, string productId) => Number(slot).Length + Escape(productId).Length + 2;
 

@@ -8,9 +8,11 @@
 
 ## 公开分发前的核查
 
-构建会把亮色与暗色资源包及署名复制到输出，只将默认亮色贴图内嵌到 DLL；仅分发 DLL 也会一并分发这些默认贴图。目前素材有非商业与相同方式共享条件、Modernity 上游版本标记差异、混合图集及两张来源待确认的控件图。添加代码许可并未解决这些问题；免费发布也不自动满足“非商业”条件。公开前应核实或替换相关素材，核对干净构建与拟发布的 Git 历史，并按代码适用条款提供与发布二进制对应的源码及构建脚本。
+构建会把亮色与暗色资源包及署名复制到输出，只将默认亮色贴图内嵌到 DLL；仅分发 DLL 也会一并分发这些默认贴图。目前素材有非商业与相同方式共享条件、Modernity 上游版本标记差异及历史混合图集问题。添加代码许可并未解决这些问题；免费发布也不自动满足“非商业”条件。公开前应核实或替换相关素材，核对干净构建与拟发布的 Git 历史，并按代码适用条款提供与发布二进制对应的源码及构建脚本。
 
 ## 鸣谢与素材许可
+
+浏览图标另取自两张原始 AE2／Modernity-GTNH-UI 状态图集，来源提交、裁切和适用许可见[浏览图标来源与裁切](<BROWSE-SPRITES.md>)。
 
 ### 下单模式的样板图标
 
@@ -18,7 +20,7 @@
 
 ### Modernity-GTNH-UI
 
-感谢 [Modernity-GTNH-UI 项目及其贡献者](https://github.com/ModernityGTNH/Modernity-GTNH-UI/graphs/contributors)。本插件使用其 `29x` 分支提交 [`10b9e676c2cb45ac5cee2c1df3285bf085ad53f6`](https://github.com/ModernityGTNH/Modernity-GTNH-UI/tree/10b9e676c2cb45ac5cee2c1df3285bf085ad53f6) 中的八张原始 PNG（七张面板图和一张按钮图）。原件清单、上游路径及图集说明见 [Modernity 来源记录](<modernity-ui/SOURCES.md>)；[原始许可证全文](<modernity-ui/LICENSE.txt>)随包保留。
+感谢 [Modernity-GTNH-UI 项目及其贡献者](https://github.com/ModernityGTNH/Modernity-GTNH-UI/graphs/contributors)。本插件使用其 `29x` 分支提交 [`10b9e676c2cb45ac5cee2c1df3285bf085ad53f6`](https://github.com/ModernityGTNH/Modernity-GTNH-UI/tree/10b9e676c2cb45ac5cee2c1df3285bf085ad53f6) 中的原始面板、通用按钮及 NEI 完整图集。原件清单、上游路径及图集说明见 [Modernity 来源记录](<modernity-ui/SOURCES.md>)；[原始许可证全文](<modernity-ui/LICENSE.txt>)随包保留。
 
 该提交的 `LICENSE.txt` 明示 [CC BY-NC-SA 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/)，但同提交 [README 的许可徽章](https://github.com/ModernityGTNH/Modernity-GTNH-UI/blob/10b9e676c2cb45ac5cee2c1df3285bf085ad53f6/README.md#licensing)链接到 3.0。应向上游确认这一冲突及相关素材的权利链。按许可证全文，分享适用素材须保留署名、版权及许可信息，标示修改；改编素材还须遵守相同方式共享条件，且仅可用于非商业目的。不要将这些条件套用为本插件代码的许可证。
 
@@ -30,9 +32,9 @@
 
 感谢 [Applied Energistics 2 项目及贡献者](https://github.com/AppliedEnergistics/Applied-Energistics-2)。其 GUI 素材保留 **CC BY-NC-SA 3.0 Unported**，版权 **© 2020 Ridanisaurus Rid；© 2013–2020 AlgorithmX2 et al.**；固定提交、素材对应关系及修改见随包的[来源与署名](<ae2/SOURCES.md>)和[许可证全文](<ae2/LICENSE.txt>)。
 
-### 混合及来源待确认的贴图
+### 历史混合与已移除的重复单图
 
-[interface_states.png](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/interface_states.png>) 同时使用 Modernity 与 AE2 图案，也有本地修改。分别标示来源和许可不等于为整张混合图集解决了授权；公开前应逐区域核实来源及适用条款，或拆分、替换相关素材。两张垂直按钮控件样图 `vertical_buttons_background.png` 和 `vertical_buttons_background_variant.png` 的来源和授权尚未确认，仅留作源码工作区参考，不复制到构建输出，也不内嵌到 DLL。核实或替换前，不应发布包含它们的包。
+历史版本的 `interface_states.png` 同时使用 Modernity 与 AE2 图案，也有本地修改。分别标示来源和许可不等于为整张旧混合图集解决了授权；若再分发含它的历史版本，仍须逐区域核实来源及适用条款。早先工作区遗留的两张垂直页签单图已删除，对应制作方式页签直接从 `nei_sprites.png` 裁切。
 
 ### GTNewHorizons NotEnoughItems（GTNH NEI）
 

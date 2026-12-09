@@ -8,7 +8,7 @@ from PIL import Image
 
 from generate_nexus_assets import export
 from scripts.nei_ui_preview import Preview, Rect, nine_slice
-from scripts.nei_ui_textures import BUNDLED, Textures
+from scripts.nei_ui_textures import ATLAS_GRID, BUNDLED, Textures
 
 
 class NeiArtworkTests(unittest.TestCase):
@@ -16,8 +16,10 @@ class NeiArtworkTests(unittest.TestCase):
         textures = Textures()
         known = {
             "recipe_background": ("gui/panels/recipe_background.png", (0, 0, 184, 174)),
-            "recipe_slot": ("gui/sprites/interface_states.png", (161, 209, 18, 18)),
-            "recipe_tab_candidate": ("gui/sprites/interface_states.png", (208, 112, 48, 47)),
+            "options": ("gui/sprites/nei_sprites.png", (64, 72, 32, 32)),
+            "options_cheat": ("gui/sprites/nei_sprites.png", (128, 72, 32, 32)),
+            "recipe_slot": ("gui/panels/recipe_slot.png", (0, 0, 18, 18)),
+            "recipe_tab_candidate": ("gui/sprites/nei_sprites.png", (48, 104, 48, 48)),
             "search_field_focused": ("gui/sprites/search_and_tooltip.png", (0, 0, 128, 12)),
         }
         for name, (source, (x, y, w, h)) in known.items():
@@ -27,6 +29,7 @@ class NeiArtworkTests(unittest.TestCase):
         self.assertIs(textures.frame("back"), textures.frame("back"))  # Caches like the skin.
         self.assertEqual(textures.frame("back").size, (8, 11))
         self.assertEqual(textures.frame("favorite").size, (14, 14))
+        self.assertEqual(textures.frame("favorite_selected").size, (14, 14))
         self.assertEqual(textures.frame("next").tobytes(), textures.frame("recipe_arrow").tobytes())
         self.assertNotIn("inventory", textures.frames)
         self.assertIsNone(textures.background("bookmarks"))
@@ -54,7 +57,7 @@ class NeiArtworkTests(unittest.TestCase):
             sheet.save(active / "gui/sprites/interface_states.png")
             self.assertEqual(Textures(plugin).frame("bookmark").getpixel((0, 0)), (70, 80, 90, 255))
 
-    def test_shipped_resource_packs_use_valid_frame_sizes_and_dark_tab_seams(self):
+    def test_shipped_resource_packs_use_valid_frame_sizes(self):
         textures = Textures()
         packs = BUNDLED.parents[3]
 
@@ -70,7 +73,11 @@ class NeiArtworkTests(unittest.TestCase):
             namespace, texture = entry["texture"].split(":", 1)
             self.assertEqual(namespace, "notenoughitems")
             x, y, w, h = entry["srcRect"]
-            with Image.open(root / "assets" / namespace / texture) as image:
+            path = root / "assets" / namespace / texture
+            if not path.is_file():
+                self.assertEqual(root.name, "modernity_dark", "Only the dark pack may inherit shared textures.")
+                path = (packs / "default") / "assets" / namespace / texture
+            with Image.open(path) as image:
                 self.assertEqual(image.format, "PNG")
                 self.assertGreaterEqual(min(x, y), 0)
                 self.assertLessEqual(x + w, image.width)
@@ -86,7 +93,29 @@ class NeiArtworkTests(unittest.TestCase):
                 read_frame(root, entry)
 
         root, dark = frames("modernity_dark")
-        self.assertTrue({"recipe_background", "recipe_tab_selected", "recipe_tab_candidate", "button", "button_hover", "recipe_slot"} <= dark.keys())
+        self.assertTrue({"recipe_background", "button", "button_hover"} <= dark.keys())
+        expected_search_texture = "notenoughitems:textures/gui/sprites/search_and_tooltip.png"
+        for key in ("search_field", "search_field_focused", "tooltip_background", "order_search", "order_search_focused"):
+            self.assertEqual(dark[key]["texture"], expected_search_texture)
+        # Both dark search boxes share the renamed text_field sheet: idle row 0, focused row 24.
+        self.assertEqual(dark["search_field"]["srcRect"], [0, 0, 128, 12])
+        self.assertEqual(dark["search_field_focused"]["srcRect"], [0, 24, 128, 12])
+        self.assertEqual(dark["order_search"]["srcRect"], [0, 0, 128, 12])
+        self.assertEqual(dark["order_search_focused"]["srcRect"], [0, 24, 128, 12])
+        self.assertFalse((root / "assets/notenoughitems/textures/gui/sprites/dark_search_and_tooltip.png").exists())
+        self.assertFalse((root / "assets/notenoughitems/textures/gui/sprites/order_search.png").exists())
+        self.assertFalse((BUNDLED.parents[5] / "assets/notenoughitems/textures/gui/controls").exists())
+        # Sheets whose artwork is reproducible from the four full atlases are gone, not duplicated.
+        for pack in ("default", "modernity_dark"):
+            for gone in ("order_terminal_controls.png", "order_terminal_sizes.png"):
+                self.assertFalse((packs / pack / "assets/notenoughitems/textures/gui/sprites" / gone).exists(),
+                                 f"{pack} must not keep the retired {gone}")
+        self.assertFalse((root / "assets/notenoughitems/textures/gui/panels/dark_recipe_slot.png").exists())
+        default_search = BUNDLED / "gui/sprites/search_and_tooltip.png"
+        dark_search = root / "assets/notenoughitems/textures/gui/sprites/search_and_tooltip.png"
+        self.assertNotEqual(dark_search.read_bytes(), default_search.read_bytes())
+        with Image.open(dark_search) as dark_sheet:
+            self.assertEqual(dark_sheet.size, (128, 128))
         images = {}
         for name, entry in dark.items():
             with self.subTest(pack="modernity_dark", frame=name):
@@ -97,10 +126,17 @@ class NeiArtworkTests(unittest.TestCase):
         panel = images["recipe_background"]
         fill = panel.getpixel((90, 60))
         self.assertLess(max(fill[:3]), 120, "Dark recipe panel must not reuse the light fill")
-        for tab in ("recipe_tab_selected", "recipe_tab_candidate"):
-            face = images[tab]
-            self.assertEqual(face.getpixel((0, 44)), panel.getpixel((9, 5)), "Tab highlight aligns with the panel rim")
-            self.assertEqual(face.crop((0, 45, 48, 47)).getcolors(), [(96, fill)], "Tab bottom rows join the panel fill")
+        self.assertEqual(images["search_field"].getpixel((0, 6)), (142, 142, 142, 255))
+        self.assertEqual(images["search_field"].getpixel((64, 1)), (20, 21, 29, 255))
+        self.assertEqual(images["search_field"].getpixel((64, 6)), (36, 38, 49, 255))
+        self.assertEqual(images["search_field_focused"].getpixel((0, 6)), (144, 182, 214, 255))
+        self.assertEqual(images["search_field_focused"].getpixel((64, 1)), (20, 21, 29, 255))
+        self.assertEqual(images["search_field_focused"].getpixel((64, 6)), (36, 38, 49, 255))
+        self.assertEqual(images["order_search"].tobytes(), images["search_field"].tobytes())
+        self.assertEqual(images["order_search_focused"].tobytes(), images["search_field_focused"].tobytes())
+        for name in textures.frames:
+            if textures.frames[name][0] in textures.sprite_priority:
+                self.assertNotIn(name, dark, "Built-in dark theme must use the same full sheets")
         for direction, tip in (("closed", 10), ("open", 6)):
             for suffix in ("", "_hover", "_disabled"):
                 face = images[f"dropdown_{direction}{suffix}"]
@@ -115,6 +151,49 @@ class NeiArtworkTests(unittest.TestCase):
             texture = default[name]["texture"].split(":", 1)[1]
             self.assertFalse((root / "assets/notenoughitems" / texture).exists(),
                              f"Unmapped {name} must fall back rather than crop a partial dark atlas")
+
+    def test_full_atlas_priority_and_invalid_frame_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = Path(tmp)
+            active = plugin / "resourcepacks/active/assets/notenoughitems/textures/gui/sprites"
+            active.mkdir(parents=True)
+            expected = Textures()
+            for name, size in zip(expected.sprite_priority, [(512, 512), (256, 256), (256, 256), (256, 256)], strict=True):
+                with Image.open(BUNDLED / name) as atlas:
+                    self.assertEqual(atlas.size, size)
+            primary, tabbed, ae2, modernity = (active / Path(name).name for name in expected.sprite_priority)
+            Image.new("RGBA", (256, 256), "red").save(primary)  # Incompatible canvas.
+            Image.new("RGBA", (256, 256), "green").save(tabbed)
+            Image.new("RGBA", (256, 256), "blue").save(ae2)
+            Image.new("RGBA", (256, 256), "yellow").save(modernity)
+            self.assertEqual(Textures(plugin).frame("recipe_tab_candidate").getpixel((0, 0)), (0, 128, 0, 255))
+            Image.new("RGBA", (512, 512), "red").save(primary)
+            self.assertEqual(Textures(plugin).frame("recipe_tab_candidate").getpixel((0, 0)), (255, 0, 0, 255))
+            self.assertEqual(Textures(plugin).frame("bookmark").getpixel((0, 0)), (255, 0, 0, 255))
+            Image.new("RGBA", (256, 256)).save(tabbed)
+            Image.new("RGBA", (512, 512)).save(primary)
+            self.assertEqual(Textures(plugin).frame("bookmark").getpixel((0, 0)), (0, 0, 255, 255))
+            self.assertEqual(Textures(plugin).frame("back").getpixel((0, 0)), (0, 0, 255, 255))
+            Image.new("RGBA", (256, 256), (255, 190, 170, 255)).save(ae2)
+            fallback = Textures(plugin)
+            self.assertEqual(fallback.frame("back").tobytes(), Textures().frame("back").tobytes())
+            self.assertTrue(fallback.manifest["back"]["resource"].endswith("ae2_states.png"))
+
+    def test_full_atlas_mappings_exclude_editor_placeholders(self):
+        textures = Textures()
+        used = set()
+        for name in textures.frames:
+            for path, kind, resource, (x, y, w, h) in textures.frame_candidates(name):
+                if resource not in textures.sprite_priority or kind != "repo-default":
+                    continue
+                with self.subTest(frame=name, atlas=resource), Image.open(path) as image:
+                    self.assertTrue(0 <= x < x + w <= image.width and 0 <= y < y + h <= image.height)
+                    crop = image.convert("RGBA").crop((x, y, x + w, y + h))
+                    ink = {pixel for _, pixel in crop.getcolors(w * h) if pixel[3]}
+                    self.assertTrue(ink)
+                    self.assertFalse(ink & ATLAS_GRID)
+                    used.add(resource)
+        self.assertEqual(used, set(textures.sprite_priority))
 
     def test_fixed_borders_and_panel_geometry(self):
         textures = Textures()

@@ -14,28 +14,95 @@ internal static class PatternOrderPlanner
     /// <summary>Returns the allocation and the matching execution route, including concrete ingredient pins.</summary>
     internal static BookmarkChainBalanceResult Plan(Catalog catalog, RecipePatternLibrary library, string outputId,
         int quantity, IReadOnlyDictionary<string, int>? available, out IReadOnlyList<BookmarkChainBalanceEntry> route,
-        IReadOnlyDictionary<string, int>? nearby = null)
+        IReadOnlyDictionary<string, int>? nearby = null) =>
+        Plan(catalog, library, outputId, quantity, available, out route, nearby, null);
+
+    internal static BookmarkChainBalanceResult Plan(Catalog catalog, RecipePatternLibrary library, string outputId,
+        int quantity, IReadOnlyDictionary<string, int>? available, out IReadOnlyList<BookmarkChainBalanceEntry> route,
+        IReadOnlyDictionary<string, int>? nearby, IReadOnlyCollection<string>? favoriteMaterials) =>
+        Plan(catalog, library, outputId, quantity, available, out route, nearby, favoriteMaterials, null);
+
+    internal static BookmarkChainBalanceResult Plan(Catalog catalog, RecipePatternLibrary library, string outputId,
+        int quantity, IReadOnlyDictionary<string, int>? available, out IReadOnlyList<BookmarkChainBalanceEntry> route,
+        IReadOnlyDictionary<string, int>? nearby, IReadOnlyCollection<string>? favoriteMaterials, Func<Recipe, bool>? canExecute)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (library == null) throw new ArgumentNullException(nameof(library));
         if (string.IsNullOrWhiteSpace(outputId)) throw new ArgumentException("An output ID is required.", nameof(outputId));
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
-        var calculation = new Calculation(catalog, library);
-        calculation.AddStock(available);
-        calculation.AddStock(nearby);
-        return calculation.Run(Catalog.ItemKey(outputId.Trim(), false), quantity, out route);
+        var favorites = favoriteMaterials?.Count > 0 ? new HashSet<string>(favoriteMaterials, Ids) : null;
+        string id = Catalog.ItemKey(outputId.Trim(), false);
+        var permissions = canExecute != null ? new Dictionary<Recipe, bool>() : null;
+        var calculation = Start(favorites, craftFavorites: true);
+        var result = calculation.Run(id, quantity, out route);
+        if (calculation.UsedPreference && !Ready(result))
+        {
+            // A locally craftable favorite can still spend the only input needed by a later
+            // sibling. Retry stock-only preferences, then the ordinary plan on pristine stock.
+            // Never replace a complete order with a speculative favorite route.
+            var stored = Start(favorites, craftFavorites: false).Run(id, quantity, out var storedRoute);
+            if (Ready(stored)) { route = storedRoute; return stored; }
+            var ordinary = Start(null, craftFavorites: false).Run(id, quantity, out var ordinaryRoute);
+            if (Ready(ordinary)) { route = ordinaryRoute; return ordinary; }
+        }
+        return result;
+
+        Calculation Start(HashSet<string>? preferred, bool craftFavorites)
+        {
+            var calc = new Calculation(catalog, library, preferred, craftFavorites, canExecute == null ? null : Permitted);
+            calc.AddStock(available);
+            calc.AddStock(nearby);
+            return calc;
+        }
+        bool Permitted(Recipe recipe)
+        {
+            if (!permissions!.TryGetValue(recipe, out bool allowed)) permissions[recipe] = allowed = canExecute!(recipe);
+            return allowed;
+        }
+        static bool Ready(BookmarkChainBalanceResult plan) => plan.Missing.Count == 0 && plan.Diagnostics.Count == 0;
     }
 
     private const double Epsilon = 1e-7;
     private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
 
-    private sealed class Calculation(Catalog catalog, RecipePatternLibrary library)
+    private sealed class Calculation(Catalog catalog, RecipePatternLibrary library, HashSet<string>? favorites,
+        bool craftFavorites, Func<Recipe, bool>? canExecute)
     {
+        // Trials only append steps/links and allocate stock or existing lots. Journal these
+        // few mutations instead of copying the whole inventory/plan for every candidate.
+        private readonly List<Action> _undo = new();
+        private int _trialDepth, _probes = 256, _splitBudget = 64;
+        internal bool UsedPreference { get; private set; }
+
+        private bool Trial(Func<bool> tryPlan, bool keep)
+        {
+            if (_probes-- <= 0) return false;
+            int undo = _undo.Count, steps = _steps.Count, links = _links.Count, issues = _diagnostics.Count;
+            int splits = _splitBudget;
+            _trialDepth++;
+            bool accepted = tryPlan();
+            if (!accepted || !keep)
+            {
+                for (int i = _undo.Count - 1; i >= undo; i--) _undo[i]();
+                _undo.RemoveRange(undo, _undo.Count - undo);
+                _steps.RemoveRange(steps, _steps.Count - steps);
+                _links.RemoveRange(links, _links.Count - links);
+                _diagnostics.RemoveRange(issues, _diagnostics.Count - issues);
+                _splitBudget = splits;
+            }
+            if (--_trialDepth == 0) _undo.Clear();
+            return accepted;
+        }
+
+        private bool CompleteSince(int steps, int issues) => _diagnostics.Count == issues &&
+            _steps.Skip(steps).All(s => (canExecute == null || canExecute(s.Recipe)) &&
+                s.Slots.All(slot => !slot.IsRequirement && slot.Allocation.Supplied + Epsilon >= slot.Units));
+
         private readonly Dictionary<string, double> _stock = new(Ids);
         private readonly Dictionary<string, Recipe?> _recipes = new(Ids);
         private readonly Dictionary<RecipeIngredient, IReadOnlyList<CatalogItem>> _candidates = new();
         private readonly Dictionary<string, List<Lot>> _products = new(Ids);
-        private readonly Dictionary<string, Allocation> _tools = new(Ids);
+        private readonly Dictionary<string, List<Allocation>> _tools = new(Ids);
         private readonly HashSet<Recipe> _active = new();
         private readonly List<Step> _steps = new();
         private readonly List<BookmarkChainBalanceLink> _links = new();
@@ -56,9 +123,9 @@ internal static class PatternOrderPlanner
         {
             // Always request fresh production at the root. Its material demands (including a
             // recycled target used as an ingredient) can still consume actual inventory.
-            Step? root = Produce(id, quantity, null, null);
+            var roots = Produce(id, quantity, null, null);
             var resultAllocation = new Allocation();
-            if (root != null) AllocateLots(root.Outputs, id, quantity, null, null, resultAllocation);
+            if (roots != null) AllocateLots(roots.SelectMany(s => s.Outputs), id, quantity, null, null, resultAllocation);
             else if (library.Find(id) == null) Issue(null, BookmarkChainDiagnosticCode.MissingRecipe, "order.diag.no_pattern", id);
 
             AssignRemainingCoproducts();
@@ -66,21 +133,31 @@ internal static class PatternOrderPlanner
             var missing = new List<BookmarkChainBalanceAmount>();
             var steps = BuildSteps();
             var slots = steps.SelectMany(step => step.Inputs);
-            foreach (var group in slots.GroupBy(slot => (slot.ItemId.ToUpperInvariant(), slot.IsCatalyst, slot.IsLiquid, slot.IsRequirement)))
+            RetainedToolBill.ShareMissingRequirements(catalog, slots);
+            foreach (var group in slots.GroupBy(slot => (slot.BillItemId.ToUpperInvariant(), slot.IsCatalyst, slot.IsLiquid, slot.IsRequirement)))
             {
                 var first = group.First();
-                double supplied = first.IsCatalyst ? group.Max(a => a.AvailableQuantity) : group.Sum(a => a.AvailableQuantity - a.PlannedSupply);
-                double toolProduction = first.IsCatalyst ? group.Max(a => a.PlannedSupply) : 0;
-                // Repeated retained slots reuse one tool. A tool that covers a low-condition
-                // slot cannot erase a deficit in a stricter slot with the same browse ID.
-                var limitingSlot = first.IsCatalyst ? group.OrderByDescending(a => a.Quantity - a.AvailableQuantity).First() : first;
-                double shortfall = first.IsCatalyst ? limitingSlot.Quantity - limitingSlot.AvailableQuantity : group.Sum(a => a.Quantity - a.AvailableQuantity);
+                double supplied, shortfall, toolProduction = 0;
+                if (first.IsCatalyst)
+                {
+                    var bill = RetainedToolBill.Count(group);
+                    first = bill.Representative;
+                    toolProduction = bill.Planned;
+                    supplied = bill.Stored + bill.Planned;
+                    shortfall = bill.Missing;
+                }
+                else
+                {
+                    supplied = group.Sum(a => a.AvailableQuantity - a.PlannedSupply);
+                    shortfall = group.Sum(BookmarkChainStatus.ShortageOf);
+                }
                 double quantityNeeded = supplied + shortfall;
                 if (quantityNeeded <= Epsilon) continue;
-                inputs.Add(new(first.ItemId, quantityNeeded, quantityNeeded, supplied, first.IsLiquid,
-                    first.IsRequirement, first.Ingredient, first.IngredientIndex, toolProduction));
+                var ingredient = first.SharedRequirement ?? first.Ingredient;
+                inputs.Add(new(first.BillItemId, quantityNeeded, quantityNeeded, supplied, first.IsLiquid,
+                    first.IsRequirement, ingredient, first.IngredientIndex, toolProduction));
                 if (shortfall > Epsilon)
-                    missing.Add(new(first.ItemId, shortfall, shortfall, 0, first.IsLiquid, first.IsRequirement, limitingSlot.Ingredient, limitingSlot.IngredientIndex));
+                    missing.Add(new(first.BillItemId, shortfall, shortfall, 0, first.IsLiquid, first.IsRequirement, ingredient, first.IngredientIndex));
             }
             bool liquid = id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase);
             double unmet = quantity - resultAllocation.Planned;
@@ -97,11 +174,12 @@ internal static class PatternOrderPlanner
                     return new BookmarkChainBalanceAmount(group.Key, units, units, 0, group.First().Output.IsLiquid);
                 }).OrderBy(a => a.ItemId, Ids).ToArray();
             route = _steps.Select(s => new BookmarkChainBalanceEntry(s.Primary, s.Batches, s.Recipe, true, s.Pins)).ToArray();
-            return new(new[] { new BookmarkChainBalanceAmount(id, quantity, quantity, 0, liquid, plannedSupply: resultAllocation.Planned) },
-                inputs, surplus, missing, steps, _diagnostics, root == null ? Array.Empty<int>() : new[] { root.Index }, _links);
+            return new BookmarkChainBalanceResult(
+                new[] { new BookmarkChainBalanceAmount(id, quantity, quantity, 0, liquid, plannedSupply: resultAllocation.Planned) },
+                inputs, surplus, missing, steps, _diagnostics, roots?.Select(s => s.Index).ToArray(), _links).WithOrderShortages();
         }
 
-        private Step? Produce(string key, double requested, RecipeIngredient? constraint, Step? consumer)
+        private List<Step>? Produce(string key, double requested, RecipeIngredient? constraint, Step? consumer)
         {
             var pattern = library.Find(key);
             if (pattern == null) return null;
@@ -119,28 +197,82 @@ internal static class PatternOrderPlanner
                 return null;
             }
             double yield = recipe.Outputs.Where(o => Ids.Equals(o.BrowseId, key) && o.Amount > 0 && Allows(constraint, o)).Sum(o => (double)o.Amount);
-            if (yield <= 0) return null;
+            if (yield <= 0)
+            {
+                Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "order.diag.recipe_unavailable", key);
+                return null;
+            }
             double batches = Math.Ceiling((requested - Epsilon) / yield);
             if (batches < 1 || batches > 1_000_000)
             {
                 Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.batch_count_limited", key);
                 return null;
             }
-            var step = new Step(_steps.Count, key, recipe, (int)batches);
-            _steps.Add(step);
             _active.Add(recipe);
-            // Specific slots have first claim on their material before a flexible slot chooses a sample.
-            foreach (int index in Enumerable.Range(0, recipe.Inputs.Count).OrderBy(i => recipe.Inputs[i].MatchesAny))
-                PlanSlot(step, index);
-            _active.Remove(recipe);
-            foreach (var output in recipe.Outputs.Where(o => o.Amount > 0))
+            var made = new List<Step>();
+            int favoriteSlots = batches > 1 && favorites != null ? recipe.Inputs.Count(i => !i.IsCatalyst && i.MatchesAny &&
+                Candidates(i).Any(c => favorites.Contains(c.BrowseId))) : 0;
+            int flexibleSlots = favoriteSlots > 0 ? recipe.Inputs.Count(i => !i.IsCatalyst && i.MatchesAny) : 0;
+            int left = (int)batches;
+            while (left > 0 && _steps.Count < 2048)
             {
-                var lot = new Lot(step, output);
-                step.Outputs.Add(lot);
-                if (!_products.TryGetValue(output.BrowseId, out var lots)) _products.Add(output.BrowseId, lots = new());
-                lots.Add(lot);
+                int count = left;
+                if (favoriteSlots > 0 && left > 1 && _splitBudget > 0 && _probes > 1)
+                {
+                    // A route entry uses one pin vector for *every* batch. If a smaller run
+                    // can fill more slots (or use more favorites), find the longest such run.
+                    var all = RunScore(left);
+                    if ((all.Filled < flexibleSlots || all.Preferred < favoriteSlots) && RunScore(1) is var first && first.CompareTo(all) > 0)
+                    {
+                        int lo = 1, hi = left;
+                        while (hi - lo > 1 && _probes > 1)
+                        {
+                            int mid = lo + (hi - lo) / 2;
+                            if (RunScore(mid).CompareTo(first) >= 0) lo = mid; else hi = mid;
+                        }
+                        count = lo;
+                        _splitBudget--;
+                    }
+                }
+                made.Add(Batch(count));
+                left -= count;
             }
-            return step;
+            if (left > 0) Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.expansion_depth_limit", key);
+            _active.Remove(recipe);
+            return made;
+
+            (int Filled, int Preferred) RunScore(int count)
+            {
+                (int filled, int preferred) score = (-1, -1);
+                Trial(() =>
+                {
+                    var s = Batch(count);
+                    var filled = s.Slots.Where(slot => !slot.Ingredient.IsCatalyst && slot.Ingredient.MatchesAny &&
+                        !slot.IsRequirement && slot.Allocation.Supplied + Epsilon >= slot.Units).ToArray();
+                    score = (filled.Length, filled.Count(slot => favorites!.Contains(slot.Key)));
+                    return true;
+                }, keep: false);
+                return score;
+            }
+
+            Step Batch(int count)
+            {
+                var step = new Step(_steps.Count, key, recipe, count, consumer == null);
+                _steps.Add(step);
+                // Specific slots have first claim on their material before a flexible slot chooses a sample.
+                // Let material dependencies publish their coproducts before expanding a tool recipe.
+                foreach (int index in Enumerable.Range(0, recipe.Inputs.Count).OrderBy(i => recipe.Inputs[i].IsCatalyst)
+                    .ThenBy(i => recipe.Inputs[i].MatchesAny).ThenByDescending(i => recipe.Inputs[i].MinimumCondition)
+                    .ThenByDescending(i => recipe.Inputs[i].NoMaxCondition))
+                    PlanSlot(step, index);
+                foreach (var output in recipe.Outputs.Where(o => o.Amount > 0))
+                {
+                    var lot = new Lot(step, output);
+                    step.Outputs.Add(lot);
+                    Append(_products, output.BrowseId, lot);
+                }
+                return step;
+            }
         }
 
         private void PlanSlot(Step step, int index)
@@ -154,60 +286,151 @@ internal static class PatternOrderPlanner
             double units = ingredient.IsCatalyst ? 1 : ingredient.MatchesAny && !ingredient.IsLiquid && ingredient.QualityId.Length > 0
                 ? step.Batches : (double)ingredient.Amount * step.Batches;
             if (units <= Epsilon) return;
-            string key = ingredient.BrowseId;
-            bool requirement = ingredient.MatchesAny;
-            if (requirement && Choose(ingredient, units) is { } chosen)
+            if (ingredient.MatchesAny && favorites != null && Candidates(ingredient).Any(c => favorites.Contains(c.BrowseId)))
             {
-                key = chosen.BrowseId;
-                units = Cost(ingredient, chosen, units);
-                step.Pins[index] = key;
-                requirement = false;
-            }
-            var slot = new Slot(index, ingredient, key, units, requirement);
-            step.Slots.Add(slot);
-            if (requirement)
-            {
-                Issue(step, BookmarkChainDiagnosticCode.RequirementUnresolved, "chain.diag.no_concrete_item", key);
+                // A producer with missing inputs still emits *planned* lots for the normal
+                // shortage preview. Such a lot alone is not evidence a soft choice can run.
+                UsedPreference = true;
+                var ranked = Ranked(ingredient, units).ToArray();
+                foreach (var c in ranked.OrderByDescending(c => favorites.Contains(c.Item.BrowseId)))
+                {
+                    var slot = Bound(c.Item);
+                    if (c.Fraction >= 1 - Epsilon)
+                    {
+                        Supply(step, slot);
+                        Bind(slot);
+                        return;
+                    }
+                    if (!c.CanProduce || (!craftFavorites && favorites.Contains(slot.Key))) continue;
+                    int start = _steps.Count, issues = _diagnostics.Count;
+                    if (Trial(() =>
+                    {
+                        Supply(step, slot);
+                        return slot.Allocation.Supplied + Epsilon >= slot.Units && CompleteSince(start, issues);
+                    }, keep: true))
+                    {
+                        Bind(slot);
+                        return;
+                    }
+                }
+                // No complete choice. Keep the honest shortage for the best *existing*
+                // material. Don't leave an unmakeable optional favorite or its inputs in the bill.
+                var partial = ranked.Where(c => c.Fraction > 0).OrderByDescending(c => favorites.Contains(c.Item.BrowseId)).FirstOrDefault();
+                if (partial.Item != null)
+                {
+                    var slot = Bound(partial.Item);
+                    // The production trial already failed. Count only existing supply here so a
+                    // speculative lot can't make an oversized run look fully funded to RunScore.
+                    Supply(step, slot, produce: false);
+                    Bind(slot);
+                    return;
+                }
+                // With no feasible supply left, the ordinary non-favorite encoded route can
+                // still explain the real raw-material shortage rather than a phantom favorite.
+                var ordinary = ranked.FirstOrDefault(c => !favorites.Contains(c.Item.BrowseId));
+                if (ordinary.Item != null)
+                {
+                    var slot = Bound(ordinary.Item);
+                    Supply(step, slot);
+                    Bind(slot);
+                    return;
+                }
+                step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true));
                 return;
             }
-            if (ingredient.IsCatalyst && _tools.TryGetValue(key, out var tool) && tool.Supplied >= units &&
-                tool.Sources.All(source => Allows(ingredient, source.Lot.Output)))
+            if (ingredient.MatchesAny)
             {
-                slot.Allocation = tool;
-                LinkAllocation(tool, key, step);
+                var chosen = Ranked(ingredient, units).FirstOrDefault().Item;
+                if (chosen == null)
+                {
+                    step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true));
+                    return;
+                }
+                var slot = Bound(chosen);
+                Supply(step, slot);
+                Bind(slot);
+            }
+            else
+            {
+                var slot = new Slot(index, ingredient, ingredient.BrowseId, units, requirement: false);
+                Supply(step, slot);
+                step.Slots.Add(slot);
+            }
+            Slot Bound(CatalogItem item) => new(index, ingredient, item.BrowseId, Cost(ingredient, item, units), requirement: false);
+            void Bind(Slot slot) { step.Pins[index] = slot.Key; step.Slots.Add(slot); }
+        }
+
+        private void Supply(Step step, Slot slot, bool produce = true)
+        {
+            string key = slot.Key;
+            var ingredient = slot.Ingredient;
+            double units = slot.Units;
+            if (ingredient.IsCatalyst && Reusable(key, ingredient) is { } tool)
+            {
+                Reuse(tool, slot, step);
                 return;
             }
             var allocation = slot.Allocation;
             allocation.Stored = Math.Min(units, Physical(key));
             if (allocation.Stored > 0)
             {
+                if (_trialDepth > 0) { double previous = _stock[key]; _undo.Add(() => _stock[key] = previous); }
                 _stock[key] -= allocation.Stored;
-                _links.Add(new(null, step.Index, key, allocation.Stored, true));
+                _links.Add(new(null, step.Index, key, allocation.Stored, true) { IsCatalyst = ingredient.IsCatalyst });
             }
             if (_products.TryGetValue(key, out var lots)) AllocateLots(lots, key, units, ingredient, step, allocation);
             double remaining = units - allocation.Supplied;
-            if (remaining > Epsilon && Produce(key, remaining, ingredient, step) is { } producer)
-                AllocateLots(producer.Outputs, key, units, ingredient, step, allocation);
-            if (ingredient.IsCatalyst && allocation.Supplied >= units) _tools[key] = allocation;
+            if (produce && remaining > Epsilon && Produce(key, remaining, ingredient, step) is { } producer)
+                AllocateLots(producer.SelectMany(s => s.Outputs), key, units, ingredient, step, allocation);
+            if (ingredient.IsCatalyst && allocation.Supplied >= units) Retain(key, allocation);
         }
 
-        private CatalogItem? Choose(RecipeIngredient ingredient, double units)
+        private Allocation? Reusable(string key, RecipeIngredient ingredient, Func<Lot, bool>? usable = null) =>
+            _tools.TryGetValue(key, out var tools) ? tools.FirstOrDefault(tool =>
+                tool.Sources.All(s => Allows(ingredient, s.Lot.Output) && (usable == null || usable(s.Lot)))) : null;
+
+        private void Retain(string key, Allocation allocation) => Append(_tools, key, allocation);
+
+        private void Append<T>(Dictionary<string, List<T>> map, string key, T value)
+        {
+            bool existing = map.TryGetValue(key, out var list);
+            if (!existing) map.Add(key, list = new());
+            list!.Add(value);
+            if (_trialDepth > 0) _undo.Add(() => { list.RemoveAt(list.Count - 1); if (!existing) map.Remove(key); });
+        }
+
+        private IReadOnlyList<CatalogItem> Candidates(RecipeIngredient ingredient)
         {
             if (!_candidates.TryGetValue(ingredient, out var candidates))
                 _candidates.Add(ingredient, candidates = catalog.GetMatchingItems(ingredient));
-            return candidates.Select(candidate =>
+            return candidates;
+        }
+
+        private IEnumerable<(CatalogItem Item, double Fraction, bool CanProduce)> Ranked(RecipeIngredient ingredient, double units)
+        {
+            return Candidates(ingredient).Select(candidate =>
                 {
                     string id = candidate.BrowseId;
                     double usable = Physical(id);
-                    if (ingredient.IsCatalyst && _tools.TryGetValue(id, out var tool) && tool.Sources.All(s => Allows(ingredient, s.Lot.Output)))
+                    if (ingredient.IsCatalyst && Reusable(id, ingredient) is { } tool)
                         usable += tool.Supplied;
                     if (_products.TryGetValue(id, out var lots)) usable += lots.Where(lot => Allows(ingredient, lot.Output)).Sum(lot => lot.Free);
                     bool canProduce = library.Find(id) is { } p && Resolve(id, p) is { } recipe && !_active.Contains(recipe) &&
+                        (_trialDepth == 0 || canExecute == null || canExecute(recipe)) &&
                         recipe.Outputs.Any(o => o.Amount > 0 && Ids.Equals(o.BrowseId, id) && Allows(ingredient, o));
                     return (Item: candidate, Fraction: usable / Cost(ingredient, candidate, units), CanProduce: canProduce);
                 }).Where(c => c.Fraction > 0 || c.CanProduce)
                 .OrderByDescending(c => c.Fraction >= 1 - Epsilon).ThenByDescending(c => c.CanProduce)
-                .ThenByDescending(c => c.Fraction).ThenBy(c => c.Item.BrowseId, Ids).Select(c => c.Item).FirstOrDefault();
+                .ThenByDescending(c => c.Fraction)
+                .ThenByDescending(c => ingredient.IsCatalyst && c.Fraction == 0 && c.CanProduce ? ToolCoverage(c.Item) : 0)
+                .ThenBy(c => c.Item.BrowseId, Ids);
+
+            // Between equally unstocked encoded tools, prefer a real output that can also serve
+            // the parent(s) we're making. E.g. don't reserve a flimsy knife for cutting and
+            // then make another knife (consumed) to build a cutting + hammering digging tool.
+            int ToolCoverage(CatalogItem item) => _recipes[item.BrowseId]!.Outputs
+                .Where(o => o.Amount > 0 && Ids.Equals(o.BrowseId, item.BrowseId) && Allows(ingredient, o))
+                .Max(o => _active.Sum(r => r.Inputs.Count(i => i.IsCatalyst && i.Matches(item) && Allows(i, o))));
         }
 
         private static double Cost(RecipeIngredient ingredient, CatalogItem candidate, double units) =>
@@ -221,11 +444,16 @@ internal static class PatternOrderPlanner
                 if (units - allocation.Supplied <= Epsilon) break;
                 if (lot.Free <= Epsilon || !Ids.Equals(key, lot.Output.BrowseId) || !Allows(ingredient, lot.Output)) continue;
                 double take = Math.Min(lot.Free, units - allocation.Supplied);
+                if (_trialDepth > 0) { double previous = lot.Free; _undo.Add(() => lot.Free = previous); }
                 lot.Free -= take;
-                if (consumer == null) lot.Reserved += take;
+                if (consumer == null)
+                {
+                    if (_trialDepth > 0) { double previous = lot.Reserved; _undo.Add(() => lot.Reserved = previous); }
+                    lot.Reserved += take;
+                }
                 allocation.Planned += take;
                 allocation.Sources.Add((lot, take));
-                _links.Add(new(lot.Step.Index, consumer?.Index, key, take, false));
+                _links.Add(new(lot.Step.Index, consumer?.Index, key, take, false) { IsCatalyst = ingredient?.IsCatalyst == true });
             }
         }
 
@@ -240,13 +468,40 @@ internal static class PatternOrderPlanner
             foreach (var step in _steps)
             foreach (var slot in step.Slots)
             {
-                if (slot.IsRequirement || slot.Units - slot.Allocation.Supplied <= Epsilon || !_products.TryGetValue(slot.Key, out var lots)) continue;
+                if (slot.IsRequirement)
+                {
+                    // Generic retained slots may not have had a concrete sample before a later
+                    // branch published its coproduct. Never bind to a speculative cyclic output.
+                    var sample = slot.Ingredient.IsCatalyst ? _candidates[slot.Ingredient].FirstOrDefault(c =>
+                        Reusable(c.BrowseId, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) != null ||
+                        (_products.TryGetValue(c.BrowseId, out var products) && products.Any(lot => lot.Free >= 1 &&
+                            Allows(slot.Ingredient, lot.Output) && !WouldCycle(lot.Step.Index, step.Index)))) : null;
+                    if (sample == null)
+                    {
+                        Issue(step, BookmarkChainDiagnosticCode.RequirementUnresolved, "chain.diag.no_concrete_item", slot.Key);
+                        continue;
+                    }
+                    step.Pins[slot.Index] = slot.Key = sample.BrowseId;
+                    slot.IsRequirement = false;
+                }
+                if (slot.Units - slot.Allocation.Supplied <= Epsilon) continue;
+                if (slot.Ingredient.IsCatalyst && Reusable(slot.Key, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) is { } tool)
+                {
+                    Reuse(tool, slot, step);
+                    foreach (var source in tool.Sources) dependencies[step.Index].Add(source.Lot.Step.Index);
+                    continue;
+                }
+                if (!_products.TryGetValue(slot.Key, out var lots)) continue;
                 foreach (var lot in lots)
                 {
                     if (lot.Free <= Epsilon || !Allows(slot.Ingredient, lot.Output) || WouldCycle(lot.Step.Index, step.Index)) continue;
                     AllocateLots(new[] { lot }, slot.Key, slot.Units, slot.Ingredient, step, slot.Allocation);
                     dependencies[step.Index].Add(lot.Step.Index);
-                    if (slot.Units - slot.Allocation.Supplied <= Epsilon) break;
+                    if (slot.Units - slot.Allocation.Supplied <= Epsilon)
+                    {
+                        if (slot.Ingredient.IsCatalyst) Retain(slot.Key, slot.Allocation);
+                        break;
+                    }
                 }
             }
 
@@ -266,11 +521,16 @@ internal static class PatternOrderPlanner
             }
         }
 
-        private void LinkAllocation(Allocation retained, string key, Step consumer)
+        private void Reuse(Allocation retained, Slot slot, Step consumer)
         {
-            if (retained.Stored > 0) _links.Add(new(null, consumer.Index, key, retained.Stored, true));
-            foreach (var source in retained.Sources)
-                _links.Add(new(source.Lot.Step.Index, consumer.Index, key, source.Units, false));
+            // One transfer to each consumer, not one transfer for each matching slot.
+            if (!consumer.Slots.Any(s => ReferenceEquals(s.Allocation, retained)))
+            {
+                if (retained.Stored > 0) _links.Add(new(null, consumer.Index, slot.Key, retained.Stored, true) { IsCatalyst = true });
+                foreach (var source in retained.Sources)
+                    _links.Add(new(source.Lot.Step.Index, consumer.Index, slot.Key, source.Units, false) { IsCatalyst = true });
+            }
+            slot.Allocation = retained;
         }
 
         private IReadOnlyList<BookmarkChainBalanceStep> BuildSteps()
@@ -290,7 +550,7 @@ internal static class PatternOrderPlanner
                 foreach (int producer in incoming[step.Index]) Visit(_steps[producer]);
                 ordered.Add(new(step.Index, step.Recipe, step.Batches, step.Slots.OrderBy(s => s.Index).Select(s => s.ToAmount()).ToArray(),
                     step.Outputs.Select(l => new BookmarkChainBalanceAmount(l.Output.BrowseId, l.Gross, l.Free + l.Reserved, 0, l.Output.IsLiquid)).ToArray(),
-                    isResult: step.Index == 0));
+                    isResult: step.IsResult));
             }
         }
 
@@ -307,8 +567,9 @@ internal static class PatternOrderPlanner
                 (!ingredient.NoMaxCondition || output.Condition < .991f))));
     }
 
-    private sealed class Step(int index, string primary, Recipe recipe, int batches)
+    private sealed class Step(int index, string primary, Recipe recipe, int batches, bool isResult)
     {
+        internal readonly bool IsResult = isResult;
         internal readonly int Index = index, Batches = batches;
         internal readonly string Primary = primary;
         internal readonly Recipe Recipe = recipe;
@@ -336,11 +597,12 @@ internal static class PatternOrderPlanner
     {
         internal int Index { get; } = index;
         internal RecipeIngredient Ingredient { get; } = ingredient;
-        internal string Key { get; } = key;
+        internal string Key { get; set; } = key;
         internal double Units { get; } = units;
-        internal bool IsRequirement { get; } = requirement;
+        internal bool IsRequirement { get; set; } = requirement;
         internal Allocation Allocation = new();
-        internal BookmarkChainBalanceAmount ToAmount() => new(Key, Units, Units - Allocation.Planned, Allocation.Supplied,
-            Ingredient.IsLiquid, IsRequirement, Ingredient, Index, Allocation.Planned);
+        internal BookmarkChainBalanceAmount ToAmount() => new(Key, Units, Ingredient.IsCatalyst ? Units - Allocation.Supplied : Units - Allocation.Planned,
+            Allocation.Supplied, Ingredient.IsLiquid, IsRequirement, Ingredient, Index, Allocation.Planned)
+            { RetainedCopy = Ingredient.IsCatalyst ? Allocation : null };
     }
 }

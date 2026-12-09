@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using NotEnoughItems;
+using Formula = NotEnoughItems.Recipe;
 
 internal static class NativeMissingToolTests
 {
@@ -32,7 +33,8 @@ internal static class NativeMissingToolTests
             Locale.currentLang = new Language();
             Item.SetupItems();
             Recipes.SetUpRecipes();
-            Verify(new Catalog(), New("RecipePatternLibrary", temp.FullName));
+            if (Environment.GetEnvironmentVariable("NEI_ENUM_NATIVE") == "1") EnumerateInstalled(new Catalog());
+            else Verify(new Catalog(), New("RecipePatternLibrary", temp.FullName));
         }
         finally
         {
@@ -42,6 +44,46 @@ internal static class NativeMissingToolTests
             ItemLootPool.pool = oldPool;
             temp.Delete(recursive: true);
         }
+    }
+
+    private static void EnumerateInstalled(Catalog catalog)
+    {
+        string? directory = FindInstalledPatternDirectory();
+        Check(directory != null, "Installed pattern library was not found for read-only enumeration.");
+        object library = New("RecipePatternLibrary", directory!);
+        Check((bool)library.GetType().GetMethod("Reload", Members)!.Invoke(library, null)!,
+            "Installed pattern library could not be read: " + string.Join(" | ", Prop<IEnumerable>(library, "Issues").Cast<object>()));
+        var planner = PluginType("PatternOrderPlanner").GetMethods(Static).Single(m => m.Name == "Plan" && m.GetParameters().Length == 5);
+        var patterns = Prop<IEnumerable>(library, "Patterns").Cast<object>().ToArray();
+        Console.WriteLine($"NATIVE PATTERN ENUMERATION count={patterns.Length} directory={directory}");
+        foreach (var pattern in patterns)
+        {
+            string output = Prop<string>(pattern, "OutputId");
+            object plan = planner.Invoke(null, [catalog, library, output, 1, new Dictionary<string, int>()])!;
+            var hits = Rows(plan, "Missing").Where(row => Prop<bool>(row, "IsRequirement") &&
+                Prop<bool>(row, "IsCatalyst") && Prop<double>(row, "Quantity") > 1).ToArray();
+            if (hits.Length == 0) continue;
+            Console.WriteLine($"NATIVE HIT output={output} missing={string.Join(", ", hits.Select(row => $"{Id(row)} x{Prop<double>(row, "Quantity"):R}"))}");
+            foreach (object step in Rows(plan, "Steps"))
+            {
+                var recipe = Prop<Formula>(step, "Recipe");
+                Console.WriteLine($"  STEP {recipe.Id} batches={Prop<int>(step, "Batches")}");
+                foreach (object input in Rows(step, "Inputs"))
+                    Console.WriteLine($"    INPUT {Id(input)} catalyst={Prop<bool>(input, "IsCatalyst")} requirement={Prop<bool>(input, "IsRequirement")} qty={Prop<double>(input, "Quantity"):R}");
+            }
+        }
+    }
+
+    private static string? FindInstalledPatternDirectory()
+    {
+        string? configured = Environment.GetEnvironmentVariable("NEI_NATIVE_PATTERN_DIR");
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(Path.Combine(configured, "patterns.json"))) return configured;
+        for (DirectoryInfo? current = new(AppContext.BaseDirectory); current != null; current = current.Parent)
+        {
+            string candidate = Path.Combine(current.FullName, "BepInEx", "plugins", "NotEnoughItems", "Patterns");
+            if (File.Exists(Path.Combine(candidate, "patterns.json"))) return candidate;
+        }
+        return null;
     }
 
     private static void Verify(Catalog catalog, object library)
@@ -74,8 +116,10 @@ internal static class NativeMissingToolTests
             "One tube from the two-tube batch is consumed; the spare satisfies the separate hammering 0.2 slot.");
         var book = New("BookmarkBook");
         var saved = PluginType("OrderShortageBookmarks").GetMethod("Sync", Static)!.Invoke(null, [book, "0", "item:lockpickingkit", 1, absent]);
-        Check(saved!.ToString() == "NoShortages" && ((IList)book.GetType().GetField("Entries", Members)!.GetValue(book)!).Count == 0,
-            "A generic missing cutter must not create a shopping bookmark for an arbitrary knife.");
+        var entries = (IList)book.GetType().GetField("Entries", Members)!.GetValue(book)!;
+        Check(saved!.ToString() == "Changed" && entries.Count == 1 &&
+            Prop<string>(entries[0]!, "Id") == "quality:cutting:item:1" && Prop<bool>(entries[0]!, "IsRequirement"),
+            "Bookmark the single cutting requirement without picking an arbitrary knife.");
 
         stock["flimsyknife"] = 1;
         var carried = Plan();

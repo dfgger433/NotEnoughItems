@@ -21,9 +21,12 @@ internal static class MissingMaterialSpawnPolicy
         float? bottleCapacity = null;
         foreach (var rows in entries.Where(entry => entry.Quantity != 0).GroupBy(entry => entry.Id, StringComparer.OrdinalIgnoreCase))
         {
-            if (!catalog.TryGetItem(rows.Key, out var item) || item.IsVirtual ||
+            if (rows.Key != null && (rows.Key.StartsWith("quality:", StringComparison.OrdinalIgnoreCase) ||
+                rows.Key.StartsWith("tag:", StringComparison.OrdinalIgnoreCase)))
+                return text("chain.spawn.choose_material", Array.Empty<object>());
+            if (string.IsNullOrEmpty(rows.Key) || !catalog.TryGetItem(rows.Key, out var item) || item.IsVirtual ||
                 item.Kind is not (CatalogItemKind.Item or CatalogItemKind.Liquid))
-                return text("chain.spawn.unsupported_item", new object[] { rows.Key });
+                return text("chain.spawn.unsupported_item", new object[] { rows.Key ?? string.Empty });
 
             double units = rows.Sum(row => row.Quantity);
             if (item.IsLiquid)
@@ -64,7 +67,7 @@ internal static class MissingMaterialSpawnPolicy
             bool liquid = rows.First().IsLiquid;
             var kind = liquid ? CatalogItemKind.Liquid : CatalogItemKind.Item;
             if (!catalog.TryGetItem(rows.Key, out var item) || item.Kind != kind || item.IsVirtual || rows.Any(row => row.IsLiquid != liquid))
-                return text("chain.spawn.unsupported_item", new object[] { rows.Key });
+                return text("chain.spawn.unsupported_item", new object[] { rows.Key ?? string.Empty });
 
             // The summary retains only the first ingredient for each ID. Check each
             // short slot so a later damaged-only slot cannot be masked by the first.

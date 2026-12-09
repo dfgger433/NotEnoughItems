@@ -22,6 +22,12 @@ internal sealed partial class NeiWindow
     internal bool TryLookupPropertyAt(Vector2 pointer)
     {
         if (DialogOpen || _layoutEditing || PropertyQuery(ItemTargetAt(pointer).Property) is not { } property) return false;
+        OpenPropertyQuery(property);
+        return true;
+    }
+
+    private void OpenPropertyQuery(RecipeIngredient property)
+    {
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("lookup", $"phase=property quality={NeiDiagnostics.Value(property.QualityId)} tag={NeiDiagnostics.Value(property.RequiredTag)} liquid={property.IsLiquid}");
         if (!_open || !SameProperty(_propertyQuery, property))
@@ -29,7 +35,6 @@ internal sealed partial class NeiWindow
             OpenView(null, usage: false);
             _propertyQuery = property;
         }
-        return true;
     }
 
     private void DrawPropertyResults(RecipePanelLayout panel, RecipeIngredient property)

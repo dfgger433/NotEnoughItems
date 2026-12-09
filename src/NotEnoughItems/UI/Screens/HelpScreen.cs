@@ -62,12 +62,10 @@ internal static class HelpGuide
                     {
                         Row(BookmarkSlotAlert.Missing, "help.chains.legend_group_missing"),
                         Row(BookmarkSlotAlert.Ready, "help.chains.legend_group_ready"),
-                        Row(BookmarkSlotAlert.BlockedUpstream, "help.chains.legend_item_upstream"),
-                        Row(BookmarkSlotAlert.None, "help.chains.legend_group_satisfied"),
                     }),
                 new HelpSection(T("help.chains.locate_heading"),
                     T("help.chains.locate_body")),
-                new HelpSection(T("order.mode.enter"), T("order.help")),
+                new HelpSection(T("order.mode.enter"), T("order.help", bookmarkKey)),
                 new HelpSection(T("help.chains.order_heading"),
                     T("help.chains.order_body", bookmarkKey)),
             },
@@ -78,7 +76,7 @@ internal static class HelpGuide
                 new HelpSection(T("help.crafting.pull_heading"),
                     T("help.crafting.pull_body")),
                 new HelpSection(T("help.crafting.cheat_heading"),
-                    T("help.crafting.cheat_body")),
+                    T("help.crafting.cheat_body", T("options.debug.spawn_missing_materials"))),
             },
         };
     }

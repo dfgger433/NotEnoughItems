@@ -4,6 +4,222 @@
 
 ---
 
+## 0.3.24
+
+### English
+- Fixed the bookmark key not removing bookmarks inside a folded group such as the bottom shortage bracket: the bookmark key now removes the hovered bookmark, Shift plus the bookmark key still removes the whole group, and the hover hint lists both actions.
+
+### 中文
+- 修复收起的书签分组（例如书签栏底部的缺料组）里按书签键无法移除书签的问题：书签键现在删除悬停的那条书签，Shift＋书签键仍删除整组书签，悬停提示会同时列出这两个操作。
+
+## 0.3.23
+
+### English
+- Fixed the catalog's Inventory Rule Sorter option failing and disappearing when the catalog contained native items with a floating-point weight. The weight is now widened to the double value the sorting API expects. The option is also labelled with the mod name.
+
+### 中文
+- 修复物品目录的 Inventory Rule Sorter 排序选项在目录包含带浮点重量的原生物品时排序失败并从列表消失的问题：现在会先把游戏物品的浮点重量转换为排序接口需要的双精度值。选项名称也直接改为「Inventory Rule Sorter」。
+
+## 0.3.22
+
+### English
+- Fixed an enabled crafting chain turning white and becoming indistinguishable from a plain bookmark group when its targets were already stocked. Chain brackets, bookmark slots, chain tips, the dependency tree and plan previews now use only red and green: red marks a shortage or a step that cannot complete, while green covers directly craftable steps, stock-covered items and steps waiting for an upstream recipe. Plain bookmark groups keep their uncoloured look.
+
+### 中文
+- 修复启用合成链后整组括号或已满足的格子会变回白色、与普通书签分组难以区分的问题。合成链的括号、书签格、悬浮提示、依赖树和计划预览现在只使用红色和绿色：红色表示缺料或无法完成，绿色表示可直接制作、库存已满足或等待上游配方；普通书签分组仍保持无状态配色。
+
+## 0.3.21
+
+### English
+- Fixed the recipe-grid slot binding: all nine recipe cells now crop the bundled original 18×18 `panels/recipe_slot.png` with its one-pixel border, instead of stretching the 20×21 state-atlas button face that made the grid lines and seams misalign.
+- Fixed the dark-theme recipe search box: it now binds the renamed dark `text_field.png` sheet (`search_and_tooltip.png`) idle row `[0, 0, 128, 12]` and focused row `[0, 24, 128, 12]`, matching the order-terminal search box and showing the blue focus border instead of a near-black groove without focus feedback.
+- Removed standalone sheets already covered by the four full atlases: `order_terminal_controls.png` and `order_terminal_sizes.png` in both themes, plus the dark `dark_recipe_slot.png`. Sort, size and reload icons crop the matching `ae2_states.png` frames pixel by pixel; the four-slot rail remains the only standalone terminal sheet as `gui/sprites/order_terminal_rail.png` (21×94), and dark variants are now derived by the load-time palette, which also maps the light middle tone.
+- Fixed Shift-clicking a material in a missing-material bookmark's candidate list opening that material's recipe instead of selecting it. The material is now saved on the unresolved requirement and shown as a concrete item, clicking it again restores automatic selection, and Shift+wheel cycles the candidates.
+- Once a requirement has a chosen material, pulling and spawning use that item and its converted quantity (liquids scale by the candidate's quality strength), and refreshing the shortage list keeps the saved choice.
+
+### 中文
+- 修复配方格线绑定错误：九个配方槽位现在裁切随包的原版 18×18 `panels/recipe_slot.png`，保留其 1 像素边框；此前误绑 Modernity 状态图集的 20×21 按钮面，拉伸后格线和中缝对不齐。
+- 修复深色材质的配方窗搜索框：改绑 `search_and_tooltip.png`（即深色 `text_field.png`）的常态行 `[0, 0, 128, 12]` 与聚焦行 `[0, 24, 128, 12]`，与下单搜索框一致，聚焦时能看到蓝色边框，不再显示成近黑色凹槽且无聚焦提示。
+- 删除已由四张完整图集覆盖的独立贴图：亮色与暗色 `order_terminal_controls.png`、`order_terminal_sizes.png`，以及暗色 `dark_recipe_slot.png`。排序、尺寸与刷新图标改为裁切 `ae2_states.png` 对应帧（逐像素一致），四槽侧栏底座保留为唯一独立文件 `gui/sprites/order_terminal_rail.png`（21×94）；暗色改为读取时套用调色板生成，并补齐像素断言。
+- 修复在缺料书签的候选列表里按住 Shift 点击材料时直接打开该材料配方、而不是选中它的问题：选中后材料会记录在该未选需求上并显示为具体物品，再次点击同一材料可恢复自动选材，Shift＋滚轮也能在候选材料之间切换。
+- 缺料需求选定材料后，取料与刷取都按该材料和换算后的数量执行（液体按候选浓度换算体积），刷新缺料清单时保留已有选择。
+
+## 0.3.20
+
+### English
+- Fixed empty `@`, `$`, `#` and `&` prefix queries returning no catalog entries. A prefix without a search term now keeps the default catalog result, including excluded prefixes and empty `|` branches.
+
+### 中文
+- 修复只输入 `@`、`$`、`#` 或 `&` 前置符号时搜索结果为空的问题；没有实际搜索词的前置输入现在按默认目录显示，并支持排除和 `|` 分支中的空前置查询。
+
+## 0.3.19
+
+### English
+- Added a Sort rules option to the catalog sort menu. When Inventory Rule Sorter (`casualtiesunknown.inventoryrulesorter`) is installed, the whole catalog follows its active rule profile, covering category, equipment slot, source, name and the other rule kinds. Saved rule edits apply on the next catalog repaint. The option is hidden when the mod is absent, and a previously saved choice is restored after reinstalling.
+
+### 中文
+- 物品目录的「排序方式」新增「排序规则」：安装 Inventory Rule Sorter（`casualtiesunknown.inventoryrulesorter`）后，可直接使用该模组当前启用的规则配置对整个目录全局排序，覆盖类别、装备槽位、来源、名称等规则。规则保存后会在目录下次重绘时生效；未安装该模组时不显示此选项，之前保存的选择会在重新安装后恢复。
+
+## 0.3.18
+
+### English
+- Removed duplicate standalone textures already covered by sprite sheets (`order_search.png` in the dark theme and legacy `vertical_buttons_background*.png` tab samples), bound dark order-search frames directly to `search_and_tooltip.png` with pixel regression assertions, and kept standalone textures required by specification.
+
+### 中文
+- 删除已由精灵图覆盖的重复单独贴图（深色材质的 `order_search.png` 与旧版垂直页签样图 `vertical_buttons_background*.png`），将深色下单搜索框与聚焦态直接绑定到 `search_and_tooltip.png` 对应精灵帧并补充像素回归断言；按规范保留其余独立贴图。
+
+## 0.3.17
+
+### English
+- Fixed the Modernity GTNH dark theme's search field and tooltip artwork by replacing the placeholder sheet with the dark text-field atlas as `search_and_tooltip.png`.
+- Fixed a pinned-candidate popup click leaking through to the source item and opening an unintended recipe lookup. Clicking the exposed source now dismisses the popup without activating the item underneath.
+- Fixed one-row offsets in the main NEI atlas crops for Options and Cheat wrench icons. Removed the invalid Modernity Back candidate that included atlas marker pixels.
+- Added coordinate and RGBA pixel regression assertions for every mapped control crop across all four full sprite atlases.
+
+### 中文
+- 修复 Modernity GTNH 深色材质的搜索框与悬浮提示框贴图，替换为深色 `text_field.png` 原图并统一命名为 `search_and_tooltip.png`。
+- 修复按住 Shift 固定候选列表后点击来源物品格会误开配方查询的问题；点击该格现在只关闭候选列表，不再触发底层物品操作。
+- 修正 NEI 主图「选项」和「作弊模式扳手」图标向上错一行的问题；移除包含图集标记像素的错误 Modernity 返回帧候选。
+- 为四张完整精灵图中所有已映射控件补充坐标和 RGBA 像素回归断言。
+
+## 0.3.16
+
+### English
+- Restored the missing build-time regression tests. They verify that shortage bookmarks preserve unresolved item and liquid requirements, and that the shopping list excludes planned intermediates and startup materials for circular recipes.
+- A shortage too large to save now reports a capacity error and leaves the existing bookmarks intact instead of silently dropping the row.
+- Multi-batch orders no longer count unavailable favorite ingredients as usable. When existing stock and alternatives suffice, orders can split into batches instead of reporting a false shortage.
+
+### 中文
+- 补齐构建流程缺失的回归测试：缺料书签会保留未选定的物品和液体需求；外部缺料清单不包含待制作的中间产物或循环路线的启动料。
+- 单条缺料数量超出容量时会报告容量不足并保留原书签，不再静默丢掉该条目。
+- 多批订单不再把无法制作的收藏材料误算为可用；现有库存和替代品足够时，可以拆分批次而不误报缺料。
+
+## 0.3.15
+
+### English
+- Both UI themes now crop directly from the four full sprite sheets. Frames use NEI sprites first, then NEI tabbed sprites, AE2 states and Modernity GTNH states; the reduced atlases are no longer bundled.
+
+### 中文
+- 亮色和暗色界面改用完整精灵图，逐帧优先读取 NEI 主图集，其次是 NEI 页签图集、AE2 和 Modernity GTNH；不再随包提供精简状态合图。
+
+## 0.3.14
+
+### English
+- Fixed `$` search in the item catalog and order terminal to match the Category shown in item tooltips, not crafting tags. For example, `$dr` finds categories containing `dr`, regardless of case.
+
+### 中文
+- 修复物品目录和下单终端的 `$` 搜索：按物品悬浮框里的「类别」筛选，不再按配方属性标签筛选。比如 `$dr` 会匹配类别中包含 `dr` 的物品，不区分大小写。
+
+## 0.3.13
+
+### English
+- Both light and dark themes now use AE2 browsing icons, with Modernity GTNH's cross and checkmark for recipe favorite states missing from AE2. Item sprites, panels and button backgrounds are unchanged.
+
+### 中文
+- 亮色和暗色材质共用 AE2 浏览图标；AE2 缺少的配方收藏状态用 Modernity GTNH 的叉与勾补齐。物品图标、面板和按钮底板不变。
+
+## 0.3.12
+
+### English
+- Offline orders favor preferred ingredients. Campfires can craft preferred planks from an encoded pattern first, or combine available planks with eligible alternatives such as sticks.
+- Without a tool in stock, recipe branches that can use the same tool now count one missing copy instead of two. Incompatible tools and consumed materials remain separate.
+- The shortage bill lists external ingredients, not intermediates waiting for an upstream craft. A circular route's starting supply is shown separately and still blocks crafting.
+- Shift-clicking Cancel now bookmarks unresolved ingredient requirements as well as specific shortages. It records what is missing without picking an arbitrary substitute.
+- Removed the magenta line beneath the light theme's Reload patterns icon.
+- Debug logging now covers the pattern order flow, including the requested amount, plan, shortages, cancellation and crafting handoff.
+
+### 中文
+- 单机下单优先使用收藏的材料。有已编码且能完成的木板样板时，先做木板再制篝火；否则先用已有木板，剩余槽用木棍等合格材料补足。
+- 修复无工具库存时，多个配方分支重复申报同一把可共用工具的问题。不同工具与消耗材料仍单独计算。
+- 缺料只列外部原料，不再包含等待上游制作的中间品。循环路线的启动用料单列，制作仍会被阻止。
+- Shift＋取消现在会保存完整缺料清单，包括未选具体物品的性质／标签需求，不再只保存已有明确 ID 的材料。
+- 修复亮色「重新载入样板」图标底部的洋红横线。
+- 调试日志补全下单过程，涵盖样板、请求数量、合成计划、缺料、取消及制作交接。
+
+## 0.3.11
+
+### English
+- The Debug toggle is now called “Spawn bookmark group items.” In Cheat mode, Ctrl+Shift+M spawns the saved quantities for ordinary bookmark groups. For crafting chains, it spawns only missing materials. Your saved toggle setting carries over.
+
+### 中文
+- 调试页开关改名为「刷取分组物品」。作弊模式下，Ctrl+Shift+M 按书签数量刷取普通分组物品。已启用合成链的分组只刷取缺失原料，原有开关设置继续生效。
+
+## 0.3.10
+
+### English
+- With no cutting tool in stock, a lockpicking kit and its scrap panel now ask for one tool meeting the higher cutting requirement, not two. Hammering remains a separate requirement. Ties between unstocked craftable tools favor a tool that can serve multiple steps.
+- Clicking a button after typing now performs the action on the first click. You no longer need to click a blank area before adjusting a quantity, continuing or going back.
+
+### 中文
+- 没有切割工具时，开锁工具套件和上游金属片的切割要求按最高档计为一把，不再列为两把；锤击需求另计。多个零库存工具样板并列时优先选能供多个步骤复用的工具。
+- 修复编辑输入框后必须先点空白才能操作按钮的问题；加减数量、进入下一页和返回均可直接点击。
+
+## 0.3.9
+
+### English
+- The order amount selector now has a single back arrow in its upper-right corner. It returns to the pattern list without placing an order.
+
+### 中文
+- 下单数量页标题栏仅保留右上角的返回箭头，点击回到样板列表，不会提交订单。
+
+## 0.3.8
+
+### English
+- Encoded recipes now share a single local pattern file with support for migration from older per-output files.
+- The pattern terminal lists saved patterns only. Carried stock supplies the quantity on each pattern, but no longer adds unencoded items to the grid.
+- Middle-click an item to start an order without switching modes. Use the bookmark key to add or remove bookmarks. Crafting still requires plan confirmation.
+- Fixed duplicate counting of reusable tools. Multiple tool slots can share a qualifying item; a slot that consumes an item still needs a separate copy.
+- The plan page replaces Refresh with Cancel and drops its two header buttons. Only Shift-clicking Cancel saves missing-material bookmarks; new shortage groups start collapsed.
+- Crafting-plan material lists now use the terminal's scrollbar and themed thumb rather than the recipe viewer's scrollbar.
+
+### 中文
+- 已编码配方统一保存在一个本地样板文件中，支持从旧版逐产物文件迁移。
+- 样板终端仅列出已编码样板，库存仅用于样板的数量显示和排序，不再把未编码物品加入列表。
+- 中键点击物品即可发起下单，不必先切换模式。添加或移除书签继续使用书签键，制作仍需确认计划。
+- 修复可复用工具被重复计算的问题；同一批次内，同一件实体可以用于多个工具槽，但不能同时作为消耗材料。
+- 合成计划底部改为「取消」，移除计划标题栏的两个导航按钮；只在按住 Shift 点击「取消」时保存缺料清单，新建组默认收起。
+- 合成计划物料清单改用终端同款轨道和滑块，随亮色或暗色材质包切换。
+
+## 0.3.7
+
+### English
+- Hide available now switches to Show all, which reopens every branch of the crafting tree.
+- The order terminal now shows at least four rows so its compact panel lines up with the four-button toolbar. Slot size and six-column layout are unchanged.
+
+### 中文
+- 修复依赖树「折叠已满足」无法切回的问题；再次点击「显示全部」即可展开所有分支。
+- 下单终端最少显示四行，使小档面板与四个侧边按钮的底板等高。六列布局和格子大小保持不变。
+
+## 0.3.6
+
+### English
+- Orders with missing materials now create a separate bookmark group listing the items and amounts still needed. Refreshing the same order updates that group without duplicates.
+- Cycle the order terminal between four display heights. Search and sort settings stay in place, and the chosen size is remembered.
+
+### 中文
+- 有具体缺料的订单现在会自动建立书签组，记录仍缺的物品及数量；刷新同一订单会更新原组，不会重复添加。
+- 下单终端增加四档显示大小，切换时保留搜索和排序，并记住上次选择的大小。
+
+## 0.3.5
+
+### English
+- The order terminal uses the inventory terminal's integer pixel scale and upper storage grid. Slots show carried quantities or Craft for an encoded item with zero stock. Clicking a craftable output opens the quantity selector.
+- Crafting trees use compact AE2 request and operation nodes with shared material counts, cursor-centered zoom and drag navigation. Terminal and tree artwork now loads from PNG frames declared in the resource pack.
+
+### 中文
+- 下单终端按原终端的屏幕整数倍率绘制上部网格，移除底部托盘。有库存显示随身数量，有有效样板且无库存时显示「合成」，点击可下单产物即可选数量。
+- 依赖树使用 AE2 紧凑请求和操作节点，同一步骤重复的材料合并计数，可围绕光标缩放或拖动查看。终端与树节点贴图按标准材质包目录保存，通过清单引用。
+
+## 0.3.4
+
+### English
+- Hover over an NEI item or recipe in order mode and press Shift plus your bookmark key (A by default) to encode its pattern. Removed the Add pattern and recipe encoding buttons.
+- Browse saved patterns in a six-column grid based on Unknown Inventory Terminal, with a search box and controls for sorting by name or quantity in either direction.
+
+### 中文
+- 进入下单模式后，悬停 NEI 物品或配方并按 Shift 加书签键（默认 A）即可编码样板。移除了「添加样板」和配方行编码按钮。
+- 下单终端改用 Unknown Inventory Terminal 风格的六列网格，支持搜索样板，以及按名称或数量升降序排列。
+
 ## 0.3.3
 
 ### English

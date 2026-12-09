@@ -122,37 +122,58 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private bool CanStartPatternOrder(BookmarkChainBalanceResult plan)
+    // Return the first failed gate, without calling any game or recipe predicate a second time for logs.
+    private string? PatternOrderStartBlock(BookmarkChainBalanceResult plan, out int entry)
     {
+        entry = -1;
         var camera = PlayerCamera.main;
-        if (!camera || !camera.body || !camera.body.alive || !camera.body.conscious || _producing ||
-            !_plugin.OverlayActive || _plugin.NativePointerActive || plan.Missing.Count != 0 ||
-            plan.Diagnostics.Count != 0 || plan.Steps.Count == 0) return false;
-        return plan.Steps.Sum(step => (long)step.Batches) <= BookmarkCrafting.OrderLimit &&
-            plan.Steps.All(step => step.Recipe.NativeRecipe is { } native && camera.body.skills.INT >= native.INT &&
-                _plugin.CanOpenCrafting(native));
+        if (!camera || !camera.body) return "no_player";
+        if (!camera.body.alive) return "not_alive";
+        if (!camera.body.conscious) return "not_conscious";
+        if (_producing) return "order_running";
+        if (!_plugin.OverlayActive) return "overlay_inactive";
+        if (_plugin.NativePointerActive) return "native_pointer";
+        if (plan.Missing.Count != 0) return "missing_materials";
+        if (plan.Diagnostics.Count != 0) return "plan_diagnostics";
+        if (plan.Steps.Count == 0) return "no_steps";
+        if (plan.Steps.Sum(step => (long)step.Batches) > BookmarkCrafting.OrderLimit) return "batch_limit";
+        foreach (var step in plan.Steps)
+        {
+            entry = step.EntryIndex;
+            if (step.Recipe.NativeRecipe is not { } native) return "non_native_recipe";
+            if (!(camera.body.skills.INT >= native.INT)) return "insufficient_int";
+            if (!_plugin.CanOpenCrafting(native)) return "recipe_unavailable";
+        }
+        entry = -1;
+        return null;
     }
 
-    private void StartPatternOrder(BookmarkChainBalanceResult plan, IReadOnlyList<BookmarkChainBalanceEntry> route)
+    private void StartPatternOrder(string id, int quantity, BookmarkChainBalanceResult plan, IReadOnlyList<BookmarkChainBalanceEntry> route)
     {
-        if (!OrderTerminalVisible || !CanStartPatternOrder(plan)) return;
+        int entry = -1;
+        string? block = !OrderTerminalVisible ? "terminal_hidden" : PatternOrderStartBlock(plan, out entry);
+        if (block != null) { LogOrderStartRejected(id, quantity, "start", block, entry); return; }
         var camera = PlayerCamera.main;
-        if (!camera || !camera.body) return;
+        if (!camera || !camera.body) { LogOrderStartRejected(id, quantity, "start", "no_player"); return; }
         int revision = _catalog.Revision;
         bool backpack = _plugin.IsNativeInventory && !_plugin.DebugRequireCraftingPanel;
         if (!backpack && !_plugin.OpenCraftingForOrder(plan.Steps[0].Recipe.NativeRecipe!))
         {
+            LogOrderStartRejected(id, quantity, "start", "native_menu_unavailable", plan.Steps[0].EntryIndex);
             Status(L("bookmark.craft.native_menu_unavailable"));
             return;
         }
         if (_orderMode) ToggleOrderMode(); // Opening the native panel may already have reset the view.
-        StartCraftJob(camera, revision, route, backpack, false, Array.Empty<string>(), _ => plan, fromBookmarks: false);
+        NeiDiagnostics.CaptureAction("order.start", () => FormattableString.Invariant(
+            $"phase=handoff {OrderIdentity(id, quantity)} surface={(backpack ? "backpack" : "crafting_panel")} revision={revision} steps={plan.Steps.Count}"));
+        StartCraftJob(camera, revision, route, backpack, false, PreferredMaterials, _ => plan, fromBookmarks: false,
+            patternRequest: plan.Results.FirstOrDefault());
     }
 
     // Both entry points use the same native batch/receipt pipeline and cancellation rules.
     private void StartCraftJob(PlayerCamera camera, int revision, IReadOnlyList<BookmarkChainBalanceEntry> route,
         bool backpack, bool topUp, IReadOnlyCollection<string> favorites, Func<bool, BookmarkChainBalanceResult> planOrder,
-        bool fromBookmarks)
+        bool fromBookmarks, BookmarkChainBalanceAmount? patternRequest = null)
     {
         int generation = _productionContext;
         string page = _group;
@@ -199,7 +220,7 @@ internal sealed partial class NeiWindow
         IEnumerator Run()
         {
             if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=coroutine_start from_bookmarks={fromBookmarks} page={NeiDiagnostics.Value(page)} route_count={route.Count}");
-            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, OpenPanel, route, backpack, topUp, favorites);
+            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, OpenPanel, route, backpack, topUp, favorites, patternRequest);
             try
             {
                 while (true)

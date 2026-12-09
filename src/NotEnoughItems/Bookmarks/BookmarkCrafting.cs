@@ -20,9 +20,14 @@ internal static class BookmarkCrafting
 
     internal static IEnumerator Execute(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
         Func<bool> contextValid, Func<global::Recipe, bool> openPanel, IReadOnlyList<BookmarkChainBalanceEntry> route,
-        bool backpack, bool topUp, IReadOnlyCollection<string> favorites)
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, BookmarkChainBalanceAmount? patternRequest = null)
     {
         int order = Interlocked.Increment(ref _orderSequence);
+        // The execution counter is shared with bookmark jobs. Emit this link once so even two
+        // identical pattern requests can be traced to their own craft.order and craft.summary.
+        if (patternRequest != null && NeiDiagnostics.Enabled)
+            NeiDiagnostics.CaptureAction("order.execute", () => FormattableString.Invariant(
+                $"phase=queued order={order} target={NeiDiagnostics.Value(patternRequest.ItemId)} quantity={patternRequest.Quantity:R} unit={(patternRequest.IsLiquid ? "ml" : "items")} surface={(backpack ? "backpack" : "craft_panel")}"));
         var summary = new CraftSummary(order, backpack);
         var core = ExecuteCore(planOrder, completed, contextValid, openPanel, route, backpack, topUp, favorites, summary);
         return CaptureSummary(core, summary);

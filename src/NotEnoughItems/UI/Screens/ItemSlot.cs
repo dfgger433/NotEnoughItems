@@ -20,7 +20,7 @@ internal sealed partial class NeiWindow
         var result = recipeBookmark?.Outputs.FirstOrDefault();
         if (result != null) _catalog.TryGetItem(result.BrowseId, out item);
         string title = !string.IsNullOrWhiteSpace(fallback) ? fallback! : recipeBookmark?.Name ??
-            (requirementIngredient?.MatchesAny == true && SameId(id, requirementIngredient.BrowseId) ? RequirementTitle(requirementIngredient) : item?.DisplayName ?? id);
+            (requirementIngredient?.MatchesAny == true && IsRequirementBrowseId(id, requirementIngredient) ? RequirementTitle(requirementIngredient) : item?.DisplayName ?? id);
         var e = Event.current;
         bool hover = rect.Contains(e.mousePosition);
         Vector2 position = globalOffset.GetValueOrDefault();
@@ -52,18 +52,22 @@ internal sealed partial class NeiWindow
             {
                 if (amount is { Liquid: true } volume)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("item.volume", volume.FullText);
-                if (catalogSlot && _orderMode && !DialogOpen)
-                    details = L("order.catalog.hint");
-                else if (catalogSlot && !DialogOpen && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
-                    details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("bookmark.help.order_favorite");
+                if (catalogSlot && !DialogOpen)
+                {
+                    var shortcut = _orderMode ? L("order.catalog.hint", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)) : L("order.middle_hint");
+                    details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + shortcut;
+                    if (!_orderMode && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
+                        details += "\n" + L("bookmark.help.order_favorite");
+                }
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
                     requirementIngredient, amount?.LiquidVolume);
             }
         }
         if (!hover || !interactive) return;
-        if (e.type != EventType.MouseDown || (PlayerCamera.main && PlayerCamera.main.dragItem)) return;
+        // Middle orders are dispatched once in Plugin.ReadInput, including for paint-only slots.
+        if (e.type != EventType.MouseDown || e.button is not (0 or 1) || (PlayerCamera.main && PlayerCamera.main.dragItem)) return;
         bool alt = AltHeld(e);
-        if (e.button == 2 || alt) ToggleBookmark(id);
+        if (alt) ToggleBookmark(id);
         else if (e.button == 0 && requirement >= 0) _expandedRequirement = expanded ? -1 : requirement;
         else if (catalogSlot && _orderMode && !DialogOpen && e.button is 0 or 1)
         {
@@ -115,7 +119,7 @@ internal sealed partial class NeiWindow
         if (Event.current.type != EventType.Repaint) return;
         var icon = overrideIcon ? overrideIcon : item?.Icon;
         var tint = item?.IconTint ?? Color.white;
-        if (!icon && ingredient?.MatchesAny == true && SameId(id, ingredient.BrowseId) && RequirementPreview(ingredient) is { } preview)
+        if (!icon && ingredient?.MatchesAny == true && IsRequirementBrowseId(id, ingredient) && RequirementPreview(ingredient) is { } preview)
         {
             icon = preview.Icon;
             tint = preview.IconTint;
@@ -124,6 +128,10 @@ internal sealed partial class NeiWindow
             icon = Catalog.LoadDroplet();
         DrawSprite(rect, icon, tint, fallback);
     }
+
+    private static bool IsRequirementBrowseId(string id, RecipeIngredient ingredient) =>
+        SameId(id, ingredient.BrowseId) || id.StartsWith("quality:", StringComparison.OrdinalIgnoreCase) ||
+        id.StartsWith("tag:", StringComparison.OrdinalIgnoreCase);
 
     private static bool CanGiveSlot(bool source, string id, CatalogItem? item, int button, bool shift, bool alt) =>
         CanGiveSlot(source, id, item, button, shift, alt, cheatMode: true) && NeiActions.CanGive;

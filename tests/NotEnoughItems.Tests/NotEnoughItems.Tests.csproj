@@ -21,8 +21,10 @@
     <Compile Include="Program.cs;BookmarkParityTests.cs;PinyinSearchTests.cs;TogetherCraftRequestTests.cs;$(NeiSourceDir)Integrations/NeiDiagnostics.cs;$(NeiSourceDir)Integrations/TogetherCraftRequest.cs;$(NeiSourceDir)Bookmarks/BookmarkBoardPaging.cs;$(NeiSourceDir)Bookmarks/BookmarkShortcut.cs;$(NeiSourceDir)Bookmarks/BookmarkHelp.cs;$(NeiSourceDir)Catalog/PinyinSearch.cs;$(NeiSourceDir)UI/Layout/PanelLayoutDrag.cs;$(NeiSourceDir)Input/SlotQuantity.cs" />
     <Compile Include="NeiDiagnosticsTests.cs;$(NeiSourceDir)Integrations/NeiDiagnostics.File.cs" />
     <Compile Include="RecipeListLayoutTests.cs;HistoryCatalogTests.cs;$(NeiSourceDir)UI/Layout/RecipeListLayout.cs;$(NeiSourceDir)UI/Screens/RecipeGridLayout.cs;$(NeiSourceDir)UI/Screens/RecipePageLayout.cs;$(NeiSourceDir)Input/TooltipPlacement.cs" />
-    <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs;$(NeiSourceDir)Input/CloseLayerPolicy.cs" />
+    <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs;$(NeiSourceDir)Input/TextFocusHandoff.cs;$(NeiSourceDir)Input/CloseLayerPolicy.cs" />
     <Compile Include="ButtonVisualTests.cs;$(NeiSourceDir)UI/Styling/ButtonVisual.cs;$(NeiSourceDir)UI/Styling/ButtonSlicePixels.cs" />
+    <Compile Include="$(NeiSourceDir)UI/Layout/OrderTerminalLayout.cs;$(NeiSourceDir)UI/Layout/PlanScrollGeometry.cs;PlanScrollTests.cs" />
+    <Compile Include="OrderShortageBookmarkTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Shortages.cs" />
     <Compile Include="LocalizationTests.cs;$(NeiSourceDir)Localization/NeiText.cs" />
     <Compile Include="ResourcePackTests.cs;$(NeiSourceDir)UI/Styling/NeiResourcePacks.cs" />
     <Content Include="../../Lang/en_us.json;../../Lang/zh_cn.json" Link="Lang/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -46,8 +48,9 @@
       Link="Together/%(Filename)%(Extension)" CopyToOutputDirectory="Always"
       Condition="Exists('$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll') and Exists('$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll')" />
     <None Include="$(GameRoot)/BepInEx/plugins/JustUnknownCharacters.dll" Link="JustUnknownCharacters.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(GameRoot)/BepInEx/plugins/JustUnknownCharacters.dll')" />
-    <Compile Include="RecipeMethodsTests.cs;$(NeiSourceDir)Catalog/RecipeMethods.cs;CatalogListingTests.cs;$(NeiSourceDir)Catalog/CatalogListing.cs" />
-    <Compile Include="PatternOrderTests.cs;PlanPreviewTests.cs;OrderTerminalTests.cs" />
+    <None Include="$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/InventoryRuleSorter.dll" Link="InventoryRuleSorter.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/InventoryRuleSorter.dll')" />
+    <Compile Include="RecipeMethodsTests.cs;$(NeiSourceDir)Catalog/RecipeMethods.cs;CatalogListingTests.cs;$(NeiSourceDir)Catalog/CatalogListing.cs;RuleSortTests.cs;$(NeiSourceDir)Integrations/RuleSort.cs" />
+    <Compile Include="PatternOrderTests.cs;PlanPreviewTests.cs;OrderTerminalTests.cs;OrderToolTests.cs;NativeMissingToolTests.cs;PatternStorageTests.cs;MiddleOrderTests.cs;OrderDiagnosticsTests.cs;FavoriteOrderTests.cs;NativeCampfireFavoritesTests.cs;OrderRequirementBookmarkTests.cs;LeafShortageTests.cs;OrderPatternEncodingTests.cs;OrderPatternQueryTests.cs;$(NeiSourceDir)Patterns/OrderPatternQuery.cs;$(NeiSourceDir)Patterns/RecipePatternLibrary.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(SkipRecipeTests)' != 'true'">
     <DefineConstants>$(DefineConstants);RECIPE_TESTS</DefineConstants>

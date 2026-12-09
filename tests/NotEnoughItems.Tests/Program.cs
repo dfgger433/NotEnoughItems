@@ -34,8 +34,10 @@ static int RunTests()
         ("only visible buttons intercept clicks inside the left tool area", LeftToolsLayout),
         ("blank control-free sidebar areas pass pointer and drop hits through", SidebarBlankAreasPassThrough),
         ("item tooltips stay inside the scaled viewport and flip at its right and bottom edges", TooltipBounds),
+        ("plan scrollbar uses terminal geometry and clips scrolled material hits", PlanScrollTests.Run),
         ("pinned tooltip wheel reaches the full description without scrolling the background", PinnedTooltipWheel),
         ("pinned candidate descriptions scroll independently from candidate pages", CandidateTooltipWheel),
+        ("clicking a pinned candidate source dismisses it without activating the underlying item", CandidateSourceClickDismisses),
         ("Shift wheel on either IMGUI axis scrolls expanded chains without leaking to bookmarks", ChainTooltipWheel),
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
@@ -55,6 +57,7 @@ static int RunTests()
             Check(book.DropAtEnd(a, "B", false) && a.Group == "" && book.Page("B").Last() == a, "An empty-space drop removes just the selected entry from the bracket.");
         }),
         ("bookmark groups, saved recipe routes and crafting targets", BookmarkParityTests.Run),
+        ("order shortages sync into independent bookmark groups without duplicates", OrderShortageBookmarkTests.Run),
         ("either physical Alt key works when the mouse event omits Alt", () =>
         {
             foreach (var key in new[] { KeyCode.LeftAlt, KeyCode.RightAlt })
@@ -105,6 +108,18 @@ static int RunTests()
                 BookmarkKeys.Resolve(KeyCode.M, false, false) == BookmarkShortcut.None &&
                 BookmarkKeys.Resolve(KeyCode.S, false, true) == BookmarkShortcut.OpenNative, "Only explicit crafting chords can start an order.");
         }),
+        ("the bookmark key removes bookmarks in folded groups and Shift removes the bracket", () =>
+        {
+            Check(BookmarkRemoval.Resolve(shift: false, foldedChainGroup: true, ingredient: false) == BookmarkCellRemoval.RemoveEntry &&
+                BookmarkRemoval.Resolve(shift: true, foldedChainGroup: true, ingredient: false) == BookmarkCellRemoval.RemoveGroup,
+                "A must remove the hovered bookmark in a folded chain group; Shift+A keeps removing the whole bracket.");
+            Check(BookmarkRemoval.Resolve(shift: false, foldedChainGroup: false, ingredient: true) == BookmarkCellRemoval.WarnRecipe &&
+                BookmarkRemoval.Resolve(shift: true, foldedChainGroup: false, ingredient: true) == BookmarkCellRemoval.RemoveEntry,
+                "Recipe ingredient cells keep explaining the Shift chord and Shift still clears the saved recipe.");
+            Check(BookmarkRemoval.Resolve(shift: false, foldedChainGroup: false, ingredient: false) == BookmarkCellRemoval.RemoveEntry &&
+                BookmarkRemoval.Resolve(shift: true, foldedChainGroup: false, ingredient: false) == BookmarkCellRemoval.RemoveEntry,
+                "Ordinary bookmark cells are removed by both the plain and the Shift chord.");
+        }),
         ("bookmark shortcut help follows chain, page, crafting and rebound-key contexts", BookmarkShortcutHelp),
         ("long chain tooltip rows expose every ingredient including the last", () =>
         {
@@ -114,6 +129,7 @@ static int RunTests()
         ("GUI texture locations use a namespace and preserve legacy mappings", TextureLocations),
         ("UI resource packs discover localized names and fall back per frame", ResourcePackTests.Run),
         ("ordinary buttons capture, release and cancel without a stray click", ButtonVisualTests.Input),
+        ("the first button press after typing survives the text focus handoff", ButtonVisualTests.FocusedEditorToButton),
         ("mouse capture and release keep the same hover artwork", ButtonVisualTests.ClickKeepsHoverArtwork),
         ("sprites and built-in plus/minus share idle, hover and disabled artwork", ButtonVisualTests.Artwork),
         ("button bevel texels mirror at fractional device scales", ButtonBevelPixels),
@@ -135,6 +151,17 @@ static int RunTests()
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
         ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),
+        ("one local pattern library safely replaces per-output files", PatternStorageTests.Run),
+        ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
+        ("order terminal searches and sorts encoded patterns", OrderPatternQueryTests.Run),
+        ("retained tools are reused across slots, batches and dependent crafting steps", OrderToolTests.Run),
+        ("a native lockpicking kit with zero tools needs one cutting tool across both recipes", NativeMissingToolTests.Run),
+        ("middle-click requests an item without submitting a craft or changing its bookmark", MiddleOrderTests.Run),
+        ("order diagnostics report plan and cancellation decisions when enabled", OrderDiagnosticsTests.Run),
+        ("pattern orders prefer feasible favorite materials and mix alternatives for the remainder", FavoriteOrderTests.Run),
+        ("native campfire pins favorite planks and fills unfunded slots with eligible alternatives", NativeCampfireFavoritesTests.Run),
+        ("shortage groups retain the complete bill, including unselected item and liquid requirements", OrderRequirementBookmarkTests.Run),
+        ("missing bills separate external inputs from blocked intermediate outputs", LeafShortageTests.Run),
         ("plan previews summarize allocations and connect actual dependencies", PlanPreviewTests.Run),
         ("order terminal validates units, navigation and the confirmed snapshot", OrderTerminalTests.Run),
         ("order planning does not add a cheat permission mode", NeiModeContract),
@@ -154,11 +181,14 @@ static int RunTests()
         ("catalog search preserves sorted order and keeps all matching types", CatalogListingTests.Run),
         ("catalog keeps vanilla first and groups mods by natural display-name order", CatalogListingTests.SourceOrder),
         ("catalog sorting applies the selected order to all entries within each mod", CatalogListingTests.SortModes),
+        ("the optional Inventory Rule Sorter profile orders the whole catalog when installed", RuleSortTests.InstalledProvider),
         ("the browse snapshot keeps provider registration order after updates", CatalogListingTests.BrowseSnapshot),
         ("non-CCL content keeps its own ID, icon, factory and native recipe lookups", CompatibilityContentTests.Run),
         ("catalog tooltip previews start dry without using a live item", TooltipSmoke.DryPreview),
         ("the built assembly contains all namespaced fallback GUI textures", EmbeddedGuiTextures),
-        ("embedded Back keeps its two-tone art and crafting tabs use states atlas frames", GuiArtworkTests.BackAndRectangularTabs),
+        ("terminal and crafting tree frames reference visible pixels at their original dimensions", GuiArtworkTests.TerminalAndTreeFrames),
+        ("all four sprite atlases preserve every control crop and source pixels", GuiArtworkTests.SpriteAtlasFrames),
+        ("full atlases preserve the Back icon, tab seam and dark palette", GuiArtworkTests.BackAndRectangularTabs),
         ("the embedded tooltip backplate is opaque across its entire frame", GuiArtworkTests.TooltipBackground),
         ("language dropdown crops preserve every bevel and both original chevrons", GuiArtworkTests.LanguageDropDown),
         ("native tooltip suppression is bounded by visible NEI regions", TooltipSmoke.Run),
@@ -222,7 +252,7 @@ static int RunTests()
 static bool Search(string query) => NeiSearch.Matches(query,
     text: "Heavy Plate steel armor",
     source: "Forge Guild",
-    tags: "Metal Tools",
+    category: "Metal Tools",
     tooltip: "heat resistant shell",
     id: "plate_heavy_02");
 
@@ -237,9 +267,13 @@ static void PlainSearch()
 static void PrefixedSearch()
 {
     Check(Search("@FORGE $metal #shell &heavy_02"), "Each prefix should find its own matching field.");
+    Check(Search("@") && Search("$") && Search("#") && Search("&") && Search("-@"),
+        "A prefix without a term keeps the default catalog result, including an excluded prefix.");
+    Check(Search("@ | steel") && Search("steel | $"),
+        "An empty prefixed branch keeps the default result when combined with OR.");
     Check(!Search("@steel"), "A plain-text occurrence cannot satisfy a source term.");
-    Check(!Search("$armor"), "A plain-text occurrence cannot satisfy a tag term.");
-    Check(!Search("#metal"), "A tag cannot satisfy a tooltip term.");
+    Check(!Search("$armor"), "A plain-text occurrence cannot satisfy a category term.");
+    Check(!Search("#metal"), "A category cannot satisfy a description term.");
     Check(!Search("&shell"), "Tooltip text cannot satisfy an ID term.");
 }
 
@@ -267,7 +301,7 @@ static void ExcludedSearch()
     Check(Search("steel -brass -@outpost -$wood -#brittle -&plate_light"), "Absent excluded terms must not reject a match.");
     Check(!Search("steel -armor"), "A present excluded plain term must reject a match.");
     Check(!Search("steel -@\"forge guild\""), "A present excluded source phrase must reject a match.");
-    Check(!Search("steel -$tools"), "A present excluded tag must reject a match.");
+    Check(!Search("steel -$tools"), "A present excluded category must reject a match.");
     Check(!Search("steel -#shell"), "A present excluded tooltip term must reject a match.");
     Check(!Search("steel -&heavy_02"), "A present excluded ID term must reject a match.");
 }
@@ -370,6 +404,19 @@ static void CandidateTooltipWheel()
     Check(Target(exposedSlot) == CandidateWheelTarget.None && Target(coveredSlot) == CandidateWheelTarget.Grid &&
         Target(exposedSlot, inspector: true) == CandidateWheelTarget.Grid,
         "Exposed bookmark sources still cycle variants, but visible popup pixels and inspector sources take priority over the background.");
+}
+
+static void CandidateSourceClickDismisses()
+{
+    var popup = new Rect(100, 30, 220, 180);
+    var source = new Rect(72, 45, 30, 30); // The exposed source remains visible beside the popup.
+    Vector2 sourceOnly = new(86, 60);
+    Vector2 popupOverlap = new(102, 60);
+    Vector2 unrelated = new(50, 60);
+    Check(TooltipPlacement.CandidateSourceClickDismisses(sourceOnly, popup, source) &&
+        !TooltipPlacement.CandidateSourceClickDismisses(popupOverlap, popup, source) &&
+        !TooltipPlacement.CandidateSourceClickDismisses(unrelated, popup, source),
+        "Clicking the exposed source only dismisses the popup; visible popup pixels and unrelated underlying controls keep their own routing.");
 }
 
 static void ChainTooltipWheel()
@@ -536,7 +583,7 @@ static void CloseOverlayLayout()
         }
     }
 
-    Check(ModernityFrames.HasWidgetBackplate("close") && ModernityFrames.Find("close")?.ResourcePath == NeiAssets.StatesAtlas,
+    Check(ModernityFrames.HasWidgetBackplate("close") && ModernityFrames.Find("close")?.ResourcePath == NeiAssets.Ae2States,
         "The close button must use the existing atlas icon and the shared widget backplate.");
 }
 
@@ -584,6 +631,47 @@ static void InspectorLayout()
     var amount = NeiLayout.OrderAmountBounds(panel);
     Check(amount.center == panel.center && amount.size == new Vector2(350f, 244f) && ContainsRect(panel, amount),
         "The compact amount dialog is centered inside the available inspector.");
+    OrderTerminalSize[] sizes = [OrderTerminalSize.Small, OrderTerminalSize.Medium, OrderTerminalSize.Tall, OrderTerminalSize.Full];
+    var physical = new OrderTerminalLayout(1280, 720, 1f);
+    var logical = new OrderTerminalLayout(1280, 720, 2f);
+    RectEqual(new Rect(310, 168, 660, 384), physical.Bounds, "Small centers a four-row board at the original four-times pixel pitch");
+    RectEqual(new Rect(155, 84, 330, 192), logical.Bounds, "NEI zoom does not alter physical pixels");
+    RectEqual(new Rect(434, 244, 432, 288), physical.Grid, "The six-column grid has four complete 72-pixel rows");
+    Check(sizes.Select(s => new OrderTerminalLayout(1280, 720, 1f, s).Rows).SequenceEqual(new[] { 4, 5, 6, 8 }),
+        "720p must have four different heights without shrinking the slots or reserving a nonexistent lower panel.");
+    Equal(physical.Rail.yMax, physical.Board.yMax, "Small ends flush with the four-button backplate");
+    Check(ContainsRect(physical.Bounds, physical.Rail) && physical.Covers(physical.Tool(3).center),
+        "The entire rail and its fourth control fit within the compact terminal bounds.");
+    Check(OrderTerminalLayout.ValidSize((OrderTerminalSize)99) == sizes[0], "An unknown config value falls back to Small.");
+    for (int i = 0; i < sizes.Length; i++)
+    {
+        var size = sizes[i];
+        Check(OrderTerminalLayout.NextSize(size, false) == sizes[(i + 1) % 4] &&
+            OrderTerminalLayout.NextSize(size, true) == sizes[(i + 3) % 4], "Left/right clicks wrap in opposite directions.");
+        foreach (var (w, h) in new[] { (1280, 720), (1920, 1080), (2560, 1440), (640, 360), (165, 94), (32, 20), (1, 1) })
+        {
+            var board = new OrderTerminalLayout(w, h, 1f, size);
+            var viewport = new Rect(0, 0, w, h);
+            Check(board.Rows >= 4 && board.Board.yMax + .001f >= board.Rail.yMax && board.Pitch == new OrderTerminalLayout(w, h, 1f).Pitch &&
+                ContainsRect(viewport, board.Board) && ContainsRect(viewport, board.Rail) && ContainsRect(viewport, board.Close),
+                $"Even at {w}×{h}, {size} keeps the board, rail and close button on screen without changing pitch.");
+            for (int t = 0; t < 4; t++)
+                Check(board.Covers(board.Tool(t).center) && (t == 0 || !board.Tool(t - 1).Overlaps(board.Tool(t))),
+                    "Both sort tools, size and reload are separate foreground targets.");
+            Check(board.Grid.Contains(board.Cell(0).center) && board.Grid.Contains(board.Cell(board.Rows * 6 - 1).center) &&
+                !board.Grid.Contains(board.Cell(board.Rows * 6).center) &&
+                !board.Search.Overlaps(board.Close) && !board.Search.Overlaps(board.Grid) && board.ScrollHit.xMin >= board.Grid.xMax,
+                "Only complete six-column rows are visible; search, close and scroll are separate from the grid.");
+            int last = board.LastScrollRow(119);
+            Check(last == Math.Max(0, 20 - board.Rows) && board.LastScrollRow(0) == 0 && board.LastScrollRow(6 * board.Rows) == 0,
+                "Resizing clamps the first row to the last page, including a partial last row.");
+            Equal(board.Close.yMax, board.ScrollHit.yMin, "The Close face ends where scroll input begins");
+            Equal(board.ScrollHit.yMin, board.ScrollThumb(0, last).yMin, "Thumb starts at the track top");
+            Equal(board.ScrollHit.yMax, board.ScrollThumb(last, last).yMax, "Thumb reaches the track bottom");
+        }
+    }
+    var empty = new OrderTerminalLayout(0, 0, 1f);
+    Check(empty.Rows == 0 && !empty.Covers(Vector2.zero), "An unavailable viewport has no interactive geometry.");
     var displaced = new RecipePanelLayout(new Rect(150, 8, 300, 300), centerX: 280);
     var clamped = new RecipePanelLayout(new Rect(150, 8, 300, 300), centerX: 100);
     Check(displaced.Bounds.center.x == 280 && clamped.Bounds.xMin == 150,
@@ -763,6 +851,11 @@ static void BookmarkShortcutHelp()
     var active = BookmarkHelp.Rows(page: false, hasEntries: true, chain: true, crafting: false, chinese: false, bookmarkKey: "Q",
         spawnMissingEnabled: true).Split('\n');
     Check(ordinary.Contains("Right click: enable chain") && !ordinary.Any(line => line.StartsWith("T:")), "Only an enabled chain opens a tree.");
+    var optedInGroup = BookmarkHelp.Rows(page: false, hasEntries: true, chain: false, crafting: false, chinese: false,
+        bookmarkKey: "Q", spawnMissingEnabled: true).Split('\n');
+    Check(!ordinary.Any(line => line.StartsWith("Ctrl+Shift+M:")) &&
+        optedInGroup.Contains("Ctrl+Shift+M: spawn this group's items"),
+        "Ordinary bookmark groups advertise their own batch spawn action only when enabled.");
     Check(active.Contains("Right click: disable chain") && active.Contains("T: inspect the crafting tree") &&
         active.Contains("Hold Shift: pin totals and show steps") &&
         active.Contains("Ctrl+Shift+M: spawn missing materials"), "Enabled chains retain shortcut help alongside their totals view.");
@@ -805,6 +898,9 @@ static void BookmarkShortcutHelp()
         var browse = Keys(BookmarkHelp.SlotRows(false, false, false, true, false, true, chinese, "Q", grouped: false));
         Check(browse.SequenceEqual(new[] { "V", "Shift+V", "Ctrl+Shift+M", "Ctrl+C", "Ctrl+L", "Ctrl+Shift+L", "Shift+Q", "Ctrl+V" }),
             "Ingredient slots outside crafting show pulls and never invent a plain bookmark removal or native selection action.");
+        var folded = Keys(BookmarkHelp.SlotRows(false, false, false, false, true, false, chinese, "Q", grouped: true));
+        Check(folded.Contains("Q") && folded.Contains("Shift+Q") && Array.IndexOf(folded, "Q") < Array.IndexOf(folded, "Shift+Q"),
+            "A folded chain cell advertises the single bookmark removal before the whole-group removal.");
         string tree = BookmarkHelp.TreeRows(chinese, false, "I", null);
         Check(Keys(tree).Intersect(new[] { "Ctrl+F", "I", "Backspace" }).Count() == 3 && !tree.Contains("Ctrl+Shift+M") && !tree.Contains("Ctrl＋Shift＋M"),
             "Tree help uses rebound lookups, with no shortcut for a disabled spawn or unbound lookup.");
@@ -829,20 +925,17 @@ static void TextureLocations()
         "Use the canonical background under textures/gui/panels.");
     Check(NeiAssets.RelativePath(NeiAssets.Background("")) == "assets/notenoughitems/textures/gui/backgrounds/default.png" &&
         NeiAssets.LegacyPath(NeiAssets.Background("recipe")) == "Textures/background-recipe.png", "Optional background overrides remain readable.");
-    foreach (var (name, x, y, width, height) in new[]
+    Check(ModernityFrames.Find("recipe_slot") is { ResourcePath: NeiAssets.RecipeSlotTexture, X: 0, Y: 0, Width: 18, Height: 18 } &&
+        NeiAssets.ExpectedSize(NeiAssets.RecipeSlotTexture) == (18, 18),
+        "Recipe cells crop the original 18×18 slot sheet instead of stretching a state-atlas button face.");
+    foreach (var (name, atlas, x, y, width, height) in new[]
     {
-        ("bookmark", 0, 0, 32, 32), ("bookmark_selected", 32, 0, 32, 32),
-        ("options", 64, 0, 32, 32), ("options_cheat", 128, 0, 32, 32),
-        ("favorite", 32, 32, 16, 16), ("favorite_selected", 48, 32, 16, 16),
-        ("copy", 0, 64, 16, 16), ("paste", 16, 64, 16, 16), ("close", 16, 80, 16, 16),
-        ("previous", 48, 64, 16, 16), ("next", 32, 64, 16, 16),
-        ("recipe_arrow", 32, 64, 16, 16), ("back", 0, 80, 16, 16),
-        ("recipe_slot", 161, 209, 18, 18), ("scroll_horizontal_track", 161, 161, 22, 16),
-        ("scroll_vertical_track", 192, 161, 16, 22), ("scroll_recipe_track", 209, 161, 26, 42),
-        ("scroll_horizontal_thumb", 161, 193, 18, 12), ("scroll_vertical_thumb", 192, 192, 12, 18)
+        ("scroll_horizontal_track", NeiAssets.NeiSprites, 0, 194, 22, 16),
+        ("scroll_vertical_track", NeiAssets.NeiSprites, 58, 190, 16, 22), ("scroll_recipe_track", NeiAssets.NeiSprites, 84, 180, 26, 42),
+        ("scroll_horizontal_thumb", NeiAssets.NeiSprites, 24, 196, 18, 12), ("scroll_vertical_thumb", NeiAssets.NeiSprites, 44, 192, 12, 18)
     })
     {
-        Check(ModernityFrames.Find(name) is { ResourcePath: NeiAssets.StatesAtlas } frame &&
+        Check(ModernityFrames.Find(name) is { } frame && frame.ResourcePath == atlas &&
             (frame.X, frame.Y, frame.Width, frame.Height) == (x, y, width, height), "Incorrect atlas frame: " + name);
     }
     Check(new[] { "add", "remove" }.All(name => BuiltInControlArt.IsQuantitySymbol(name) && ModernityFrames.Find(name) == null) &&
@@ -855,9 +948,9 @@ static void TextureLocations()
         ModernityFrames.IconGraphic("options_cheat", true) == "options_cheat",
         "Keep the semantic bookmark and wrench sprites independent of transient button styling.");
     Color[] grid = [(Color)new Color32(255, 0, 170, 255), (Color)new Color32(255, 190, 170, 255)];
-    Check(!ModernityFrames.HasBackArtwork(grid) && !ModernityFrames.HasBackArtwork(new Color[4]) &&
-        ModernityFrames.HasBackArtwork([grid[0], Color.white, default]),
-        "The new Back frame alone falls back to bundled artwork if missing from an older atlas.");
+    Check(!ModernityFrames.HasArtwork(grid) && !ModernityFrames.HasArtwork(new Color[4]) &&
+        ModernityFrames.HasArtwork([grid[0], Color.white, default]),
+        "Transparent or grid-only artwork cannot mask a usable fallback.");
 
     RectEqual(new Rect(12, 27, 6, 8), ModernityFrames.FitButtonSprite(new Rect(10, 20, 10, 22), 6, 8, float.PositiveInfinity, false),
         "The narrow tab rail centers the non-square arrow without stretching it");
@@ -923,10 +1016,10 @@ static void TextureLocations()
     Check(NeiAssets.ExpectedSize(NeiAssets.RecipeBackgroundTexture) == (256, 256) &&
         ModernityFrames.Find("recipe_background") is { ResourcePath: NeiAssets.RecipeBackgroundTexture, X: 0, Y: 0, Width: 184, Height: 174 } &&
         NeiAssets.RecipeBackgroundSlice == 9 &&
-        ModernityFrames.Find(NeiAssets.RecipeTabSelected) is { ResourcePath: NeiAssets.StatesAtlas, X: 160, Y: 112, Width: 48, Height: 47 } &&
-        ModernityFrames.Find(NeiAssets.RecipeTabCandidate) is { ResourcePath: NeiAssets.StatesAtlas, X: 208, Y: 112, Width: 48, Height: 47 } &&
-        NeiAssets.RecipeTabStripWidth == 96 && NeiAssets.ExpectedSize(NeiAssets.StatesAtlas) == (256, 256),
-        "The recipe inspector crops the adjacent method-tab frames to their 48x47 painted bounds.");
+        ModernityFrames.Find(NeiAssets.RecipeTabSelected) is { ResourcePath: NeiAssets.NeiSprites, X: 0, Y: 104, Width: 48, Height: 48 } &&
+        ModernityFrames.Find(NeiAssets.RecipeTabCandidate) is { ResourcePath: NeiAssets.NeiSprites, X: 48, Y: 104, Width: 48, Height: 48 } &&
+        ModernityFrames.TabHighlight(48) == (44, 2) && ModernityFrames.TabHighlight(24) == (22, 1),
+        "The recipe inspector uses the full sheet's physical coordinates, including the two-pixel seam.");
     Check(ModernityFrames.Find("button") is { ResourcePath: NeiAssets.WidgetsAtlas, Y: 66 } &&
         ModernityFrames.Find("button_disabled") is { ResourcePath: NeiAssets.WidgetsAtlas, Y: 46 } &&
         ModernityFrames.Find("button_hover") is { ResourcePath: NeiAssets.WidgetsAtlas, Y: 86 },
@@ -1256,8 +1349,9 @@ static void EmbeddedGuiTextures()
 {
     var assembly = typeof(Catalog).Assembly;
     Span<byte> header = stackalloc byte[24];
-    foreach (string path in new[] { NeiAssets.StatesAtlas, NeiAssets.WidgetsAtlas, NeiAssets.TextFieldAtlas,
-        NeiAssets.DropDownAtlas, NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas,
+    foreach (string path in new[] { NeiAssets.NeiSprites, NeiAssets.NeiTabbedSprites, NeiAssets.Ae2States, NeiAssets.ModernityStates, NeiAssets.WidgetsAtlas, NeiAssets.TextFieldAtlas,
+        NeiAssets.DropDownAtlas, NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas, NeiAssets.RecipeSlotTexture, NeiAssets.OrderRail, NeiAssets.OrderTerminal,
+        NeiAssets.CraftingTree,
         ModernityFrames.Find("order_pattern")!.Value.ResourcePath, ModernityFrames.Find("order_pattern_encoded")!.Value.ResourcePath })
     {
         using var png = assembly.GetManifestResourceStream(NeiAssets.ResourceName(path));
@@ -1268,6 +1362,8 @@ static void EmbeddedGuiTextures()
         int height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..]);
         Check(NeiAssets.ExpectedSize(path) == (width, height), "Bundled sheet has incorrect size: " + path);
     }
+    Check(assembly.GetManifestResourceInfo(NeiAssets.ResourceName(NeiAssets.StatesAtlas)) == null,
+        "Do not bundle the legacy reduced atlas.");
 }
 
 static void BookmarkCheatClicks()
@@ -1810,13 +1906,29 @@ static void ChainShortageVisualsAndBottleneckSteps()
         Color shortageTint = (Color)windowType.GetField("BookmarkShortageTint", staticFlags)!.GetValue(null)!;
         Color readyTint = (Color)windowType.GetField("BookmarkReadyTint", staticFlags)!.GetValue(null)!;
         Color upstreamTint = new Color32(223, 192, 60, 118);
-        var slotAlertBorder = TypeOf("NeiSkin").GetMethod("SlotAlertBorder", staticFlags)!;
         var alertType = TypeOf("BookmarkSlotAlert");
-        object? SlotBorder(string alert) => slotAlertBorder.Invoke(null, [Enum.Parse(alertType, alert)]);
-        Check(Equals(SlotBorder("BlockedUpstream"), new Color32(230, 199, 72, 255)) &&
-            Equals(SlotBorder("Missing"), new Color32(232, 93, 83, 255)) &&
+        var chainTint = windowType.GetMethod("ChainSlotTint", staticFlags)!;
+        var chainAlert = windowType.GetMethod("ChainSlotAlert", staticFlags)!;
+        var planTint = windowType.GetMethod("PlanSlotTint", staticFlags)!;
+        object Alert(string name) => Enum.Parse(alertType, name);
+        Color? ChainTint(string name) => (Color?)chainTint.Invoke(null, [Alert(name)]);
+        string ChainAlertName(string name) => chainAlert.Invoke(null, [Alert(name)])!.ToString()!;
+        Color? PlanTint(string name) => (Color?)planTint.Invoke(null, [Alert(name)]);
+        Check(ChainTint("Missing")!.Value.Equals(shortageTint) &&
+            ChainTint("Ready")!.Value.Equals(readyTint) &&
+            ChainTint("BlockedUpstream")!.Value.Equals(readyTint) &&
+            ChainTint("None")!.Value.Equals(readyTint),
+            "An enabled chain uses only red and green: every non-shortage slot is green, including stocked and waiting-for-upstream states.");
+        Check(ChainAlertName("Missing") == "Missing" && ChainAlertName("BlockedUpstream") == "Ready" &&
+            ChainAlertName("Ready") == "Ready" && ChainAlertName("None") == "None",
+            "Chain badges are only red for real shortages; waiting for a prerequisite is shown without a warning badge.");
+        Check(PlanTint("BlockedUpstream")!.Value.Equals(upstreamTint) && PlanTint("None") == null,
+            "The order-plan preview keeps its own neutral and yellow states; only saved chains are red/green.");
+        var slotAlertBorder = TypeOf("NeiSkin").GetMethod("SlotAlertBorder", staticFlags)!;
+        object? SlotBorder(string alert) => slotAlertBorder.Invoke(null, [Alert(alert)]);
+        Check(Equals(SlotBorder("Missing"), new Color32(232, 93, 83, 255)) &&
             SlotBorder("Ready") == null && SlotBorder("None") == null,
-            "Upstream slots use a yellow border and badge, missing ones red, and ready or stocked slots have no badge.");
+            "Missing slots keep the red warning badge; ready or stocked slots have none.");
 
         // A material may get some planned supply and still be short; red takes precedence over yellow.
         var amountType = TypeOf("BookmarkChainBalanceAmount");
@@ -1869,15 +1981,15 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStepHeading(shortTip, forgeEntry, canComplete: false);
 
         var pressCells = Cells(pressEntry);
-        AssertStatus(pressCells[0], "BlockedUpstream", upstreamTint, "The press output is yellow because it needs a prerequisite craft.");
-        AssertStatus(pressCells[1], "BlockedUpstream", upstreamTint, "The ingot slot is yellow because the recipe chain supplies it.");
-        AssertStatus(pressCells[2], "None", null, "Stocked machine oil has no color or alert.");
+        AssertStatus(pressCells[0], "BlockedUpstream", readyTint, "The press output is green because it waits for a prerequisite craft.");
+        AssertStatus(pressCells[1], "BlockedUpstream", readyTint, "The ingot slot is green because the recipe chain supplies it.");
+        AssertStatus(pressCells[2], "None", readyTint, "Stocked machine oil stays green inside the chain.");
 
         var forgeCells = Cells(forgeEntry);
-        AssertStatus(forgeCells[0], "BlockedUpstream", upstreamTint, "The final output is yellow while it waits on an earlier step.");
+        AssertStatus(forgeCells[0], "BlockedUpstream", readyTint, "The final output is green while it waits on an earlier step.");
         var productsBlock = TipBlocks(shortTip).Single(b => Equals(b[0], "产物"));
-        AssertTipStatus(TipCells(productsBlock).Single(), "BlockedUpstream", upstreamTint,
-            "The product summary also marks the final output yellow while it waits on an earlier step.");
+        AssertTipStatus(TipCells(productsBlock).Single(), "BlockedUpstream", readyTint,
+            "The product summary is also green while it waits on an earlier step.");
         Check((bool)Prop(forgeCells[0], "IsNetProduct") && ((string)Prop(forgeCells[0], "Details")).Contains("#1 Smelt Ingot"),
             "The final target retains its net-product flag and root bottleneck hover.");
         AssertStepCells(shortTip, smeltEntry, smeltCells);
@@ -1932,31 +2044,31 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStepHeading(readyTip, forgeEntry, canComplete: true);
         var readySmeltCells = Cells(smeltEntry);
         AssertStatus(readySmeltCells[0], "Ready", readyTint, "The smelt output turns green once ore is stocked.");
-        AssertStatus(readySmeltCells[1], "None", null, "Stocked ore no longer needs a color.");
+        AssertStatus(readySmeltCells[1], "None", readyTint, "Stocked ore stays green inside the chain.");
         AssertStepCells(readyTip, smeltEntry, readySmeltCells);
-        AssertStatus(Cells(forgeEntry)[0], "BlockedUpstream", upstreamTint, "The final output remains yellow when its prerequisite is craftable but not yet made.");
+        AssertStatus(Cells(forgeEntry)[0], "BlockedUpstream", readyTint, "The final output stays green when its prerequisite is craftable but not yet made.");
         AssertStepCells(readyTip, pressEntry, Cells(pressEntry));
         stock["item:ingot"] = 1;
         Invalidate();
         Check(GroupAlert() == "Ready", "Partial intermediate stock keeps a craftable chain green.");
-        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", upstreamTint, "Partial ingot stock still requires production.");
+        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", readyTint, "Partial ingot stock still requires production.");
         stock["item:ingot"] = 2;
         Invalidate();
         Check(GroupAlert() == "Ready", "Sufficient intermediate stock keeps the chain green.");
         AssertStatus(Cells(pressEntry)[0], "Ready", readyTint, "The press output is ready when all its inputs are stocked.");
-        AssertStatus(Cells(pressEntry)[1], "None", null, "Fully stocked ingots lose their yellow tint.");
+        AssertStatus(Cells(pressEntry)[1], "None", readyTint, "Fully stocked ingots stay green inside the chain.");
 
         stock["item:armor"] = 1;
         stock.Remove("item:hammer");
         Invalidate();
-        Check(GroupAlert() == "None", "Owning every saved target removes the group state even when a new craft would lack a tool.");
+        Check(GroupAlert() == "Ready", "Owning every saved target keeps the enabled chain bracket green even when a new craft would lack a tool.");
         var stockedForgeCells = Cells(forgeEntry);
         Check(string.IsNullOrEmpty((string?)Prop(stockedForgeCells[0], "Details")), "An already-owned result has no production hint.");
-        AssertStatus(stockedForgeCells[0], "None", null, "An already-owned result is unmarked.");
+        AssertStatus(stockedForgeCells[0], "None", readyTint, "An already-owned result stays green inside the chain.");
         AssertStatus(stockedForgeCells[2], "Missing", shortageTint, "The missing tool still has its own red status.");
         var toolBookmark = addMethod.Invoke(book, ["0", "item:hammer", 1, "g", false, null, false])!;
         Invalidate();
-        Check(GroupAlert() == "None", "The group stays neutral while the target is owned.");
+        Check(GroupAlert() == "Ready", "The group stays green while the target is owned.");
         AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "An item bookmark cannot replace an owned tool.");
         AssertStatus(Cells(toolBookmark).Single(), "None", null, "A plain bookmark does not get a recipe-slot color.");
         book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [toolBookmark]);
@@ -1977,8 +2089,8 @@ static void ChainShortageVisualsAndBottleneckSteps()
         var collapsedRows = ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!.Invoke(window, [4])!).Cast<object>().ToArray();
         var summaryCells = ((System.Collections.IEnumerable)Field(collapsedRows.Single(), "Cells")!).Cast<object>().ToArray();
         Check(summaryCells.Length == 1 && (string)Prop(summaryCells[0], "Id") == "item:armor" &&
-            Equals(Prop(summaryCells[0], "Tint"), upstreamTint) && Prop(summaryCells[0], "Alert")!.ToString() == "BlockedUpstream",
-            "Folding a blocked chain keeps the final target product with its yellow prerequisite status.");
+            Equals(Prop(summaryCells[0], "Tint"), readyTint) && Prop(summaryCells[0], "Alert")!.ToString() == "BlockedUpstream",
+            "Folding a chain keeps the final target product green while it waits for a prerequisite.");
         book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);
 
         // 3. Chain hover tooltip and Crafting Tree (Steps, Step, Bill) surface bottleneck steps and missing counts in both languages.
@@ -2068,14 +2180,18 @@ static void WindowSidebarPassThroughAndHelpModal()
                 var legend = ((System.Collections.IEnumerable)sections[0].GetType().GetProperty("Legend", instance)!
                     .GetValue(sections[0])!).Cast<object>().ToArray();
                 object LegendValue(object row, string name) => row.GetType().GetProperty(name, instance)!.GetValue(row)!;
-                Check(legend.Select(row => LegendValue(row, "Alert").ToString())
-                    .SequenceEqual(new[] { "Missing", "Ready", "BlockedUpstream", "None" }),
-                    "The Chains help tab must include red, green, yellow, and neutral swatches.");
-                string yellowText = (string)LegendValue(legend[2], "Text");
-                Check(Equals(LegendValue(legend[2], "Tint"), (Color)new Color32(223, 192, 60, 118)) &&
-                    yellowText.Contains(chinese ? "黄色产物格" : "Yellow output slot") &&
-                    yellowText.Contains(chinese ? "黄色材料格" : "Yellow material slot"),
-                    $"The yellow swatch must explain both outputs and materials in chinese={chinese}.");
+                Check(legend.Select(row => LegendValue(row, "Alert").ToString()).SequenceEqual(new[] { "Missing", "Ready" }),
+                    "The Chains help tab must only document the red and green chain states.");
+                string redText = (string)LegendValue(legend[0], "Text");
+                string greenText = (string)LegendValue(legend[1], "Text");
+                string yellowWord = chinese ? "黄" : "Yellow";
+                Check(Equals(LegendValue(legend[0], "Tint"), (Color)new Color32(214, 72, 66, 138)) &&
+                    Equals(LegendValue(legend[1], "Tint"), (Color)new Color32(83, 175, 112, 102)) &&
+                    redText.Contains(chinese ? "红色括号" : "Red bracket") &&
+                    greenText.Contains(chinese ? "绿色括号" : "Green bracket") &&
+                    greenText.Contains(chinese ? "库存已满足" : "covered by stock") &&
+                    !redText.Contains(yellowWord) && !greenText.Contains(yellowWord),
+                    $"The chain legend must explain red for shortages and green for ready or satisfied states in chinese={chinese}.");
             }
         }
     }
@@ -2102,6 +2218,11 @@ static void WindowSidebarPassThroughAndHelpModal()
         var window = Activator.CreateInstance(windowType, instance, null, [plugin, config], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         windowType.GetField("_scale", instance)!.SetValue(window, 1f);
+        // Order-terminal bounds are derived from the cached physical viewport, so this fixture
+        // exercises the same integer-pixel centering path as the in-game Position call.
+        windowType.GetField("_screenWidthPx", instance)!.SetValue(window, 1280);
+        windowType.GetField("_screenHeightPx", instance)!.SetValue(window, 720);
+        windowType.GetMethod("RefreshOrderLibraryLayout", instance)!.Invoke(window, null);
         windowType.GetField("_width", instance)!.SetValue(window, 1280f);
         windowType.GetField("_height", instance)!.SetValue(window, 720f);
         windowType.GetField("_center", instance)!.SetValue(window, new Rect(343, 68, 594, 601));
@@ -2145,6 +2266,32 @@ static void WindowSidebarPassThroughAndHelpModal()
         // The order terminal is a center modal, not a persistent rewrite of the catalog or cheat settings.
         windowType.GetMethod("ToggleOrderMode", instance)!.Invoke(window, null);
         var inspector = (Rect)windowType.GetField("_inspector", instance)!.GetValue(window)!;
+        var order = new OrderTerminalLayout(1280, 720, 1f);
+        var fourthTool = order.Tool(3).center;
+        var fourthRow = order.Cell(3 * OrderTerminalLayout.Columns + 2).center;
+        var belowBoard = new Vector2(fourthRow.x, order.Board.yMax + 1);
+        string? TextAt(Vector2 pointer) => (string?)windowType.GetMethod("TextControlAt", instance)!.Invoke(window, [pointer]);
+        Check(TextAt(order.Search.center) == "NEI.OrderSearch" && TextAt(fourthTool) == null,
+            "A focused pattern search must hand its first click on the reload button to that button.");
+        var pageField = windowType.GetField("_orderPage", instance)!;
+        pageField.SetValue(window, Enum.Parse(pageField.FieldType, "Amount"));
+        var amountBox = new Rect(inspector.center.x - 50f, inspector.center.y, 100f, 26f);
+        windowType.GetField("_orderTextRect", instance)!.SetValue(window, amountBox);
+        // A sidebar field beneath a modal must not keep focus when its foreground button is pressed.
+        var nextToAmount = new Vector2(amountBox.xMax + 8f, amountBox.center.y);
+        windowType.GetField("_groupRect", instance)!.SetValue(window, new Rect(nextToAmount - Vector2.one * 4, Vector2.one * 8));
+        Check(TextAt(amountBox.center) == "NEI.OrderAmount" && TextAt(nextToAmount) == null,
+            "The quantity editor keeps clicks inside it, not clicks on Next or on a field obscured by Next.");
+        windowType.GetField("_groupRect", instance)!.SetValue(window, default(Rect));
+        pageField.SetValue(window, Enum.Parse(pageField.FieldType, "Library"));
+        Check(order.Bounds.Contains(fourthTool) && Hit(fourthTool) && DragBlocks(fourthTool) &&
+            Hit(fourthRow) && DragBlocks(fourthRow) && !Hit(belowBoard) && !DragBlocks(belowBoard),
+            "The fourth button and fourth row both capture input; the area below the aligned edges stays clear.");
+        bool FocusSearch() => (bool)windowType.GetMethod("RequestSearchFocus", instance)!.Invoke(window, null)!;
+        string? RequestedFocus() => (string?)windowType.GetField("_focusSearch", instance)!.GetValue(window);
+        Check(FocusSearch() && RequestedFocus() == (string)windowType.GetField("OrderSearchControl", staticFlags)!.GetRawConstantValue()! &&
+            (bool)windowType.GetMethod("IsTextControl", staticFlags)!.Invoke(null, [RequestedFocus()])!,
+            "Ctrl+F targets the pattern search field and typing there suppresses gameplay shortcuts.");
         Check((bool)windowType.GetProperty("OrderTerminalVisible", instance)!.GetValue(window)! && Hit(inspector.center) &&
             DragBlocks(inspector.center) && !DragBlocks(catalogSlot) &&
             windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!.ToString() == "ExitOrder" &&

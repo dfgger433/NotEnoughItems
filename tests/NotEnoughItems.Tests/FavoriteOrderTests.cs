@@ -1,0 +1,107 @@
+using System.Collections;
+using System.Reflection;
+using NotEnoughItems;
+using Formula = NotEnoughItems.Recipe;
+
+internal static class FavoriteOrderTests
+{
+    private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static Type Model(string name) => typeof(Catalog).Assembly.GetType("NotEnoughItems." + name, true)!;
+    private static T Prop<T>(object obj, string name) => (T)obj.GetType().GetProperty(name, Members)!.GetValue(obj)!;
+    private static object[] Rows(object obj, string name) => Prop<IEnumerable>(obj, name).Cast<object>().ToArray();
+    private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+
+    internal static void Run()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "nei-favorite-order-" + Guid.NewGuid().ToString("N")));
+        try { Verify(dir.FullName); }
+        finally { dir.Delete(true); }
+    }
+
+    private static void Verify(string dir)
+    {
+        var catalog = new Catalog();
+        var library = Activator.CreateInstance(Model("RecipePatternLibrary"), Members, null, [dir], null)!;
+        Formula Recipe(string id, RecipeIngredient[] inputs, RecipeOutput[] outputs, bool encode = true)
+        {
+            var r = new Formula(id, "favorite-tests", inputs, outputs);
+            catalog.RegisterRecipe(r);
+            if (encode) Check((bool)library.GetType().GetMethod("TrySave", Members)!.Invoke(library, [r, outputs[0].BrowseId, null])!, "Encode " + id);
+            return r;
+        }
+        void Item(string id, params string[] tags) => catalog.RegisterItem(new CatalogItem(id, tags: tags));
+        RecipeIngredient Tag(string tag, float min = 0) => new("", requiredTag: tag, minimumCondition: min);
+        object[] route = [];
+        object Plan(string goal, int quantity, Dictionary<string, int> stock, string[] favorite, Func<Formula, bool>? allowed = null)
+        {
+            object?[] args = [catalog, library, goal, quantity, stock, null, null, favorite, allowed];
+            var result = Model("PatternOrderPlanner").GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                .Single(m => m.Name == "Plan" && m.GetParameters().Length == args.Length).Invoke(null, args)!;
+            route = ((IEnumerable)args[5]!).Cast<object>().ToArray();
+            foreach (var s in Rows(result, "Steps"))
+            {
+                var entry = route[Prop<int>(s, "EntryIndex")];
+                var pins = Prop<IReadOnlyDictionary<int, string>>(entry, "PreferredIngredients");
+                Check(Prop<Formula>(s, "Recipe") == Prop<Formula>(entry, "Recipe") && Prop<int>(s, "Batches") == Prop<int>(entry, "Quantity"), "Every step addresses its exact execution entry.");
+                foreach (var slot in Rows(s, "Inputs").Where(i => Prop<RecipeIngredient>(i, "Ingredient").MatchesAny && !Prop<bool>(i, "IsRequirement")))
+                    Check(pins[Prop<int>(slot, "IngredientIndex")] == Prop<string>(slot, "ItemId"), "Slot pins are the concrete preview choices, not a new search.");
+            }
+            return result;
+        }
+        static bool Ready(object p) => Rows(p, "Diagnostics").Length == 0 && Rows(p, "Missing").Length == 0;
+        static double Units(object p, string group, string id) => Rows(p, group).Where(m => Prop<string>(m, "ItemId") == id).Sum(m => Prop<double>(m, "Quantity"));
+        static Formula[] Recipes(object p) => Rows(p, "Steps").Select(s => Prop<Formula>(s, "Recipe")).ToArray();
+        static string[] Pins(object s) => Rows(s, "Inputs").Select(i => Prop<string>(i, "ItemId")).ToArray();
+
+        // A missing dependency can have spent stock and published both coproducts and a retained tool
+        // before failing. None of that tentative work may be billed, reused or pinned on the fallback.
+        Item("panel", "fuel"); Item("twig", "fuel"); Item("char", "fuel");
+        var mix = Recipe("mix", [Tag("fuel"), Tag("fuel"), Tag("fuel")], [new("mix")]);
+        var feed = Recipe("feed", [new("ore"), new("tool", isCatalyst: true)], [new("feed"), new("extra")]);
+        var panel = Recipe("panel", [new("feed"), new("absent")], [new("panel", 5)]);
+        var p = Plan("mix", 1, new() { ["panel"] = 1, ["twig"] = 1, ["char"] = 1, ["ore"] = 1, ["tool"] = 1 }, ["ITEM:PANEL", "item:char"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([mix]) && Rows(p, "Surplus").Length == 0 &&
+            Pins(Rows(p, "Steps").Single()).Order().SequenceEqual(new[] { "item:char", "item:panel", "item:twig" }.Order()) &&
+            Rows(p, "Links").Count(l => Prop<int?>(l, "ConsumerEntryIndex") != null) == 3,
+            "Roll back all failed favorite branches; use three distinct on-hand items, including both favorite types.");
+        p = Plan("mix", 1, new() { ["absent"] = 1, ["ore"] = 1, ["tool"] = 1, ["twig"] = 3 }, ["item:panel"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([feed, panel, mix]) && Units(p, "Surplus", "item:panel") == 2 && Units(p, "Surplus", "item:extra") == 1,
+            "Make the complete encoded chain once, preserve surplus and don't spend the fallback twigs.");
+        int checks = 0;
+        p = Plan("mix", 1, new() { ["absent"] = 1, ["ore"] = 1, ["tool"] = 1, ["twig"] = 3 }, ["item:panel"], r => { if (r == feed) checks++; return r != feed; });
+        Check(Ready(p) && Recipes(p).SequenceEqual([mix]) && checks == 1, "A locked upstream recipe disqualifies optional production, not existing material. Query it once per snapshot.");
+
+        // A locally affordable preference must not starve a separate, later branch.
+        Item("only-favorite", "early"); Item("other", "early");
+        var early = Recipe("early", [Tag("early")], [new("early")]);
+        var late = Recipe("late", [new("scarce")], [new("late")]);
+        var both = Recipe("both", [new("early"), new("late")], [new("both")]);
+        Recipe("make-favorite", [new("scarce")], [new("only-favorite")]);
+        p = Plan("both", 1, new() { ["scarce"] = 1, ["other"] = 1 }, ["item:only-favorite"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([early, late, both]) && Units(p, "Inputs", "item:scarce") == 1,
+            "Retry from the original stock if a locally valid favorite uses another branch's only ingredient.");
+
+        var preferred = Recipe("fragile-panel", [new("mix")], [new("panel", condition: .2f)]);
+        p = Plan("mix", 1, new() { ["twig"] = 3 }, ["item:panel"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([mix]), "Unseeded preference cycles cannot leak issues or fabricate material.");
+        var strict = Recipe("strict", [Tag("fuel", .9f)], [new("strict")]);
+        p = Plan("strict", 1, new() { ["mix"] = 1, ["twig"] = 1 }, ["item:panel"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([strict]) && Units(p, "Inputs", "item:twig") == 1, "A damaged-only output cannot bind a high-condition slot.");
+        Item("untaught", "fuel"); Recipe("untaught", [], [new("untaught")], encode: false);
+        p = Plan("mix", 1, new() { ["twig"] = 3 }, ["item:untaught"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([mix]) && Units(p, "Inputs", "item:twig") == 3, "A catalog producer is not an encoded pattern.");
+
+        // Uneven multimaterial provider batches need immutable, executable pin runs rather
+        // than an invented single mixed pin or an invocation/route entry per batch.
+        Item("aaa", "weave"); Item("bbb", "weave"); Item("ccc", "weave");
+        var weave = Recipe("weave", [Tag("weave"), new("die", isCatalyst: true)], [new("cloth", 3)]);
+        p = Plan("cloth", 2_999_999, new() { ["aaa"] = 432_100, ["bbb"] = 506_000, ["ccc"] = 61_900, ["die"] = 1 }, ["item:aaa", "item:bbb"]);
+        var roots = Rows(p, "Steps");
+        Check(Ready(p) && roots.Length == 3 && roots.All(s => Prop<bool>(s, "IsResult") && Prop<Formula>(s, "Recipe") == weave) &&
+            roots.Sum(s => Prop<int>(s, "Batches")) == 1_000_000 && Prop<IEnumerable<int>>(p, "ResultEntryIndices").SequenceEqual(roots.Select(s => Prop<int>(s, "EntryIndex"))) &&
+            Units(p, "Inputs", "item:die") == 1 && Units(p, "Surplus", "item:cloth") == 1,
+            "One million batches spanning three stockpiles produce three bounded runs; one retained die and one surplus cloth.");
+        p = Plan("cloth", 3_000_001, new(), ["item:aaa"]);
+        Check(!Ready(p) && route.Length == 0, "An over-limit quantity is not smuggled through by splitting batches.");
+    }
+}

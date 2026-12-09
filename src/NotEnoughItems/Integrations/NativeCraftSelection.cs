@@ -16,7 +16,7 @@ internal static class NativeCraftSelection
     {
         if (recipe.items.Count > SlotLimit || pins?.Keys.Any(slot => slot < 0 || slot >= recipe.items.Count) == true) return null;
         var stock = NativeCraftStock.Items(body, carried: true, nearby: true).Where(item => !item.favourited).ToArray();
-        var used = new HashSet<Item>();
+        var claims = new CraftSlotClaims<Item>();
         var amountsUsed = new Dictionary<(Item Vessel, string Id), float>();
         var assigned = new Item[recipe.items.Count];
         var single = new List<Item>(1) { null! };
@@ -29,12 +29,13 @@ internal static class NativeCraftSelection
         {
             if (index >= assigned.Length) return true;
             var input = recipe.items[index];
+            bool consumesItem = !input.isLiquid && input.destroyItem;
             string? pin = pins?.TryGetValue(index, out var id) == true ? id : null;
             var matches = new List<(Item Item, string? Liquid, float Amount, bool Preferred)>();
             foreach (var item in stock)
             {
                 if (++work > WorkLimit) return false;
-                if (used.Contains(item)) continue;
+                if (!claims.CanUse(item, consumesItem)) continue;
                 if (input.isLiquid)
                 {
                     if (!Liquid(input, item, out string liquid, out float amount) ||
@@ -51,8 +52,7 @@ internal static class NativeCraftSelection
             foreach (var match in matches.OrderByDescending(match => match.Preferred))
             {
                 assigned[index] = match.Item;
-                bool consumesItem = !input.isLiquid && input.destroyItem;
-                if (consumesItem) used.Add(match.Item);
+                claims.Take(match.Item, consumesItem);
                 float prior = 0;
                 if (match.Liquid != null)
                 {
@@ -60,7 +60,7 @@ internal static class NativeCraftSelection
                     amountsUsed[(match.Item, match.Liquid)] = prior + match.Amount;
                 }
                 if (Search(index + 1)) return true;
-                if (consumesItem) used.Remove(match.Item);
+                claims.Release(match.Item);
                 if (match.Liquid != null) amountsUsed[(match.Item, match.Liquid)] = prior;
                 if (work >= WorkLimit) return false;
             }
@@ -95,5 +95,27 @@ internal static class NativeCraftSelection
 
             float Available(float total, string liquid) => total - (amountsUsed.TryGetValue((item, liquid), out float value) ? value : 0f);
         }
+    }
+}
+
+// An exclusive claim consumes the physical object. Shared claims retain it (tool or liquid
+// vessel); several slots may use it, but no other slot can destroy it during this batch.
+internal sealed class CraftSlotClaims<T> where T : notnull
+{
+    private readonly Dictionary<T, int> _claims = new();
+
+    internal bool CanUse(T item, bool consumed) => !_claims.TryGetValue(item, out int users) || (!consumed && users > 0);
+
+    internal void Take(T item, bool consumed)
+    {
+        _claims.TryGetValue(item, out int users);
+        _claims[item] = consumed ? -1 : users + 1;
+    }
+
+    internal void Release(T item)
+    {
+        int users = _claims[item];
+        if (users <= 1) _claims.Remove(item);
+        else _claims[item] = users - 1;
     }
 }

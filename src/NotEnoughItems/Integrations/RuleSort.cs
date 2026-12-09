@@ -163,6 +163,9 @@ internal sealed class RuleSort
         // Keep the sorter's own base-game identity so its ModName rule pins the game first.
         string modId = vanilla ? "casualties-unknown" : item.Source;
         string modName = sourceName?.Invoke(item.Source) ?? (vanilla ? "Casualties: Unknown" : item.Source);
+        // ItemInfo.weight is a float, but the sorter's constructor accepts double?.
+        // Reflection does not widen boxed arguments, so convert it before invoking.
+        double? weight = info == null ? null : info.weight;
         var arguments = new object?[]
         {
             item.Id,
@@ -171,7 +174,7 @@ internal sealed class RuleSort
             vanilla,
             item.CategoryId,
             info?.wearSlotId,
-            info?.weight,
+            weight,
             info?.value,
             null, // condition belongs to a live instance, not a catalog definition
             null, // count belongs to a stack or group

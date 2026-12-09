@@ -37,6 +37,26 @@ internal static class OrderTerminalTests
             "Amount → library clears the draft; library returns control to the window owner.");
 
         VerifyApprovalGate();
+        VerifyDisplaySizeSetting();
+    }
+
+    private static void VerifyDisplaySizeSetting()
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, $"order-size-{Guid.NewGuid():N}.cfg");
+        var bind = Window.GetMethod("BindOrderSize", Static)!;
+        BepInEx.Configuration.ConfigEntryBase Read(BepInEx.Configuration.ConfigFile cfg) =>
+            (BepInEx.Configuration.ConfigEntryBase)bind.Invoke(null, [cfg])!;
+        try
+        {
+            var original = new BepInEx.Configuration.ConfigFile(file, false);
+            var size = Read(original);
+            Check(size.BoxedValue.ToString() == "Small", "An existing installation starts at its original terminal size.");
+            size.BoxedValue = Enum.Parse(size.SettingType, "Tall");
+            original.Save();
+            var reloaded = new BepInEx.Configuration.ConfigFile(file, false);
+            Check(Read(reloaded).BoxedValue.ToString() == "Tall", "Terminal height survives a full config reload.");
+        }
+        finally { if (File.Exists(file)) File.Delete(file); }
     }
 
     private static void VerifyApprovalGate()

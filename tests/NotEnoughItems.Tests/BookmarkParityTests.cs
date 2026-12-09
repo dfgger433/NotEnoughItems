@@ -39,6 +39,7 @@ internal static class BookmarkParityTests
             RetainedToolsCountOneQualifyingCopy,
             VariantSelectionKeepsSlotsAndTypes,
             ChainRequirementListsAndSwitchesAlternatives,
+            RequirementBookmarkSelectsCandidateWithoutOpeningRecipes,
             LiquidBookmarkPreviewsRotateWithoutSavingOrChangingChainAllocation,
             LiquidPropertyLookupPreservesConcreteTargetsAndNavigation,
             ProductionUsesSelectedEntryAndCarriedStock,
@@ -814,6 +815,73 @@ internal static class BookmarkParityTests
             "Shift+wheel changes the visible material from automatic and can also revert to automatic.");
     }
 
+    private static void RequirementBookmarkSelectsCandidateWithoutOpeningRecipes()
+    {
+        const string quality = "requirement-select";
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var catalog = new Catalog();
+        var cloth = new CatalogItem("select-cloth", "Select cloth", qualities: [new CraftingQuality(quality, 2)]);
+        var spare = new CatalogItem("select-spare", "Select spare", qualities: [new CraftingQuality(quality, 3)]);
+        var water = new CatalogItem("select-water", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality(quality, .5f)]);
+        foreach (var item in new[] { cloth, spare, water }) catalog.RegisterItem(item);
+        var (window, windowType, book) = CreateLiquidTestWindow(catalog);
+        var add = book.GetType().GetMethod("Add", instance)!;
+        object Requirement(string id, int quantity, bool liquid = false)
+        {
+            var added = add.Invoke(book, ["0", id, quantity, "", true, null, true])!;
+            added.GetType().GetProperty("IsRequirement", instance)!.SetValue(added, true);
+            if (liquid)
+            {
+                added.GetType().GetProperty("RequirementIsLiquid", instance)!.SetValue(added, true);
+                added.GetType().GetProperty("RequirementAmount", instance)!.SetValue(added, 100d);
+            }
+            return added;
+        }
+        var solid = Requirement("quality:" + quality + ":item:1", 2);
+        var liquid = Requirement("quality:" + quality + ":liquid:100", 100, liquid: true);
+        var cells = windowType.GetMethod("CellsForBookmark", instance)!;
+        var select = windowType.GetMethod("SelectBookmarkVariant", instance)!;
+        var cycle = windowType.GetMethod("CycleBookmarkVariant", instance)!;
+        var spawn = windowType.GetMethod("BookmarkSpawnQuantity", instance)!;
+        var variant = solid.GetType().GetMethod("Variant", instance)!;
+        object Cell(object entry) => ((IEnumerable)cells.Invoke(window, [entry, false, true])!).Cast<object>().Single();
+
+        var unresolved = Cell(solid);
+        Check(Property<string>(unresolved, "Id") == "quality:" + quality + ":item:1" && Property<bool>(unresolved, "IsRequirement") &&
+            Property<double>(unresolved, "Amount") == 2,
+            "An unresolved requirement still draws its property ID, saved quantity and unresolved marker.");
+
+        // The pinned candidate popup reports left-click selection through this callback instead of a recipe lookup.
+        select.Invoke(window, [solid, -1, spare]);
+        var chosen = Cell(solid);
+        Check(chosen != null && Property<string>(chosen, "Id") == spare.BrowseId && !Property<bool>(chosen, "IsRequirement") &&
+            variant.Invoke(solid, [0])?.ToString() == spare.BrowseId && Property<double>(chosen, "Amount") == 2,
+            "Choosing a candidate on an unresolved requirement pins that material on its only slot instead of opening its recipe.");
+        Check(Equals(spawn.Invoke(window, [solid]), (spare.BrowseId, 2d)),
+            "A chosen requirement now spawns the concrete material, not an unselected property ID.");
+
+        select.Invoke(window, [solid, -1, spare]);
+        Check(variant.Invoke(solid, [0]) == null && Property<bool>(Cell(solid), "IsRequirement"),
+            "Clicking the pinned candidate again returns the requirement to automatic selection.");
+
+        Check(Equals(spawn.Invoke(window, [solid]), ("quality:" + quality + ":item:1", 2d)),
+            "An unresolved requirement keeps its property ID for spawning, so it still reports a missing choice.");
+
+        cycle.Invoke(window, [Cell(solid), 1]);
+        Check(variant.Invoke(solid, [0]) is string pinned && (pinned == cloth.BrowseId || pinned == spare.BrowseId),
+            "Shift+wheel on an unresolved requirement cycles materials from the automatic state.");
+        cycle.Invoke(window, [Cell(solid), 1]);
+        cycle.Invoke(window, [Cell(solid), 1]);
+        Check(variant.Invoke(solid, [0]) == null, "Shift+wheel can also return the requirement to automatic selection.");
+
+        select.Invoke(window, [liquid, -1, water]);
+        var converted = Cell(liquid);
+        Check(Property<string>(converted, "Id") == water.BrowseId && Property<double>(converted, "Amount") == 200,
+            "A chosen liquid requirement converts its saved volume to the candidate's quality strength.");
+        Check(Equals(spawn.Invoke(window, [liquid]), (water.BrowseId, 200d)),
+            "Spawning a chosen liquid requirement uses the converted volume.");
+    }
+
     private static void LiquidBookmarkPreviewsRotateWithoutSavingOrChangingChainAllocation()
     {
         const string quality = "preview-rinse";
@@ -1231,6 +1299,9 @@ internal static class BookmarkParityTests
         var tooLarge = Plan(mixed, 6, () => 750f);
         Check(tooLarge.Error == "bookmark.spawn.limit" && tooLarge.Batch.Length == 0,
             "Solids and full bottles share the group batch limit.");
+        var unresolved = Plan([.. solids, ("quality:water:liquid:50", 50)], 64, () => 750);
+        Check(unresolved.Error == "chain.spawn.choose_material" && unresolved.Batch.Length == 0,
+            "A shopping reminder for a liquid property cannot be spawned as a bottle or let part of the group through.");
         var unknown = Plan([.. solids, ("item:unknown", 1)], 64, null);
         Check(unknown.Error == "chain.spawn.unsupported_item" && unknown.Batch.Length == 0,
             "An unresolved bookmark stops the batch before any spawning.");

@@ -33,6 +33,13 @@ internal static class LocalizationTests
                 !multiOutputFavorite.Contains("Shift") && !multiOutputFavorite.Contains(isChinese ? "订单" : "order"),
                 "The heart tooltip must only describe favoriting, including the output choice on multi-output recipes.");
             string shift = isChinese ? "Shift＋Q" : "Shift+Q";
+            Check(new[] { "order.empty", "order.catalog.hint", "order.help" }.All(key => catalog.Resolve(key, isChinese, "Q").Contains(shift)) &&
+                new[] { "order.choose_pattern", "order.confirm_replace" }.All(key => catalog.Resolve(key, isChinese, "Gear", "Q").Contains(shift)),
+                "The order terminal must guide the player with the current bookmark binding in both languages.");
+            string middle = isChinese ? "中键" : "middle-click";
+            Check(catalog.Resolve("order.help", isChinese, "Q").Contains(middle, StringComparison.OrdinalIgnoreCase) &&
+                !catalog.Resolve("help.bookmarks.save_body", isChinese, "Q", "B").Contains(middle, StringComparison.OrdinalIgnoreCase),
+                "Middle click is documented as an order shortcut, not a bookmark toggle.");
             string control = isChinese ? "Ctrl＋" : "Ctrl+";
             Check(order.StartsWith(shift) && order.Contains("\n" + control + shift),
                 "The plus tooltip must show the rebound order shortcuts, including the quantity modifier.");

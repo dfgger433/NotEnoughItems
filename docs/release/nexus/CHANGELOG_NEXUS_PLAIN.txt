@@ -1,2 +1,2 @@
-Order mode saves local recipe patterns beside the DLL, expands them into a material plan and shows allocations, batches and shortages. Switch between an item list and a dependency tree for orders and bookmark chains.
-新增下单模式，在 DLL 同级目录保存配方样板，按样板展开合成计划并显示库存分配、批数和缺料。订单和书签合成链均可切换物料清单与依赖树。
+Fixed the bookmark key not removing bookmarks inside a folded group such as the bottom shortage bracket: it now removes the hovered bookmark, Shift still removes the whole group, and the hover hint lists both actions.
+修复收起的书签分组（例如书签栏底部的缺料组）里按书签键无法移除书签的问题：现在删除悬停的那条书签，Shift＋书签键仍删除整组书签，悬停提示会同时列出这两个操作。

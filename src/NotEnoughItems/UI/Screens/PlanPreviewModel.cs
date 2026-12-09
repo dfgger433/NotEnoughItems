@@ -11,20 +11,25 @@ internal sealed class PlanPreviewModel
     internal sealed class Material(BookmarkChainBalanceAmount amount)
     {
         internal BookmarkChainBalanceAmount Amount { get; } = amount;
-        internal double Stored, Craft, Missing;
+        internal double Stored, Craft, Missing, Startup;
     }
 
-    internal sealed class Node(BookmarkChainBalanceAmount amount, int parent, int depth, int step,
-        BookmarkSlotAlert alert, bool goal, double quantity)
+    // Only Request nodes paint an item. Their resolver children paint operation symbols.
+    internal enum Kind { Request, Craft, Stored, Missing }
+
+    internal sealed class Node(Kind kind, BookmarkChainBalanceAmount amount, int parent, double quantity, int step = -1)
     {
+        internal Kind Role { get; } = kind;
         internal BookmarkChainBalanceAmount Amount { get; } = amount;
         internal int Parent { get; } = parent;
-        internal int Depth { get; } = depth;
         internal int Step { get; } = step;
-        internal BookmarkSlotAlert Alert { get; } = alert;
-        internal bool Goal { get; } = goal;
+        internal bool Goal => Parent < 0;
         internal bool HasChildren { get; set; }
+        internal bool HasMissing { get; set; }
+        internal BookmarkSlotAlert Alert { get; set; } = kind == Kind.Missing ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None;
+        // For a craft operation this is its contribution to this request. Its icon shows batches.
         internal double Quantity { get; } = quantity;
+        internal double Stored, Craft, Missing;
     }
 
     private const double Epsilon = 1e-7;
@@ -41,76 +46,152 @@ internal sealed class PlanPreviewModel
 
     private static IReadOnlyList<Material> Summarize(BookmarkChainBalanceResult plan)
     {
-        var buckets = new Dictionary<(string Id, bool Liquid, bool Requirement), Material>();
+        var buckets = new Dictionary<(string Id, bool Liquid, bool Requirement, bool Catalyst), Material>();
+        var assignedTools = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         Material Row(BookmarkChainBalanceAmount a)
         {
-            var key = (a.ItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement);
+            var key = (a.ItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst);
             if (!buckets.TryGetValue(key, out var row)) buckets.Add(key, row = new Material(a));
             return row;
         }
         foreach (var goal in plan.Results) Row(goal).Stored += goal.AvailableQuantity;
         // Inputs is already the external bill. A retained tool can be supplied by a planned
         // output and appears only once here, regardless of how many steps reuse it.
-        foreach (var input in plan.Inputs) Row(input).Stored += Math.Max(0, input.AvailableQuantity - input.PlannedSupply);
-        foreach (var missing in plan.Missing) Row(missing).Missing += missing.Quantity;
-        foreach (var step in plan.Steps)
-            foreach (var output in step.Outputs) Row(output).Craft += output.Quantity;
-        return buckets.Values.OrderByDescending(row => row.Missing > Epsilon).ToArray();
+        foreach (var input in plan.Inputs)
+        {
+            var row = Row(input);
+            row.Stored += Math.Max(0, input.AvailableQuantity - input.PlannedSupply);
+            if (!input.IsCatalyst || input.PlannedSupply <= Epsilon) continue;
+            row.Craft += input.PlannedSupply;
+            assignedTools[input.ItemId] = row.Craft;
+        }
+        if (plan.ShortageBill != null && plan.Steps.Count > 0)
+        {
+            foreach (var missing in plan.ExternalShortages) Row(missing).Missing += missing.Quantity;
+            foreach (var startup in plan.StartupShortages) Row(startup).Startup += startup.Quantity;
+        }
+        else
+        {
+            foreach (var missing in plan.Missing) Row(missing).Missing += missing.Quantity;
+        }
+        foreach (var output in plan.Steps.SelectMany(step => step.Outputs))
+        {
+            assignedTools.TryGetValue(output.ItemId, out double retained);
+            double reserved = Math.Min(output.Quantity, retained);
+            if (reserved > 0) assignedTools[output.ItemId] = retained - reserved;
+            if (output.Quantity > reserved) Row(output).Craft += output.Quantity - reserved;
+        }
+        return buckets.Values
+            .Where(row => row.Stored > Epsilon || row.Craft > Epsilon || row.Missing > Epsilon || row.Startup > Epsilon)
+            .OrderByDescending(row => row.Missing > Epsilon)
+            .ThenByDescending(row => row.Startup > Epsilon)
+            .ToArray();
     }
 
     private static IReadOnlyList<Node> BuildForest(BookmarkChainBalanceResult plan, BookmarkChainStatus status)
     {
         var nodes = new List<Node>();
         var expanded = new HashSet<int>();
-        var incoming = plan.Links.Where(e => e.ProducerEntryIndex.HasValue && e.ConsumerEntryIndex.HasValue && e.Quantity > Epsilon)
-            .ToLookup(e => e.ConsumerEntryIndex!.Value);
-        var finals = plan.Steps.Where(step => step.IsResult)
+        var pending = new Queue<(int Parent, BookmarkChainBalanceStep Step)>();
+        var links = plan.Links.Where(e => e.ProducerEntryIndex.HasValue && e.Quantity > Epsilon)
+            .ToLookup(e => (e.ConsumerEntryIndex, e.ItemId.ToUpperInvariant()));
+        var finalOutputs = plan.Steps.Where(step => step.IsResult)
             .SelectMany(step => step.Outputs.Select(output => (Step: step, Output: output)))
-            .ToLookup(pair => pair.Output.ItemId, StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<(BookmarkChainBalanceStep Step, BookmarkChainBalanceAmount Output, double Quantity, int Parent)>();
+            .ToLookup(pair => (pair.Output.ItemId.ToUpperInvariant(), pair.Output.IsLiquid));
         foreach (var goal in plan.Results)
         {
-            bool shortGoal = plan.Missing.Any(m => m.IsRequirement == goal.IsRequirement && m.IsLiquid == goal.IsLiquid &&
-                !m.IsCatalyst && string.Equals(m.ItemId, goal.ItemId, StringComparison.OrdinalIgnoreCase));
-            int parent = nodes.Count;
-            nodes.Add(new Node(goal, -1, 0, -1, shortGoal ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None, true, goal.Quantity));
-            foreach (var pair in finals[goal.ItemId].Reverse()) pending.Push((pair.Step, pair.Output, pair.Output.Quantity, parent));
-            Drain();
+            int root = Add(Kind.Request, goal, -1, goal.Quantity);
+            var reservations = links[(null, goal.ItemId.ToUpperInvariant())].ToArray();
+            var amounts = reservations.GroupBy(e => e.ProducerEntryIndex!.Value)
+                .ToDictionary(g => g.Key, g => g.Sum(e => e.Quantity));
+            // Saved chains also list remaining co-products with no explicit final reservation.
+            // Orders reserve the exact request and may produce a larger batch.
+            foreach (var group in finalOutputs[(goal.ItemId.ToUpperInvariant(), goal.IsLiquid)].GroupBy(p => p.Step.EntryIndex))
+            {
+                double net = group.Sum(p => p.Output.NetQuantity);
+                if (goal.PlannedSupply <= Epsilon && net > Epsilon) amounts[group.Key] = net;
+            }
+            foreach (var pair in amounts) AddCraft(root, pair.Key, pair.Value);
+            double missing = plan.Missing.Where(a => !a.IsCatalyst && a.IsRequirement == goal.IsRequirement && a.IsLiquid == goal.IsLiquid &&
+                string.Equals(a.ItemId, goal.ItemId, StringComparison.OrdinalIgnoreCase)).Sum(a => a.Quantity);
+            AddExternal(root, goal.AvailableQuantity, Math.Min(missing, goal.Quantity - nodes[root].Craft - goal.AvailableQuantity));
         }
-        // Diagnostics, co-products and cycles can leave steps without a final reservation.
+        Drain();
+        // A diagnostic or an unreserved step can be disconnected. Keep a separate root for it.
         foreach (var step in plan.Steps)
         {
             if (expanded.Contains(step.EntryIndex) || step.Outputs.Count == 0) continue;
-            pending.Push((step, step.Outputs[0], step.Outputs[0].Quantity, -1));
+            var output = step.Outputs[0];
+            int root = Add(Kind.Request, output, -1, output.Quantity);
+            AddCraft(root, step.EntryIndex, output.Quantity);
             Drain();
         }
-        foreach (var node in nodes)
-            if (node.Parent >= 0) nodes[node.Parent].HasChildren = true;
+        for (int i = nodes.Count - 1; i >= 0; i--)
+        {
+            var n = nodes[i];
+            n.HasMissing |= n.Alert == BookmarkSlotAlert.Missing;
+            if (n.HasMissing && n.Alert != BookmarkSlotAlert.Missing) n.Alert = BookmarkSlotAlert.BlockedUpstream;
+            if (n.Parent < 0) continue;
+            var parent = nodes[n.Parent];
+            parent.HasMissing |= n.HasMissing;
+            if (n.Role == Kind.Missing) parent.Alert = BookmarkSlotAlert.Missing;
+        }
         return nodes;
+
+        int Add(Kind role, BookmarkChainBalanceAmount amount, int parent, double quantity, int step = -1)
+        {
+            if (parent >= 0) nodes[parent].HasChildren = true;
+            nodes.Add(new(role, amount, parent, quantity, step));
+            return nodes.Count - 1;
+        }
+
+        void AddCraft(int parent, int entry, double units)
+        {
+            if (units <= Epsilon || status.ForEntry(entry) is not { } source) return;
+            nodes[parent].Craft += units;
+            int operation = Add(Kind.Craft, nodes[parent].Amount, parent, units, entry);
+            if (!source.CanComplete)
+            {
+                nodes[operation].HasMissing = true;
+                nodes[operation].Alert = BookmarkSlotAlert.BlockedUpstream;
+            }
+            // Shared producers and loopbacks remain inspectable at each use. Expand their work once.
+            if (expanded.Add(entry)) pending.Enqueue((operation, source.Step));
+        }
+
+        void AddExternal(int parent, double stored, double missing)
+        {
+            var request = nodes[parent];
+            if (stored > Epsilon) { request.Stored = stored; Add(Kind.Stored, request.Amount, parent, stored); }
+            if (missing > Epsilon) { request.Missing = missing; Add(Kind.Missing, request.Amount, parent, missing); }
+        }
 
         void Drain()
         {
             while (pending.Count > 0)
             {
-                var (step, output, qty, parent) = pending.Pop();
-                int index = nodes.Count, depth = parent < 0 ? 0 : nodes[parent].Depth + 1;
-                var health = status.ForEntry(step.EntryIndex);
-                nodes.Add(new Node(output, parent, depth, step.EntryIndex,
-                    health?.OutputAlertFor(output) ?? BookmarkSlotAlert.None, false, qty));
-                // Shared producers and loopbacks keep a linked, inspectable step at each use,
-                // but expand their own inputs just once. This also bounds cyclic plans.
-                if (!expanded.Add(step.EntryIndex)) continue;
-                foreach (var input in step.Inputs)
+                var (operation, step) = pending.Dequeue();
+                foreach (var group in step.Inputs.GroupBy(a => (Id: a.BillItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst)))
                 {
-                    double external = input.Quantity - input.PlannedSupply;
-                    if (external <= Epsilon) continue;
-                    nodes.Add(new Node(input, index, depth + 1, -1, BookmarkChainStatus.MaterialAlert(input), false, external));
-                }
-                foreach (var edge in incoming[step.EntryIndex].Reverse())
-                {
-                    if (status.ForEntry(edge.ProducerEntryIndex!.Value)?.Step is not { } producer) continue;
-                    var supplied = producer.Outputs.FirstOrDefault(a => string.Equals(a.ItemId, edge.ItemId, StringComparison.OrdinalIgnoreCase));
-                    if (supplied != null) pending.Push((producer, supplied, edge.Quantity, index));
+                    var first = group.First();
+                    double stored, missing, planned;
+                    if (group.Key.IsCatalyst)
+                    {
+                        var bill = RetainedToolBill.Count(group);
+                        (stored, planned, missing, first) = bill;
+                    }
+                    else
+                    {
+                        stored = group.Sum(a => a.AvailableQuantity - a.PlannedSupply);
+                        missing = group.Sum(BookmarkChainStatus.ShortageOf);
+                        planned = group.Sum(a => a.PlannedSupply);
+                    }
+                    if (stored + missing + planned <= Epsilon) continue;
+                    int request = Add(Kind.Request, first, operation, stored + missing + planned);
+                    AddExternal(request, stored, missing);
+                    foreach (var source in links[(step.EntryIndex, group.Key.Id)].Where(e => e.IsCatalyst == group.Key.IsCatalyst)
+                        .GroupBy(e => e.ProducerEntryIndex!.Value))
+                        AddCraft(request, source.Key, source.Sum(e => e.Quantity));
                 }
             }
         }

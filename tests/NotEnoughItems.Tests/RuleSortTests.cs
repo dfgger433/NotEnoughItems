@@ -51,12 +51,15 @@ internal static class RuleSortTests
                 new("food-a", "A food", categoryId: "food"),
                 new("tool-b", "B tool", categoryId: "tool"),
                 new("food-c", "C food", categoryId: "food"),
+                // The game's native metadata stores weight as float; the sorter expects double?.
+                new("food-d", "D food", categoryId: "food",
+                    nativeItemInfo: new ItemInfo { weight = 2.5f, value = 10, category = "food" }),
                 new("tag:hidden", kind: CatalogItemKind.Virtual, isVirtual: true, source: "native")
             ];
             var current = adapter.CurrentProfile
                 ?? throw new InvalidOperationException("The adapter could not read the current sorter profile.");
             var sorted = adapter.Sort(items, current, null);
-            if (!sorted.Select(item => item.Id).SequenceEqual(["tool-b", "food-a", "food-c"]))
+            if (!sorted.Select(item => item.Id).SequenceEqual(["tool-b", "food-a", "food-c", "food-d"]))
                 throw new InvalidOperationException(
                     "The catalog must follow the sorter's rule profile and skip hidden entries: " +
                     string.Join(", ", sorted.Select(item => item.Id)));

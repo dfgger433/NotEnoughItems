@@ -80,6 +80,19 @@ internal static class CraftSummarySmoke
             Check(line.Contains("planned=2 attempted=2 accepted=1 outcome=partial stop_reason=together_timeout"),
                 "A failed batch must not overwrite the earlier confirmed batch or the stop reason.");
             Check(logs.Count(IsSummary) == 4, "No exit path should emit duplicate summaries.");
+
+            // Queue two identical requests without advancing the native coroutine. Its assigned
+            // execution ID disambiguates the subsequent per-batch records and final summary.
+            var requestType = plugin.GetType("NotEnoughItems.BookmarkChainBalanceAmount", throwOnError: true)!;
+            var request = Activator.CreateInstance(requestType, instanceFlags, null,
+                ["liquid:water", 120d, 120d, 0d, true, false, null, -1, 0d], null)!;
+            var execute = crafting.GetMethod("Execute", staticFlags)!;
+            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, null, true, false, null, target])!).Dispose();
+            Queue(request); Queue(request); Queue(null);
+            var links = logs.Where(s => s.Contains("[order.execute] phase=queued ")).ToArray();
+            Check(links.Length == 2 && links.All(s => s.Contains("target=\"liquid:water\" quantity=120 unit=ml surface=backpack")) &&
+                links.Select(s => s.Split(" order=")[1].Split(' ')[0]).Distinct().Count() == 2,
+                "Each pattern order links its typed target and amount to a distinct execution ID; bookmark jobs are not relabelled.");
         }
         finally { setSink(null); }
     }

@@ -42,6 +42,16 @@ resourcepacks/my_blue/
 - `images` 的键与支持的帧尺寸以[默认屏幕描述](<../resourcepacks/default/assets/notenoughitems/screens/nei/nei_gui.json>)为准，区分大小写。`texture` 以 `notenoughitems:textures/gui/` 开头，以 `.png` 结尾，路径段用小写 ASCII 字母、数字、`_` 或 `-`。`srcRect` 自 PNG 左上角起算，格式为整数 `[x, y, 宽, 高]`。坐标非负、宽高须与默认帧相同，裁切不得越界。九宫格边框由 NEI 绘制代码固定，不在描述中另设 `border`。
 - 如只替换同路径图集并保持默认裁切，可省略屏幕描述。制作方式页签应和配方面板一起适配：两张 48×47 页签的第 45 行（从 1 起算）为顶边高光，第 46–47 行为面板填充色。
 
+## 浏览图标
+
+亮色和暗色按同一顺序逐帧查找完整图集：`nei_sprites.png` → `nei_tabbed_sprites.png` → `ae2_states.png` → `modernity_gtnh_states.png`。缺失、损坏、尺寸不符或空白／占位色的帧会跳过；没有映射的图集不会被尝试。详见[图集来源与裁切表](<BROWSE-SPRITES.md>)。具名自定义包仍可用 `nei_gui.json` 明确覆盖单帧；默认包的精灵图顺序由代码确定。使用默认材质时，旧合图只可放入 `resourcepacks/active/` 作显式兼容覆盖，不再内嵌或随包分发。
+
+## 下单终端与依赖树
+
+上部仓储网格的标题、可重复行、底边和滚动条使用 [`panels/order_terminal.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/panels/order_terminal.png>)。合成计划的物料清单也使用终端轨道：`order_scroll_groove_top`、`order_scroll_groove_body`、`order_scroll_groove_bottom` 分别绘制轨道顶端、中段和底边。禁用与可用滑块分别对应 `order_scroll_thumb_disabled` 和 `order_scroll_thumb`。依赖树的请求框、来源图标和折叠标记来自 [`sprites/crafting_tree.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/crafting_tree.png>)。可在自定义包中放入 PNG，通过[屏幕描述](<../resourcepacks/default/assets/notenoughitems/screens/nei/nei_gui.json>)中的 `order_*` 或 `plan_tree_*` 帧名指定图集和裁切坐标。
+
+下单终端的高度按钮直接裁切 [AE2 状态图集](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>)的 16×16 尺寸帧。四个 `order_size_*` 帧取 `[0, 208]`、`[16, 208]`、`[32, 208]`、`[48, 208]`；四槽侧栏底座 `order_tool_rail_four` 仍是独立文件 [`sprites/order_terminal_rail.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/order_terminal_rail.png>)的 21×94 全图，暗色由调色板生成。原三槽 `order_tool_rail` 的裁切不变。
+
 ## 回退与刷新
 
 - 未声明的帧先按默认裁切读取所选包的同路径 PNG；已声明的帧按自己的 PNG 与裁切读取。如果资源缺失、无法解码、裁切错误，或该帧的声明无效，则回退到默认包自己的 PNG 和裁切。描述文件整体无法读取或解析时，对所有帧跳过所选包。最终仍可回退到 DLL 内嵌亮色原图和基本绘制样式。

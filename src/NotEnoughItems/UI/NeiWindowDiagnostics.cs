@@ -85,6 +85,8 @@ internal sealed partial class NeiWindow
             $" tree_page={NeiDiagnostics.Value(_treePage)} tree_group={NeiDiagnostics.Value(_treeGroup)} tree_view={_treeView} tree_step={_treeStep}" +
             $" tree_search_present={_treeQuery.Length > 0} tree_search_length={_treeQuery.Length}" +
             $" order_mode={_orderMode} order_page={_orderPage} order_target={NeiDiagnostics.Value(_orderProduct)}" +
+            $" order_awaiting_pattern={NeiDiagnostics.Value(_awaitingOrderPattern)} order_patterns={_orderPatterns?.Patterns.Count ?? 0} order_load_issues={_orderPatterns?.Issues.Count ?? 0}" +
+            $" order_plan_quantity={_orderQuantity} order_steps={_orderPlan?.Steps.Count ?? 0} order_shortages={_orderPlan?.Missing.Count ?? 0} order_preview_can_start={_orderPlan != null && _orderStartBlock == null}" +
             $" options_tab={_optionsTab} option_menu={_openOptionMenu} option_scroll={_optionScroll}" +
             $" scale={_scale.ToString("0.###", CultureInfo.InvariantCulture)}" +
             $" catalog_page={_page} bookmark_page={_bookmarkPage} recent_ids=[{recent}]" +
