@@ -10,11 +10,12 @@ This pack is a local, adapted NEI GUI subset selected from the user-provided
 - Control provenance: `dark_button_backgrounds.png` is adapted from the supplied
   `assets/minecraft/textures/gui/widgets.png` (its disabled/normal/hover rows
   remain at the existing `(0,46)`, `(0,66)`, and `(0,86)` frame coordinates).
-  `dark_language_dropdown.png`, `dark_search_and_tooltip.png`, and
+  `search_and_tooltip.png` is the supplied dark `text_field.png` sheet renamed
+  to the existing NEI sprite path. `dark_language_dropdown.png` and
   `dark_toggle_and_radio.png` are local dark adaptations built to the existing
   NEI frame canvases and dimensions, using the supplied source palette and
-  renderer geometry; the source pack did not contain matching NEI dropdown,
-  text-field, or switch atlases. The dropdown chevrons and switch silhouettes
+  renderer geometry; the source pack did not contain matching NEI dropdown or
+  switch atlases. The dropdown chevrons and switch silhouettes
   retain the shapes of the existing light-theme graphics (see the bundled
   [AE2 asset credits](<../../docs/ae2/SOURCES.md>)) with dark-theme colors.
   The reduced dark state sheet is no longer bundled. The renderer crops the
