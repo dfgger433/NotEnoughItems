@@ -1,2 +1,2 @@
-Fixed the bookmark key not removing bookmarks inside a folded group such as the bottom shortage bracket: it now removes the hovered bookmark, Shift still removes the whole group, and the hover hint lists both actions.
-修复收起的书签分组（例如书签栏底部的缺料组）里按书签键无法移除书签的问题：现在删除悬停的那条书签，Shift＋书签键仍删除整组书签，悬停提示会同时列出这两个操作。
+Adjusted crafting-chain colors so only the group chain itself (bracket, page underline and chain-tip top bar) uses red/green; item slots in the group keep their original green (craftable), yellow (prerequisite first) and red (short) states, and stock-covered slots stay uncoloured
+调整合成链配色：只有书签组的链子（组括号、页码下划线和链提示顶条）使用红绿整组状态；组内物品格恢复原有配色——可直接制作标绿、需先做上游标黄、缺料标红，库存满足的格子不着色

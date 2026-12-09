@@ -62,6 +62,8 @@ internal static class HelpGuide
                     {
                         Row(BookmarkSlotAlert.Missing, "help.chains.legend_group_missing"),
                         Row(BookmarkSlotAlert.Ready, "help.chains.legend_group_ready"),
+                        Row(BookmarkSlotAlert.BlockedUpstream, "help.chains.legend_item_upstream"),
+                        Row(BookmarkSlotAlert.None, "help.chains.legend_group_satisfied"),
                     }),
                 new HelpSection(T("help.chains.locate_heading"),
                     T("help.chains.locate_body")),

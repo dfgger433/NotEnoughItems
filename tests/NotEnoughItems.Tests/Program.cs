@@ -1908,27 +1908,19 @@ static void ChainShortageVisualsAndBottleneckSteps()
         Color upstreamTint = new Color32(223, 192, 60, 118);
         var alertType = TypeOf("BookmarkSlotAlert");
         var chainTint = windowType.GetMethod("ChainSlotTint", staticFlags)!;
-        var chainAlert = windowType.GetMethod("ChainSlotAlert", staticFlags)!;
-        var planTint = windowType.GetMethod("PlanSlotTint", staticFlags)!;
         object Alert(string name) => Enum.Parse(alertType, name);
         Color? ChainTint(string name) => (Color?)chainTint.Invoke(null, [Alert(name)]);
-        string ChainAlertName(string name) => chainAlert.Invoke(null, [Alert(name)])!.ToString()!;
-        Color? PlanTint(string name) => (Color?)planTint.Invoke(null, [Alert(name)]);
         Check(ChainTint("Missing")!.Value.Equals(shortageTint) &&
             ChainTint("Ready")!.Value.Equals(readyTint) &&
-            ChainTint("BlockedUpstream")!.Value.Equals(readyTint) &&
-            ChainTint("None")!.Value.Equals(readyTint),
-            "An enabled chain uses only red and green: every non-shortage slot is green, including stocked and waiting-for-upstream states.");
-        Check(ChainAlertName("Missing") == "Missing" && ChainAlertName("BlockedUpstream") == "Ready" &&
-            ChainAlertName("Ready") == "Ready" && ChainAlertName("None") == "None",
-            "Chain badges are only red for real shortages; waiting for a prerequisite is shown without a warning badge.");
-        Check(PlanTint("BlockedUpstream")!.Value.Equals(upstreamTint) && PlanTint("None") == null,
-            "The order-plan preview keeps its own neutral and yellow states; only saved chains are red/green.");
+            ChainTint("BlockedUpstream")!.Value.Equals(upstreamTint) &&
+            ChainTint("None") == null,
+            "Item slots inside an enabled chain keep the original green/yellow/red states, and stocked slots stay uncoloured.");
         var slotAlertBorder = TypeOf("NeiSkin").GetMethod("SlotAlertBorder", staticFlags)!;
         object? SlotBorder(string alert) => slotAlertBorder.Invoke(null, [Alert(alert)]);
-        Check(Equals(SlotBorder("Missing"), new Color32(232, 93, 83, 255)) &&
+        Check(Equals(SlotBorder("BlockedUpstream"), new Color32(230, 199, 72, 255)) &&
+            Equals(SlotBorder("Missing"), new Color32(232, 93, 83, 255)) &&
             SlotBorder("Ready") == null && SlotBorder("None") == null,
-            "Missing slots keep the red warning badge; ready or stocked slots have none.");
+            "Upstream item slots keep their yellow badge, missing ones red, and ready or stocked slots have none.");
 
         // A material may get some planned supply and still be short; red takes precedence over yellow.
         var amountType = TypeOf("BookmarkChainBalanceAmount");
@@ -1981,15 +1973,15 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStepHeading(shortTip, forgeEntry, canComplete: false);
 
         var pressCells = Cells(pressEntry);
-        AssertStatus(pressCells[0], "BlockedUpstream", readyTint, "The press output is green because it waits for a prerequisite craft.");
-        AssertStatus(pressCells[1], "BlockedUpstream", readyTint, "The ingot slot is green because the recipe chain supplies it.");
-        AssertStatus(pressCells[2], "None", readyTint, "Stocked machine oil stays green inside the chain.");
+        AssertStatus(pressCells[0], "BlockedUpstream", upstreamTint, "The press output is yellow because it needs a prerequisite craft.");
+        AssertStatus(pressCells[1], "BlockedUpstream", upstreamTint, "The ingot slot is yellow because the recipe chain supplies it.");
+        AssertStatus(pressCells[2], "None", null, "Stocked machine oil has no color or alert.");
 
         var forgeCells = Cells(forgeEntry);
-        AssertStatus(forgeCells[0], "BlockedUpstream", readyTint, "The final output is green while it waits on an earlier step.");
+        AssertStatus(forgeCells[0], "BlockedUpstream", upstreamTint, "The final output is yellow while it waits on an earlier step.");
         var productsBlock = TipBlocks(shortTip).Single(b => Equals(b[0], "产物"));
-        AssertTipStatus(TipCells(productsBlock).Single(), "BlockedUpstream", readyTint,
-            "The product summary is also green while it waits on an earlier step.");
+        AssertTipStatus(TipCells(productsBlock).Single(), "BlockedUpstream", upstreamTint,
+            "The product summary also marks the final output yellow while it waits on an earlier step.");
         Check((bool)Prop(forgeCells[0], "IsNetProduct") && ((string)Prop(forgeCells[0], "Details")).Contains("#1 Smelt Ingot"),
             "The final target retains its net-product flag and root bottleneck hover.");
         AssertStepCells(shortTip, smeltEntry, smeltCells);
@@ -2044,19 +2036,19 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStepHeading(readyTip, forgeEntry, canComplete: true);
         var readySmeltCells = Cells(smeltEntry);
         AssertStatus(readySmeltCells[0], "Ready", readyTint, "The smelt output turns green once ore is stocked.");
-        AssertStatus(readySmeltCells[1], "None", readyTint, "Stocked ore stays green inside the chain.");
+        AssertStatus(readySmeltCells[1], "None", null, "Stocked ore no longer needs a color.");
         AssertStepCells(readyTip, smeltEntry, readySmeltCells);
-        AssertStatus(Cells(forgeEntry)[0], "BlockedUpstream", readyTint, "The final output stays green when its prerequisite is craftable but not yet made.");
+        AssertStatus(Cells(forgeEntry)[0], "BlockedUpstream", upstreamTint, "The final output remains yellow when its prerequisite is craftable but not yet made.");
         AssertStepCells(readyTip, pressEntry, Cells(pressEntry));
         stock["item:ingot"] = 1;
         Invalidate();
         Check(GroupAlert() == "Ready", "Partial intermediate stock keeps a craftable chain green.");
-        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", readyTint, "Partial ingot stock still requires production.");
+        AssertStatus(Cells(pressEntry)[1], "BlockedUpstream", upstreamTint, "Partial ingot stock still requires production.");
         stock["item:ingot"] = 2;
         Invalidate();
         Check(GroupAlert() == "Ready", "Sufficient intermediate stock keeps the chain green.");
         AssertStatus(Cells(pressEntry)[0], "Ready", readyTint, "The press output is ready when all its inputs are stocked.");
-        AssertStatus(Cells(pressEntry)[1], "None", readyTint, "Fully stocked ingots stay green inside the chain.");
+        AssertStatus(Cells(pressEntry)[1], "None", null, "Fully stocked ingots lose their yellow tint.");
 
         stock["item:armor"] = 1;
         stock.Remove("item:hammer");
@@ -2064,11 +2056,11 @@ static void ChainShortageVisualsAndBottleneckSteps()
         Check(GroupAlert() == "Ready", "Owning every saved target keeps the enabled chain bracket green even when a new craft would lack a tool.");
         var stockedForgeCells = Cells(forgeEntry);
         Check(string.IsNullOrEmpty((string?)Prop(stockedForgeCells[0], "Details")), "An already-owned result has no production hint.");
-        AssertStatus(stockedForgeCells[0], "None", readyTint, "An already-owned result stays green inside the chain.");
+        AssertStatus(stockedForgeCells[0], "None", null, "An already-owned result is unmarked.");
         AssertStatus(stockedForgeCells[2], "Missing", shortageTint, "The missing tool still has its own red status.");
         var toolBookmark = addMethod.Invoke(book, ["0", "item:hammer", 1, "g", false, null, false])!;
         Invalidate();
-        Check(GroupAlert() == "Ready", "The group stays green while the target is owned.");
+        Check(GroupAlert() == "Ready", "The enabled chain bracket stays green while the target is owned.");
         AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "An item bookmark cannot replace an owned tool.");
         AssertStatus(Cells(toolBookmark).Single(), "None", null, "A plain bookmark does not get a recipe-slot color.");
         book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [toolBookmark]);
@@ -2089,8 +2081,8 @@ static void ChainShortageVisualsAndBottleneckSteps()
         var collapsedRows = ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!.Invoke(window, [4])!).Cast<object>().ToArray();
         var summaryCells = ((System.Collections.IEnumerable)Field(collapsedRows.Single(), "Cells")!).Cast<object>().ToArray();
         Check(summaryCells.Length == 1 && (string)Prop(summaryCells[0], "Id") == "item:armor" &&
-            Equals(Prop(summaryCells[0], "Tint"), readyTint) && Prop(summaryCells[0], "Alert")!.ToString() == "BlockedUpstream",
-            "Folding a chain keeps the final target product green while it waits for a prerequisite.");
+            Equals(Prop(summaryCells[0], "Tint"), upstreamTint) && Prop(summaryCells[0], "Alert")!.ToString() == "BlockedUpstream",
+            "Folding a chain keeps the final target product with its yellow prerequisite status.");
         book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);
 
         // 3. Chain hover tooltip and Crafting Tree (Steps, Step, Bill) surface bottleneck steps and missing counts in both languages.
@@ -2180,18 +2172,23 @@ static void WindowSidebarPassThroughAndHelpModal()
                 var legend = ((System.Collections.IEnumerable)sections[0].GetType().GetProperty("Legend", instance)!
                     .GetValue(sections[0])!).Cast<object>().ToArray();
                 object LegendValue(object row, string name) => row.GetType().GetProperty(name, instance)!.GetValue(row)!;
-                Check(legend.Select(row => LegendValue(row, "Alert").ToString()).SequenceEqual(new[] { "Missing", "Ready" }),
-                    "The Chains help tab must only document the red and green chain states.");
+                Check(legend.Select(row => LegendValue(row, "Alert").ToString())
+                    .SequenceEqual(new[] { "Missing", "Ready", "BlockedUpstream", "None" }),
+                    "The Chains help tab must document the red/green group states and the yellow/neutral item states.");
                 string redText = (string)LegendValue(legend[0], "Text");
                 string greenText = (string)LegendValue(legend[1], "Text");
-                string yellowWord = chinese ? "黄" : "Yellow";
+                string yellowText = (string)LegendValue(legend[2], "Text");
+                string neutralText = (string)LegendValue(legend[3], "Text");
                 Check(Equals(LegendValue(legend[0], "Tint"), (Color)new Color32(214, 72, 66, 138)) &&
                     Equals(LegendValue(legend[1], "Tint"), (Color)new Color32(83, 175, 112, 102)) &&
+                    Equals(LegendValue(legend[2], "Tint"), (Color)new Color32(223, 192, 60, 118)) &&
+                    Equals(LegendValue(legend[3], "Tint"), Color.clear) &&
                     redText.Contains(chinese ? "红色括号" : "Red bracket") &&
                     greenText.Contains(chinese ? "绿色括号" : "Green bracket") &&
-                    greenText.Contains(chinese ? "库存已满足" : "covered by stock") &&
-                    !redText.Contains(yellowWord) && !greenText.Contains(yellowWord),
-                    $"The chain legend must explain red for shortages and green for ready or satisfied states in chinese={chinese}.");
+                    yellowText.Contains(chinese ? "黄色产物格" : "Yellow output slot") &&
+                    yellowText.Contains(chinese ? "黄色材料格" : "Yellow material slot") &&
+                    neutralText.Contains(chinese ? "括号本身始终为红色或绿色" : "bracket itself is always red or green"),
+                    $"The chain legend must keep yellow item slots and neutral stock slots while explaining the red/green bracket in chinese={chinese}.");
             }
         }
     }

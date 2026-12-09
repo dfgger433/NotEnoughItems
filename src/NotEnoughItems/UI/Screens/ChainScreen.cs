@@ -12,21 +12,12 @@ internal sealed partial class NeiWindow
     private static readonly Color BookmarkUpstreamTint = new Color32(223, 192, 60, 118);
     private static readonly Color ShortageAccentInk = new Color32(255, 168, 160, 255);
     private static readonly Color UpstreamAccentInk = new Color32(249, 224, 133, 255);
-    private static readonly Color ReadyAccentInk = new Color32(150, 230, 162, 255);
 
-    // A saved crafting chain is only red or green: red means a step or material cannot be
-    // completed, and everything else is green. States that used to be yellow (a prerequisite
-    // recipe must run first) or uncoloured (stock already covers it) both count as green.
-    // Leaving them uncoloured made an enabled chain look like a plain bookmark group.
-    internal static Color? ChainSlotTint(BookmarkSlotAlert alert) =>
-        alert == BookmarkSlotAlert.Missing ? BookmarkShortageTint : BookmarkReadyTint;
-
-    // Chain badges obey the same rule, so only a real shortage earns a red warning badge.
-    internal static BookmarkSlotAlert ChainSlotAlert(BookmarkSlotAlert alert) =>
-        alert == BookmarkSlotAlert.BlockedUpstream ? BookmarkSlotAlert.Ready : alert;
-
-    // The order plan keeps its own three-state palette; only saved chains are red/green.
-    internal static Color? PlanSlotTint(BookmarkSlotAlert alert) => alert switch
+    // Item slots inside a saved chain keep the original three-state palette: green means it can
+    // be crafted now, yellow means a prerequisite must run first, red means it is still short,
+    // and a slot already covered by stock stays uncoloured. Only the chain's own group status
+    // (the bracket and group summaries) is restricted to red/green.
+    internal static Color? ChainSlotTint(BookmarkSlotAlert alert) => alert switch
     {
         BookmarkSlotAlert.Ready => BookmarkReadyTint,
         BookmarkSlotAlert.BlockedUpstream => BookmarkUpstreamTint,
@@ -177,9 +168,9 @@ internal sealed partial class NeiWindow
         var remaining = BookmarkChainBalance.PlanCraft(_catalog, route, null, true,
             _bookmarkStock, PreferredMaterials, _bookmarkNearby);
         var status = BookmarkChainStatus.Analyze(remaining);
-        // An enabled chain bracket always stays red or green. When carried stock already covers
-        // every saved target it is still part of the chain, so it stays green instead of turning
-        // into the neutral bracket used by plain bookmark groups.
+        // The bracket is the chain's own group status, so it always stays red or green. When
+        // carried stock already covers every saved target it is still an enabled chain, so it
+        // stays green instead of turning into the neutral bracket used by plain bookmark groups.
         return _bookmarkGroupAlerts[group] = status.HasIssues ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.Ready;
     }
 
@@ -360,7 +351,7 @@ internal sealed partial class NeiWindow
             bool covered = chain && outputAlert == BookmarkSlotAlert.None;
             yield return new BookmarkCell(entry, output.BrowseId, -1, (double)output.Amount * batches,
                 ReferenceEquals(output, primary) && (chain || entry.ShowQuantity) ? $"×{batches}" : null,
-                chain ? ChainSlotTint(outputAlert) : null, covered ? null : () => DescribeBookmarkOutput(entry, output.BrowseId, recipe),
+                ChainSlotTint(outputAlert), covered ? null : () => DescribeBookmarkOutput(entry, output.BrowseId, recipe),
                 isNetProduct: netProduct, alert: outputAlert);
         }
         if (!expanded) yield break;
@@ -404,7 +395,7 @@ internal sealed partial class NeiWindow
             // A generic slot may draw an example icon even with no concrete allocation.
             bool isRequirement = planned?.IsRequirement ?? (ingredient.MatchesAny &&
                 !SameId(BookmarkVariantId(entry, index, ingredient), id));
-            yield return new BookmarkCell(entry, id, index, amount, null, chain ? ChainSlotTint(inputAlert) : null, details, liquidPreview,
+            yield return new BookmarkCell(entry, id, index, amount, null, ChainSlotTint(inputAlert), details, liquidPreview,
                 alert: inputAlert, isRequirement: isRequirement);
         }
     }
@@ -759,7 +750,7 @@ internal sealed partial class NeiWindow
             .Select(issue => issue.DisplayMessage(chinese)).Distinct().Take(3).ToArray();
         string hint = details ? L("chain.tip.steps_hint") : L("chain.tip.hold_shift_hint");
         if (blocks.Count == 0) hint = L("chain.tip.empty") + (notes.Length == 0 ? "" : "\n" + string.Join("\n", notes));
-        else if (notes.Length != 0) blocks.Add((string.Join(" · ", notes), Array.Empty<ChainTipCell>(), ReadyAccentInk, null));
+        else if (notes.Length != 0) blocks.Add((string.Join(" · ", notes), Array.Empty<ChainTipCell>(), UpstreamAccentInk, null));
         BookmarkSlotAlert tipAlert = selected.Select(BookmarkGroupAlert).Aggregate(BookmarkSlotAlert.None, MergeGroupAlert);
         return new ChainTip(key, details, title, hint, craftPage, tipAlert, blocks);
 
@@ -901,7 +892,7 @@ internal sealed partial class NeiWindow
                     _catalog.TryGetItem(a.ItemId, out var item);
                     var caption = a.IsRequirement && a.Ingredient != null ? RequirementTitle(a.Ingredient) : item?.DisplayName ?? a.ItemId;
                     if (tipCell.Tint is { } tint) NeiSkin.BookmarkTint(r, tint);
-                    if (tipCell.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(r, ChainSlotAlert(tipCell.Alert));
+                    if (tipCell.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(r, tipCell.Alert);
                     DrawItemSprite(new Rect(r.x + 3, r.y + 2, r.width - 6, r.height - 6), a.ItemId, item, caption, a.Ingredient, liquid: a.IsLiquid);
                     NeiSkin.SlotAmount(r, new SlotQuantity(Math.Max(0, a.Quantity), a.IsLiquid ||
                         a.ItemId.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase)));

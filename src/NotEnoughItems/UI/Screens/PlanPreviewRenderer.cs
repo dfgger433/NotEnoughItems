@@ -216,19 +216,13 @@ internal sealed partial class NeiWindow
                 var card = state.Materials[state.VisibleMaterials[i]];
                 var rect = new Rect((i % cols) * cellWidth, (i / cols) * pitch - state.Scroll.y, cellWidth - 2, pitch - 2);
                 NeiSkin.RecipeBar(rect);
-                if (bookmark)
-                {
-                    // A saved crafting chain only tells red (blocked) from green (everything else).
-                    NeiSkin.BookmarkTint(rect, card.Alert == BookmarkSlotAlert.Missing
-                        ? BookmarkShortageTint : new Color32(83, 175, 112, 44));
-                }
-                else if (card.Alert is BookmarkSlotAlert.Missing or BookmarkSlotAlert.BlockedUpstream)
+                if (card.Alert is BookmarkSlotAlert.Missing or BookmarkSlotAlert.BlockedUpstream)
                     NeiSkin.BookmarkTint(rect, card.Alert == BookmarkSlotAlert.Missing ? BookmarkShortageTint : BookmarkUpstreamTint);
                 var icon = new Rect(rect.xMax - slot - 3, rect.center.y - slot / 2, slot, slot);
                 var amount = card.Amount;
                 NeiSkin.RecipeSlot(icon);
-                if ((bookmark ? ChainSlotTint(card.Alert) : PlanSlotTint(card.Alert)) is { } tint) NeiSkin.BookmarkTint(icon, tint);
-                NeiSkin.SlotAlert(icon, bookmark ? ChainSlotAlert(card.Alert) : card.Alert);
+                if (ChainSlotTint(card.Alert) is { } tint) NeiSkin.BookmarkTint(icon, tint);
+                NeiSkin.SlotAlert(icon, card.Alert);
                 bool concrete = _catalog.TryGetItem(amount.ItemId, out var item);
                 DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, card.Title,
                     amount.Ingredient, liquid: amount.IsLiquid);
@@ -237,8 +231,7 @@ internal sealed partial class NeiWindow
                 for (int line = 0; line < card.Lines.Length; line++)
                     NeiSkin.Label(new Rect(rect.x + 4, y + (line + 1) * 15, textWidth, 16), card.Lines[line],
                         color: line == 0 && card.Alert == BookmarkSlotAlert.Missing ? ShortageAccentInk :
-                            line == 0 && card.Alert == BookmarkSlotAlert.BlockedUpstream ?
-                                bookmark ? ReadyAccentInk : UpstreamAccentInk : null);
+                            line == 0 && card.Alert == BookmarkSlotAlert.BlockedUpstream ? UpstreamAccentInk : null);
                 var hit = RecipeListLayout.VisibleHit(rect, visible, visible.position);
                 if (e.type == EventType.Repaint)
                     RegisterPlanItemTarget(hit, item?.BrowseId, PropertyQuery(amount.Ingredient), bookmark, amount.IsRequirement ? null : amount.ItemId);

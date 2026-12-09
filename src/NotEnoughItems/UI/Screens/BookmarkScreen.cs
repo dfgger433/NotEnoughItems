@@ -344,8 +344,7 @@ internal sealed partial class NeiWindow
                     OrderShortageBookmarks.ToIngredient(current.Entry);
                 bool liquid = current.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
                     current.Entry.RequirementIsLiquid || ingredient?.IsLiquid == true;
-                bool chainCell = _book.IsChainEnabled(_group, current.Entry.Group);
-                bool tracked = liquid || current.Entry.ShowQuantity || chainCell;
+                bool tracked = liquid || current.Entry.ShowQuantity || _book.IsChainEnabled(_group, current.Entry.Group);
                 bool unresolvedProperty = current.Ingredient >= 0 && PropertyQuery(ingredient) != null && !liquid;
                 SlotQuantity? amount = tracked && !unresolvedProperty ? new SlotQuantity(current.Amount, liquid) : null;
                 var candidates = repaint && hovered == current && ingredient?.MatchesAny == true ? _catalog.GetMatchingItems(ingredient) : null;
@@ -357,10 +356,7 @@ internal sealed partial class NeiWindow
                     candidateRequirement: candidates != null ? RequirementTitle(ingredient!) : null,
                     selectCandidate: candidates != null && (current.Ingredient >= 0 || current.Entry.IsRequirement)
                         ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
-                    candidateSource: CandidateSource.Bookmark,
-                    // Only an enabled chain folds its waiting-for-upstream status into the green
-                    // bucket; plain bookmark groups keep their uncoloured slots.
-                    alert: chainCell ? ChainSlotAlert(current.Alert) : current.Alert);
+                    candidateSource: CandidateSource.Bookmark, alert: current.Alert);
             }
         }
         BookmarkCell? gridTail = null;

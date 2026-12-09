@@ -87,9 +87,6 @@ internal sealed partial class NeiWindow
         if (canvas.Pressed && !Input.GetMouseButton(0)) canvas.CancelPress();
         var clip = new Rect(Vector2.zero, viewport.size);
         float z = canvas.Zoom;
-        // A saved chain keeps its blocked branches red; the order review also distinguishes
-        // startup shortages in yellow.
-        Color32 blockedInk = bookmark ? TreeMissing : TreeBlocked;
         GUI.BeginGroup(viewport);
         try
         {
@@ -104,7 +101,7 @@ internal sealed partial class NeiWindow
                 if (child.y < 0 || parent.y > clip.height || child.x < 0 || parent.x > clip.width) continue;
                 float elbow = Mathf.Floor((canvas.Positions[n.Parent].y + 18 + canvas.Positions[i].y - 3) / 2);
                 float y = canvas.ToLocal(new Vector2(0, elbow)).y;
-                Color32 ink = layer == 2 ? TreeMissing : layer == 1 ? blockedInk : TreeLine;
+                Color32 ink = layer == 2 ? TreeMissing : layer == 1 ? TreeBlocked : TreeLine;
                 NeiSkin.BookmarkTint(new Rect(parent.x, parent.y, z, y - parent.y + z), ink);
                 NeiSkin.BookmarkTint(new Rect(parent.x, y, child.x - parent.x + z, z), ink);
                 NeiSkin.BookmarkTint(new Rect(child.x, y, z, child.y - y + z), ink);
@@ -118,7 +115,7 @@ internal sealed partial class NeiWindow
                 var n = nodes[i];
                 bool request = n.Role == PlanPreviewModel.Kind.Request;
                 Color32 ink = i == focus ? TreeCurrentMatch : state.Highlight[i] ? TreeMatch : n.Alert == BookmarkSlotAlert.Missing ? TreeMissing :
-                    n.HasMissing ? blockedInk : request ? TreeRequest : TreeTask;
+                    n.HasMissing ? TreeBlocked : request ? TreeRequest : TreeTask;
                 NeiSkin.TreeFrame(frame, request ? "plan_tree_request" : "plan_tree_task", ink);
                 Vector2 at = canvas.ToLocal(canvas.Positions[i]);
                 var icon = new Rect(at.x, at.y, PlanTreeCanvas.Icon * z, PlanTreeCanvas.Icon * z);

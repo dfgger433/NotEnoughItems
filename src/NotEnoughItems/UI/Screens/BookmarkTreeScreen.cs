@@ -468,7 +468,12 @@ internal sealed partial class NeiWindow
                     NeiSkin.BookmarkTint(rect, new Color32(198, 66, 61, 56));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(232, 93, 83, 255));
                 }
-                else if (row.Alert is BookmarkSlotAlert.BlockedUpstream or BookmarkSlotAlert.Ready)
+                else if (row.Alert == BookmarkSlotAlert.BlockedUpstream)
+                {
+                    NeiSkin.BookmarkTint(rect, new Color32(211, 181, 59, 44));
+                    NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(230, 199, 72, 255));
+                }
+                else if (row.Alert == BookmarkSlotAlert.Ready)
                 {
                     NeiSkin.BookmarkTint(rect, new Color32(83, 175, 112, 44));
                     NeiSkin.BookmarkTint(new Rect(0, rect.y + 1, 2.5f, rect.height - 2), new Color32(91, 164, 111, 255));
@@ -481,7 +486,7 @@ internal sealed partial class NeiWindow
                     var icon = new Rect(3, rect.y + (rect.height - iconSize) / 2, iconSize, iconSize);
                     string name = row.Ingredient is { MatchesAny: true } requirement && SameId(row.Item, requirement.BrowseId)
                         ? RequirementTitle(requirement) : item?.DisplayName ?? row.Item;
-                    if (row.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(icon, ChainSlotAlert(row.Alert));
+                    if (row.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(icon, row.Alert);
                     DrawItemSprite(icon, row.Item, item, name, row.Ingredient);
                     start = iconSize + 8;
                     var iconHit = RecipeListLayout.VisibleHit(icon, visible, offset);
@@ -512,7 +517,7 @@ internal sealed partial class NeiWindow
                 float width = rect.width - start - (row.Step >= 0 ? 15 : 2);
                 NeiSkin.Label(new Rect(start, rect.y, width, 19), row.Title);
                 Color? noteTint = row.Alert == BookmarkSlotAlert.Missing ? ShortageAccentInk :
-                    row.Alert == BookmarkSlotAlert.BlockedUpstream ? ReadyAccentInk : null;
+                    row.Alert == BookmarkSlotAlert.BlockedUpstream ? UpstreamAccentInk : null;
                 NeiSkin.Label(new Rect(start, rect.y + 17, width, 18), row.Note, muted: noteTint == null, color: noteTint);
                 if (row.Step >= 0)
                 {
