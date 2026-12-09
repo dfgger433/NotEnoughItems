@@ -666,9 +666,7 @@ internal sealed partial class NeiWindow
             return;
         }
         bool chain = _book.IsChainEnabled(_group, group);
-        string title = _book.GetShortageTarget(_group, group) is { } order
-            ? L("order.shortage.group", Display(order.Id), new SlotQuantity(order.Quantity, order.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase)).FullText)
-            : chain ? L("chain.group_title") : L("bookmark.group.title");
+        string title = chain ? L("chain.group_title") : L("bookmark.group.title");
         if (ShowBookmarkHelp(title, page: false, hasEntries: true, chain)) return;
         if (chain) BookmarkChainTip(title, new[] { group }, details, source, craftPage: false);
         else Tip(title, BookmarkHelpPrompt);

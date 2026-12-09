@@ -4,6 +4,14 @@
 
 ---
 
+## 0.3.27
+
+### English
+- Order shortages now use a normal bookmark group. Holding Shift changes the Cancel button to "Add bookmark"; clicking it creates a group whose first bookmark is the ordered product, followed by the current missing materials, liquids and unresolved requirements. An existing bookmark of the same material joins the group and keeps its saved amount instead of being duplicated. Saving the same product again updates that group, including a changed order quantity, without creating another one. Old automatic shortage groups gain the target bookmark and become normal groups on the next save.
+
+### 中文
+- 合成计划的缺料书签改为普通书签组：按住 Shift 时「取消」按钮显示为「添加书签」，点击后新建的组第一项是要合成的产物，其后是当前仍缺的材料、液体和待选需求。已有同名书签会并入该组并沿用原数量，不会重复添加；同一产物再次保存只更新原组，更改数量也不会另建一组。旧的自动缺料组会在下次保存时补上目标书签并转为普通组。
+
 ## 0.3.26
 
 ### English

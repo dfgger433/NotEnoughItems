@@ -77,8 +77,10 @@ internal static class PatternOrderTests
         Expect(plan, "Missing", "item:ingot", 4);
         var emptyBook = Activator.CreateInstance(PluginType("BookmarkBook"), nonPublic: true)!;
         var sync = PluginType("OrderShortageBookmarks").GetMethod("Sync", BindingFlags.NonPublic | BindingFlags.Static)!;
-        Check(sync.Invoke(null, [emptyBook, "0", "item:ingot", 4, plan])!.ToString() == "NoShortages",
-            "An unavailable target recipe is a diagnostic, not a request to bookmark the missing output as a material.");
+        Check(sync.Invoke(null, [emptyBook, "0", "item:ingot", 4, plan])!.ToString() == "Changed" &&
+            ((IEnumerable)emptyBook.GetType().GetField("Entries", Members)!.GetValue(emptyBook)!).Cast<object>()
+                .Select(entry => Prop<string>(entry, "Id")).SequenceEqual(["item:ingot"]),
+            "An unavailable target recipe still bookmarks the target, but never invents the missing output as a material.");
 
         var first = Recipe("cycle1", [new("beta")], [new("alpha")]);
         var second = Recipe("cycle2", [new("alpha")], [new("beta")]);
@@ -173,9 +175,9 @@ internal static class PatternOrderTests
             "An explicit shortage save cancels the order without crafting.");
         var saved = Entries();
         Check(saved.Select(e => (Prop<string>(e, "Id"), (int)e.GetType().GetField("Quantity", Members)!.GetValue(e)!))
-            .SequenceEqual([("item:ore", 4), ("item:tool", 1)]) &&
-            (bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
-            "Shift+Cancel must recalculate from current (empty) stock, saving four ore and one shared tool, not the stale preview.");
+            .SequenceEqual([("item:gear", 5), ("item:ore", 4), ("item:tool", 1)]) &&
+            !(bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
+            "Shift-click Add bookmark must recalculate from current (empty) stock, saving the target first and then four ore and one shared tool.");
         int version = Version();
         Preview();
         Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && Version() == version,
@@ -187,17 +189,21 @@ internal static class PatternOrderTests
         for (int i = saved.Length; i < 2048; ++i)
             Check(Call(book, "Add", Get("_group"), "item:manual", 1, "", true, null, false) != null, "Fill the remaining space.");
         Preview(6);
-        var before = Call(book, "Serialize", new object?[] { null });
-        Check(Cancel(true, 6) == "NoCapacity" && (bool)Get("_shortageBookFull")! && Get("_orderPage")!.ToString() == "Plan" &&
-            Version() == version && Equals(Call(book, "Serialize", new object?[] { null }), before),
-            "A failed save for another order quantity leaves the plan open with a capacity warning and never evicts a list.");
-        Check(Cancel(false, 6) == null && Get("_orderPage")!.ToString() == "Library" && Version() == version, "Plain Cancel still works after a failed save.");
-        Field("_catalog").SetValue(window, new Catalog()); // Simulate an unavailable recipe; the missing root isn't a shopping item.
+        Check(Cancel(true, 6) == "Changed" && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1,
+            "Changing the quantity updates the existing target group even when the book has no free slots.");
         Preview();
-        Check(Cancel(true) == "NoShortages" && Get("_orderPage")!.ToString() == "Library" && Version() == version &&
-            Equals(Call(book, "Serialize", new object?[] { null }), before), "Without an identifiable shortage, leave the old list untouched.");
+        var beforeFull = Call(book, "Serialize", new object?[] { null });
+        Check(Call(window, "CancelOrderPlan", "item:new-target", 1, true)?.ToString() == "NoCapacity" &&
+            (bool)Get("_shortageBookFull")! && Get("_orderPage")!.ToString() == "Plan" && Version() == version + 1 &&
+            Equals(Call(book, "Serialize", new object?[] { null }), beforeFull),
+            "A new target group cannot be added to a full book; the plan stays open with a capacity warning.");
+        Check(Cancel(false, 6) == null && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1, "Plain Cancel still works after a failed save.");
+        Field("_catalog").SetValue(window, new Catalog()); // Simulate an unavailable recipe; the missing root isn't a shopping item.
+        Preview(6);
+        Check(Cancel(true, 6) == "Unchanged" && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1 &&
+            Equals(Call(book, "Serialize", new object?[] { null }), beforeFull), "Without an identifiable shortage, keep the existing target group untouched.");
         window = Window();
-        Check(Entries().Length == saved.Length, "Only the originally saved list reloads through the normal bookmark configuration.");
+        Check(Entries().Length == 2048, "The last successful save, including merged target updates, reloads through the normal bookmark configuration.");
     }
 
     private static Type PluginType(string name) => typeof(Catalog).Assembly.GetType("NotEnoughItems." + name, true)!;

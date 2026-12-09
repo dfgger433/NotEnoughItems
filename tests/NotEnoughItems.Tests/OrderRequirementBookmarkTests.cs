@@ -64,15 +64,16 @@ internal static class OrderRequirementBookmarkTests
         string VerifyBook(object savedBook)
         {
             var entries = Field<IEnumerable>(savedBook, "Entries").Cast<object>().ToArray();
-            Check(entries.Length == 4 && Equals(Call(savedBook, "GetShortageCounts", Target, Quantity), (1, 3)),
-                "The saved group has one concrete shortage and three unresolved requirements, not catalog samples or the order output.");
+            Check(entries.Length == 5 && Equals(Call(savedBook, "GetShortageCounts", Target, Quantity), (1, 3)),
+                "The saved group has one concrete shortage and three unresolved requirements, plus the target bookmark.");
             string savedGroup = Prop<string>(entries[0], "Group");
-            Check(savedGroup.Length > 0 && (bool)Call(savedBook, "IsCollapsed", Page, savedGroup)! && entries.All(entry =>
+            Check(savedGroup.Length > 0 && Prop<string>(entries[0], "Id") == Target && Field<int>(entries[0], "Quantity") == Quantity &&
+                !(bool)Call(savedBook, "IsCollapsed", Page, savedGroup)! && entries.All(entry =>
                 Field<string>(entry, "Page") == Page && Prop<string>(entry, "Group") == savedGroup &&
-                Prop<bool>(entry, "ShowQuantity") && Equals(Prop<object>(entry, "ShortageOrder"), (Target, Quantity))),
-                "Every visible quantity belongs to the same collapsed order group.");
-            var resin = entries.Single(entry => !Prop<bool>(entry, "IsRequirement"));
-            Check(Prop<string>(resin, "Id") == "liquid:audit-resin" && Field<int>(resin, "Quantity") == 21,
+                Prop<bool>(entry, "ShowQuantity") && Equals(Prop<object>(entry, "ShortageOrder"), null)),
+                "The target leads one ordinary expanded group and every visible quantity belongs to it.");
+            var resin = entries.Single(entry => Prop<string>(entry, "Id") == "liquid:audit-resin");
+            Check(Field<int>(resin, "Quantity") == 21,
                 "The concrete shortage is 20.5 mL rounded up to 21 mL, not a bottle count.");
             VerifyRequirement(item, 4);
             VerifyRequirement(otherItem, 2);

@@ -52,7 +52,8 @@ internal static class LeafShortageTests
             Check(statuses.Select(s => Prop<object>(s, "Health").ToString()).SequenceEqual(["BlockedHere", "BlockedUpstream"]) &&
                 statuses.All(s => !Prop<bool>(s, "CanComplete")), "The missing leaf blocks extraction directly and blending through its upstream dependency.");
             Check(Call(window, "CancelOrderPlan", blend, 1, true)?.ToString() == "Changed" &&
-                Saved().SequenceEqual([("liquid:slurry", 250)]), "Shift+Cancel saves the actual external leaf, in mL, and no intermediate output.");
+                Saved().SequenceEqual([("liquid:blend", 1), ("liquid:slurry", 250)]),
+                "Shift-click Add bookmark saves the target first and then the actual external leaf, in mL, with no intermediate output.");
 
             const string sample = "item:sample";
             plan = Preview(sample);
@@ -69,8 +70,9 @@ internal static class LeafShortageTests
                 !(bool)Call(window, "ConfirmOrderPlan", sample, 1, plan)! &&
                 Field<string>(window, "_orderStartBlock") == "missing_materials" && !Field<bool>(window, "_producing"),
                 "Preview and fresh-stock confirmation both block on startup material before any native crafting handoff.");
-            Check(Call(window, "CancelOrderPlan", sample, 1, true)?.ToString() == "NoShortages" &&
-                Saved().SequenceEqual([("liquid:slurry", 250)]), "Shift+Cancel does not turn startup supply into a bookmark or change the previous order's list.");
+            Check(Call(window, "CancelOrderPlan", sample, 1, true)?.ToString() == "Changed" &&
+                Saved().SequenceEqual([("liquid:blend", 1), ("liquid:slurry", 250), ("item:sample", 1)]),
+                "Shift-click Add bookmark still bookmarks the target, but does not turn startup supply into a missing material.");
 
             var planner = PluginType("PatternOrderPlanner").GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
                 .Single(m => m.Name == "Plan" && m.GetParameters().Length == 5);

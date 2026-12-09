@@ -76,8 +76,9 @@ internal static class OrderDiagnosticsTests
                     Has("[order.cancel] phase=shiftcancel " + ctx, "bookmarks=" + expected + " plan_kept=False"),
                     "The bookmark outcome must come from the real fresh-stock sync, including idempotent saves.");
             }
-            Check(Cancel(true, "item:absent")?.ToString() == "NoShortages" && Has("[order.cancel]", "target=\"item:absent\" quantity=3", "bookmarks=NoShortages"),
-                "An unmet root output alone is not a shortage bookmark.");
+            Check(Cancel(true, "item:absent")?.ToString() == "Changed" && Has("[order.cancel]", "target=\"item:absent\" quantity=3",
+                    "bookmarks=Changed", "group_concrete_rows=0 group_requirement_rows=0"),
+                "An unmet root output bookmarks only the target, with no invented shortage rows.");
             Check(Cancel(true, "item:overflow")?.ToString() == "NoCapacity" && Has("[order.cancel]", "target=\"item:overflow\" quantity=3", "bookmarks=NoCapacity plan_kept=True"),
                 "A full shopping list stays open and the log reports that distinction.");
             Call(window, "StartPatternOrder", "item:overflow", 3, Field("_orderPlan").GetValue(window), Field("_orderRoute").GetValue(window));

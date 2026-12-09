@@ -117,9 +117,10 @@ internal static class NativeMissingToolTests
         var book = New("BookmarkBook");
         var saved = PluginType("OrderShortageBookmarks").GetMethod("Sync", Static)!.Invoke(null, [book, "0", "item:lockpickingkit", 1, absent]);
         var entries = (IList)book.GetType().GetField("Entries", Members)!.GetValue(book)!;
-        Check(saved!.ToString() == "Changed" && entries.Count == 1 &&
-            Prop<string>(entries[0]!, "Id") == "quality:cutting:item:1" && Prop<bool>(entries[0]!, "IsRequirement"),
-            "Bookmark the single cutting requirement without picking an arbitrary knife.");
+        Check(saved!.ToString() == "Changed" && entries.Count == 2 &&
+            Prop<string>(entries[0]!, "Id") == "item:lockpickingkit" &&
+            Prop<string>(entries[1]!, "Id") == "quality:cutting:item:1" && Prop<bool>(entries[1]!, "IsRequirement"),
+            "Bookmark the target first and the single cutting requirement without picking an arbitrary knife.");
 
         stock["flimsyknife"] = 1;
         var carried = Plan();

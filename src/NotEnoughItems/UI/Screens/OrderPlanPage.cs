@@ -154,15 +154,16 @@ internal sealed partial class NeiWindow
         float half = (actions.width - 4f) * .5f;
         var cancel = new Rect(actions.x, actions.y, half, actions.height);
         bool saveShortages = Event.current.shift; // Read before Button consumes the left-button release.
-        if (NeiSkin.Button(cancel, L("order.cancel"), tooltip: L("order.cancel_hint")))
+        string cancelLabel = L(saveShortages ? "order.cancel_bookmark" : "order.cancel");
+        if (NeiSkin.Button(cancel, cancelLabel, tooltip: L("order.cancel_hint")))
         {
             int quantity = _orderQuantity;
             var result = CancelOrderPlan(id, quantity, saveShortages);
-            if (result == ShortageSyncResult.NoShortages) Status(L("order.shortage.none"));
-            else if (result is ShortageSyncResult.Changed or ShortageSyncResult.Unchanged && _book.GetShortagePage(id, quantity) is { } page)
+            if (result is ShortageSyncResult.Changed or ShortageSyncResult.Unchanged && _book.GetShortagePage(id, quantity) is { } page)
             {
                 var counts = _book.GetShortageCounts(id, quantity);
-                Status(L("order.shortage.saved_counts", page == BookmarkBook.DefaultPage ? L("bookmark.page.default") : page, counts.Concrete, counts.Requirements));
+                Status(L("order.bookmark.saved", page == BookmarkBook.DefaultPage ? L("bookmark.page.default") : page,
+                    Display(id), new SlotQuantity(quantity, liquid).FullText, counts.Concrete + counts.Requirements));
             }
             return;
         }
