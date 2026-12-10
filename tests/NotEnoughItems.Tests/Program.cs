@@ -194,6 +194,7 @@ static int RunTests()
         ("the embedded tooltip backplate is opaque across its entire frame", GuiArtworkTests.TooltipBackground),
         ("language dropdown crops preserve every bevel and both original chevrons", GuiArtworkTests.LanguageDropDown),
         ("native tooltip suppression is bounded by visible NEI regions", TooltipSmoke.Run),
+        ("NEI tooltips run in a dedicated high-priority overlay ahead of external modals", TooltipSmoke.TooltipOverlayLayer),
         ("item and liquid tooltips keep native data separate from IDs and mod origins", TooltipSmoke.ItemContent),
         ("item tooltips show categories and omit them when disabled", TooltipSmoke.ItemCategoryContent),
         ("recognized inventory items show a separate category without changing stock details", TooltipSmoke.InventoryCategoryContent),

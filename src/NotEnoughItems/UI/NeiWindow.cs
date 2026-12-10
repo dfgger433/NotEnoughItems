@@ -53,7 +53,7 @@ internal sealed partial class NeiWindow
     private string? _focusSearch, _lastEditorName;
     private int _lastEditorId;
     private bool _skipFocusFrame;
-    private string? _tipTitle, _tipBody, _status;
+    private string? _tipTitle, _tipBody, _status, _closeOverlayTooltip, _guiTooltip;
     private string? _debugLastTip, _debugLastTooltip;
     private NativeTooltip.Content? _itemTip;
     private Rect _itemTipSource;
@@ -208,6 +208,7 @@ internal sealed partial class NeiWindow
         _planOrderTargets.Clear();
         NativeTooltipPreview.Release();
         ClearItemTooltipInput();
+        _closeOverlayTooltip = _guiTooltip = null;
         _tooltipCopyPressed = false;
         ClearSupportedItemsTip();
         ClearChainTip();
@@ -855,7 +856,7 @@ internal sealed partial class NeiWindow
         _skipFocusFrame = true;
     }
 
-    internal void Draw()
+    internal void Draw(bool drawTooltips = true)
     {
         var e = Event.current;
         Vector2 screenMouse = e.mousePosition;
@@ -873,7 +874,7 @@ internal sealed partial class NeiWindow
             BlurTextEditor();
             _skipFocusFrame = false;
         }
-        _tipTitle = _tipBody = null;
+        _tipTitle = _tipBody = _closeOverlayTooltip = _guiTooltip = null;
         _itemTip = null;
         _itemTipSource = default;
         _supportedItemsHover = null;
@@ -896,6 +897,7 @@ internal sealed partial class NeiWindow
             bool overClose = _closeOverlayButton.Contains(e.mousePosition);
             string? closeTooltip = _closeOverlayButton.width > 0f ? L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)) : null;
             bool canClose = !_plugin.NativePointerActive;
+            if (e.type == EventType.Repaint) _closeOverlayTooltip = overClose && canClose ? closeTooltip : null;
             // Give the overlay action priority over any pinned tooltip that reaches the corner.
             if (closeTooltip != null && NeiSkin.IconButton(_closeOverlayButton, "close", closeTooltip, enabled: canClose))
             {
@@ -909,10 +911,13 @@ internal sealed partial class NeiWindow
             if (layoutPointer && e.type is (EventType.MouseDown or EventType.MouseUp or EventType.ScrollWheel)) e.Use();
             bool wasMouseUp = e.type == EventType.MouseUp;
             var optionMenuBeforeDraw = _openOptionMenu;
-            HandleItemTooltipInput(e);
+            if (drawTooltips) HandleItemTooltipInput(e);
             DismissOptionMenusOnOutsideClick(e);
-            HandleSupportedItemsInput(e);
-            HandleChainTipInput(e);
+            if (drawTooltips)
+            {
+                HandleSupportedItemsInput(e);
+                HandleChainTipInput(e);
+            }
             bool modalAtStart = ModalOpen;
             // On a narrow screen the order dialog may overlap a sidebar editor. Keep sidebar control
             // IDs and paint order stable, but route the actual press to the visible foreground control.
@@ -950,38 +955,8 @@ internal sealed partial class NeiWindow
             DrawLayoutHandles();
             if (e.type == EventType.Repaint)
             {
-                _supportedCopyId = null;
-                _queuedItemTip = null;
-                var guiSize = new Vector2(_width, _height);
-                if (_status != null && Time.unscaledTime < _statusUntil)
-                    NeiSkin.Tooltip(new Vector2(Mathf.Max(15, _center.xMin), Mathf.Max(8, _height - 72)), guiSize, _status);
-                if (overClose && canClose && closeTooltip != null)
-                {
-                    ClearItemTooltipInput();
-                    ClearChainTip();
-                    ClearSupportedItemsTip();
-                    NeiSkin.Tooltip(e.mousePosition, guiSize, closeTooltip);
-                }
-                else if (_bookmarkHelp is { } help && !ChainTipHit(e.mousePosition) && !SupportedItemsHit(e.mousePosition))
-                {
-                    // Hidden popups must not intercept clicks while the shortcut help is displayed.
-                    _chainTipDrawnSource = _chainTipBox = _supportedItemsBox = default;
-                    _chainTipItems.Clear();
-                    NeiSkin.Tooltip(e.mousePosition, guiSize, help.Title, help.Rows);
-                }
-                else
-                {
-                    bool chainTipDrawn = DrawBookmarkChainTip(e.mousePosition);
-                    if (!DrawSupportedItemsTip(e.mousePosition) && !chainTipDrawn)
-                    {
-                        if (_itemTip is { } itemTip) QueueItemTip(e.mousePosition, _itemTipSource, itemTip);
-                        else if (_drawnItemTip == null && _tipTitle != null)
-                            NeiSkin.Tooltip(e.mousePosition, guiSize, _tipTitle, _tipBody);
-                        else if (_drawnItemTip == null && Hit(screenMouse) && !string.IsNullOrEmpty(GUI.tooltip))
-                            NeiSkin.Tooltip(e.mousePosition, guiSize, GUI.tooltip);
-                    }
-                }
-                DrawQueuedItemTip();
+                _guiTooltip = Hit(screenMouse) && !string.IsNullOrEmpty(GUI.tooltip) ? GUI.tooltip : null;
+                if (drawTooltips) DrawTooltipsRepaint(e);
             }
             _lastEditorName = FocusedEditor();
             _searchFocused = _lastEditorName != null;
@@ -989,6 +964,69 @@ internal sealed partial class NeiWindow
             if (Hit(screenMouse) && (e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.ScrollWheel)) e.Use();
         }
         finally { GUI.matrix = savedMatrix; }
+    }
+
+    internal void DrawTooltipOverlay()
+    {
+        var e = Event.current;
+        Matrix4x4 savedMatrix = GUI.matrix;
+        try
+        {
+            if (_scale != 1f) GUIUtility.ScaleAroundPivot(Vector2.one * _scale, Vector2.zero);
+            bool overClose = _closeOverlayButton.width > 0f && _closeOverlayButton.Contains(e.mousePosition) && !_plugin.NativePointerActive;
+            if (!overClose)
+            {
+                bool mouseDown = e.type == EventType.MouseDown;
+                HandleItemTooltipInput(e);
+                HandleSupportedItemsInput(e);
+                HandleChainTipInput(e);
+                if (mouseDown && e.type == EventType.Used && FocusedEditor() is { } focused &&
+                    TextFocusHandoff.LeavesEditor(focused, null))
+                {
+                    BlurTextEditor();
+                    _focusSearch = null;
+                    _focusOrderAmount = false;
+                }
+            }
+            if (e.type == EventType.Repaint) DrawTooltipsRepaint(e);
+        }
+        finally { GUI.matrix = savedMatrix; }
+    }
+
+    private void DrawTooltipsRepaint(Event e)
+    {
+        _supportedCopyId = null;
+        _queuedItemTip = null;
+        var guiSize = new Vector2(_width, _height);
+        if (_status != null && Time.unscaledTime < _statusUntil)
+            NeiSkin.Tooltip(new Vector2(Mathf.Max(15, _center.xMin), Mathf.Max(8, _height - 72)), guiSize, _status);
+        if (_closeOverlayTooltip != null)
+        {
+            ClearItemTooltipInput();
+            ClearChainTip();
+            ClearSupportedItemsTip();
+            NeiSkin.Tooltip(e.mousePosition, guiSize, _closeOverlayTooltip);
+        }
+        else if (_bookmarkHelp is { } help && !ChainTipHit(e.mousePosition) && !SupportedItemsHit(e.mousePosition))
+        {
+            // Hidden popups must not intercept clicks while the shortcut help is displayed.
+            _chainTipDrawnSource = _chainTipBox = _supportedItemsBox = default;
+            _chainTipItems.Clear();
+            NeiSkin.Tooltip(e.mousePosition, guiSize, help.Title, help.Rows);
+        }
+        else
+        {
+            bool chainTipDrawn = DrawBookmarkChainTip(e.mousePosition);
+            if (!DrawSupportedItemsTip(e.mousePosition) && !chainTipDrawn)
+            {
+                if (_itemTip is { } itemTip) QueueItemTip(e.mousePosition, _itemTipSource, itemTip);
+                else if (_drawnItemTip == null && _tipTitle != null)
+                    NeiSkin.Tooltip(e.mousePosition, guiSize, _tipTitle, _tipBody);
+                else if (_drawnItemTip == null && _guiTooltip != null)
+                    NeiSkin.Tooltip(e.mousePosition, guiSize, _guiTooltip);
+            }
+        }
+        DrawQueuedItemTip();
     }
 
     private void Tip(string title, string? text = null)

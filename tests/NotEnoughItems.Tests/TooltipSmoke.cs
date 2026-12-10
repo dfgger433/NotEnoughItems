@@ -340,4 +340,24 @@ internal static class TooltipSmoke
             if (component.GetMethod("Awake", instance, null, Type.EmptyTypes, null)?.ReturnType != typeof(void))
                 throw new InvalidOperationException($"The inactive catalog preview must be able to initialize {component.Name} for the native formatter.");
     }
+
+    internal static void TooltipOverlayLayer()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var assembly = typeof(CatalogItem).Assembly;
+        var overlay = assembly.GetType("NotEnoughItems.NeiTooltipOverlay", throwOnError: true)!;
+        var depthField = overlay.GetField("GuiDepth", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (!typeof(MonoBehaviour).IsAssignableFrom(overlay) ||
+            depthField?.GetRawConstantValue() is not int depth || depth >= -1000 ||
+            overlay.GetMethod("OnGUI", instance, null, Type.EmptyTypes, null) == null ||
+            overlay.GetMethod("Attach", instance, null, [typeof(Plugin)], null) == null)
+            throw new InvalidOperationException("NEI tooltips must run in a dedicated MonoBehaviour sorted ahead of external IMGUI modals.");
+
+        var plugin = typeof(Plugin);
+        var window = assembly.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
+        if (plugin.GetField("_tooltipOverlay", instance)?.FieldType != overlay ||
+            plugin.GetMethod("DrawTooltipOverlay", instance, null, Type.EmptyTypes, null) == null ||
+            window.GetMethod("DrawTooltipOverlay", instance, null, Type.EmptyTypes, null) == null)
+            throw new InvalidOperationException("Plugin and NeiWindow must delegate tooltip input and repaint through the dedicated tooltip overlay.");
+    }
 }

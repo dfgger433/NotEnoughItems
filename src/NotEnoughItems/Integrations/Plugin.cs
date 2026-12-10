@@ -32,6 +32,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal PinyinSearch? Pinyin { get; private set; }
     private GameSurface _surface = null!;
     private NeiWindow _window = null!;
+    private NeiTooltipOverlay? _tooltipOverlay;
     private Harmony? _harmony;
     private ConfigEntry<bool> _enabled = null!;
     private ConfigEntry<bool> _allowCheats = null!;
@@ -397,6 +398,8 @@ public sealed class Plugin : BaseUnityPlugin
         };
         _surface = new GameSurface(Logger);
         _window = new NeiWindow(this, Config);
+        _tooltipOverlay = gameObject.AddComponent<NeiTooltipOverlay>();
+        _tooltipOverlay.Attach(this);
         Instance = this;
         ApplyDebugLogging();
         _harmony = new Harmony(Guid);
@@ -845,7 +848,7 @@ public sealed class Plugin : BaseUnityPlugin
         GUI.depth = 100;
         try
         {
-            _window.Draw();
+            _window.Draw(drawTooltips: !_tooltipOverlay);
         }
         finally
         {
@@ -854,6 +857,18 @@ public sealed class Plugin : BaseUnityPlugin
             if (mouseDown && control != 0 && control != previousControl) _ownedHotControl = control;
             else if (_ownedHotControl != control) _ownedHotControl = 0;
         }
+    }
+
+    internal void DrawTooltipOverlay()
+    {
+        if (_window == null || !OverlayActive) return;
+        var guiEvent = Event.current;
+        if (guiEvent.type is EventType.KeyDown or EventType.KeyUp) return;
+        if (_bindingFrame == Time.frameCount && guiEvent.type == EventType.MouseDown ||
+            _middleOrderFrame == Time.frameCount && guiEvent.type == EventType.MouseDown && guiEvent.button == 2)
+            return;
+        if (NativePointerActive && guiEvent.type is not (EventType.Layout or EventType.Repaint)) return;
+        _window.DrawTooltipOverlay();
     }
 
     private bool NativeSlotPress()
@@ -922,6 +937,8 @@ public sealed class Plugin : BaseUnityPlugin
         NeiSkin.Release();
         NeiActions.Enabled = false;
         NeiDiagnostics.SetSink(null);
+        if (_tooltipOverlay) Destroy(_tooltipOverlay);
+        _tooltipOverlay = null;
         if (Instance == this)
         {
             Catalog.Shared.AttachCompatibilityContent(null);
