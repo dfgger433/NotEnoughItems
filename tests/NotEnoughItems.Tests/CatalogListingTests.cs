@@ -175,6 +175,40 @@ internal static class CatalogListingTests
         }
     }
 
+    internal static void RuleFallback()
+    {
+        var listing = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.CatalogListing", throwOnError: true)!;
+        var fallback = listing.GetMethod("ApplyRuleFallback", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        CatalogItem[] providerOrder =
+        [
+            // The provider's rules interleave the mods it groups and rank a fluid first.
+            new("one-fluid", kind: CatalogItemKind.Liquid, source: "mod.one"),
+            new("one-tool", source: "mod.one"),
+            new("two-fluid", kind: CatalogItemKind.Liquid, source: "mod.two"),
+            new("two-tool", source: "mod.two"),
+            new("one-extra", source: "MOD.ONE"),
+            new("native-fluid", kind: CatalogItemKind.Liquid, source: "native"),
+            new("native-tool", source: "native"),
+            new("tag:hidden", kind: CatalogItemKind.Virtual, source: "native")
+        ];
+        Expect(providerOrder,
+            ["item:one-tool", "item:one-extra", "liquid:one-fluid",
+             "item:two-tool", "liquid:two-fluid", "item:native-tool", "liquid:native-fluid"]);
+
+        // Without fluids the fallback still restores one contiguous group per mod, in first-appearance order.
+        Expect([new CatalogItem("first", source: "b.mod"), new("second"), new("third", source: "b.mod"), new("fourth")],
+            ["item:first", "item:third", "item:second", "item:fourth"]);
+        Expect(Array.Empty<CatalogItem>(), []);
+
+        void Expect(CatalogItem[] ordered, string[] expected)
+        {
+            var actual = ((CatalogItem[])fallback.Invoke(null, [ordered])!).Select(item => item.BrowseId).ToArray();
+            if (!actual.SequenceEqual(expected))
+                throw new InvalidOperationException($"Unexpected rule fallback order: {string.Join(", ", actual)}");
+        }
+    }
+
     internal static void BrowseSnapshot()
     {
         const string source = "test.provider-order";

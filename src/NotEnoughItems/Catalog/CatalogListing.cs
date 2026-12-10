@@ -31,6 +31,36 @@ internal static class CatalogListing
         _ => group
     };
 
+    // The rule sorter orders the whole catalog by the player's profile. NEI still presents every mod
+    // as one contiguous group and places a group's liquids after its items, so the provider order is
+    // rebuilt around those groups. A group keeps the provider order of its members: its position is
+    // the first appearance of one of them, and only the liquids move behind that group's items.
+    internal static CatalogItem[] ApplyRuleFallback(IEnumerable<CatalogItem> ordered)
+    {
+        var sources = new List<string>();
+        var items = new Dictionary<string, List<CatalogItem>>(StringComparer.OrdinalIgnoreCase);
+        var liquids = new Dictionary<string, List<CatalogItem>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in ordered)
+        {
+            if (!item.IsCatalogVisible) continue;
+            if (!items.TryGetValue(item.Source, out var members))
+            {
+                sources.Add(item.Source);
+                items.Add(item.Source, members = new List<CatalogItem>());
+                liquids.Add(item.Source, new List<CatalogItem>());
+            }
+            (item.IsLiquid ? liquids[item.Source] : members).Add(item);
+        }
+
+        var result = new List<CatalogItem>();
+        foreach (string source in sources)
+        {
+            result.AddRange(items[source]);
+            result.AddRange(liquids[source]);
+        }
+        return result.ToArray();
+    }
+
     internal static CatalogItem[] Filter(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
         Func<string, string>? sourceName = null) => sortedItems
         .Where(item => NeiSearch.Matches(query, item.SearchText, item.Source,

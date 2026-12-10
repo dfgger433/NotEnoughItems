@@ -484,7 +484,8 @@ internal sealed partial class NeiWindow
     {
         var setting = config.Bind("NotEnoughItems", "CatalogSort", CatalogSortMode.Source,
             "Sort order within each mod group. Source preserves the original entry order. " +
-            "Rules applies the Inventory Rule Sorter profile to the whole catalog and is only offered when that mod is installed.");
+            "Rules applies the Inventory Rule Sorter profile and is only offered when that mod is installed; " +
+            "each mod stays one group, with its liquids after that group's items.");
         if (setting.Value == CatalogSortMode.Tags) setting.Value = CatalogSortMode.Category;
         return setting;
     }
@@ -542,7 +543,8 @@ internal sealed partial class NeiWindow
     {
         try
         {
-            return provider.Sort(snapshot, profile, NativeTooltip.SourceName);
+            // The profile orders the items; NEI keeps its mod groups and each group's liquids last.
+            return CatalogListing.ApplyRuleFallback(provider.Sort(snapshot, profile, NativeTooltip.SourceName));
         }
         catch (Exception error)
         {
