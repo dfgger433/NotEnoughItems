@@ -99,6 +99,8 @@ internal sealed partial class NeiWindow
     private object? _lastAttemptedRuleProfile;
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
+    private readonly DescriptionSearchIndex _descriptionIndex = new(NativeTooltip.ExpandedSearchDescription);
+    private int? _descriptionIntelligence;
     private string? _lastError;
     internal bool SearchFocused { get => _searchFocused; set => _searchFocused = value; }
     private bool _returnToTree, _orderMode;
@@ -438,6 +440,15 @@ internal sealed partial class NeiWindow
             RefreshBookmarkStock();
             RefreshOrderStock();
             int revision = _catalog.Revision;
+            // Stock descriptions hide details beyond this character's recognition level.
+            var camera = PlayerCamera.main;
+            int? intelligence = camera && camera.body ? camera.body.skills?.INT : null;
+            if (_seenRevision != revision || intelligence != _descriptionIntelligence)
+            {
+                _descriptionIntelligence = intelligence;
+                _descriptionIndex.Clear();
+                InvalidateDescriptionResults();
+            }
             if (_seenRevision != revision)
             {
                 bool first = _seenRevision < 0;
@@ -491,6 +502,12 @@ internal sealed partial class NeiWindow
         return setting;
     }
 
+    private void InvalidateDescriptionResults()
+    {
+        _catalogFilterDirty = true;
+        _patternQuery.InvalidateResults();
+    }
+
     private void ApplyFilter()
     {
         var snapshot = _catalog.BrowseItems;
@@ -512,7 +529,7 @@ internal sealed partial class NeiWindow
             _sortedBrowseMode = mode;
             _lastAttemptedRuleProfile = profile;
         }
-        _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName);
+        _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("catalog.search", $"query_length={_query.Length} query_empty={_query.Trim().Length == 0} revision={_catalog.Revision} source_count={_sortedBrowseItems.Length} previous_count={before} result_count={_filtered.Count} snapshot_changed={snapshotChanged} sort_changed={sortChanged} page={_page}");
         _catalogFilterDirty = false;
@@ -888,6 +905,7 @@ internal sealed partial class NeiWindow
             if ((_bookmarkDrag is { } drag && !Input.GetMouseButton(drag.Button)) || !ShowLeft || _plugin.NativePointerActive) _bookmarkDrag = null;
             EnsureDiagramRevision();
             AdvanceRecipeCandidates();
+            if (_descriptionIndex.Pending && _descriptionIndex.Advance()) InvalidateDescriptionResults();
         }
         Matrix4x4 savedMatrix = GUI.matrix;
         try
