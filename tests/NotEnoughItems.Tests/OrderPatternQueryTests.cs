@@ -24,7 +24,8 @@ internal static class OrderPatternQueryTests
         Dictionary<string, double> stock = new(StringComparer.OrdinalIgnoreCase);
         static string SourceName(string owner) => owner == "workshop" ? "Workshop Plus" : owner;
         IReadOnlyList<OrderPatternRow> Rows(string? query = "", OrderPatternSort sort = OrderPatternSort.Name, bool descending = false,
-            PinyinSearch? pinyin = null) => projection.GetRows(catalog, patterns, stock, query, sort, descending, pinyin, SourceName);
+            PinyinSearch? pinyin = null, Func<CatalogItem, string>? readDescription = null) =>
+            projection.GetRows(catalog, patterns, stock, query, sort, descending, pinyin, SourceName, readDescription);
         void Expect(string query, params string[] ids) => Ids(Rows(query), ids);
 
         // Catalog yields never become stock. Even without inventory, patterns remain searchable and manageable.
@@ -60,6 +61,16 @@ internal static class OrderPatternQueryTests
         Ids(Rows("bc $mc #gz", pinyin: pinyin), "item:a");
         Ids(Rows("bc -$mc", pinyin: pinyin), "item:b");
         Ids(Rows("*bc | &bc | @bc", pinyin: pinyin));
+
+        // The terminal can already have cached an empty projection when a frame finishes indexing.
+        var descriptions = new DescriptionSearchIndex(item => item.IsLiquid ? "Thermal buffer" : string.Empty);
+        const string detailQuery = "@workshopplus #\"Thermal buffer\"";
+        Ids(Rows(detailQuery, readDescription: descriptions.Get));
+        for (int frame = 0; !descriptions.Advance(); frame++)
+            if (frame >= patterns.Length) throw new InvalidOperationException("Pattern descriptions did not finish indexing.");
+        projection.InvalidateResults();
+        Ids(Rows(detailQuery, readDescription: descriptions.Get), "liquid:a");
+        Ids(Rows("Thermal", readDescription: descriptions.Get));
 
         // Pattern snapshots and catalog revision are independent. Both must refresh even for an identical query.
         var before = Rows("*item:a");

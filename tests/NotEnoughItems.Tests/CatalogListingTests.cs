@@ -42,12 +42,54 @@ internal static class CatalogListingTests
             !CatalogListing.Filter([fromRegistry], "$tool", null).SequenceEqual([fromRegistry]))
             throw new InvalidOperationException("Raw tags remain in plain search, but only the registry category can satisfy a $ term.");
 
+        DescriptionIndex();
+
         void Expect(string query, params string[] expected)
         {
             var actual = CatalogListing.Filter(sorted, query, null).Select(item => item.BrowseId).ToArray();
             if (!actual.SequenceEqual(expected))
                 throw new InvalidOperationException($"Unexpected catalog order for '{query}': {string.Join(", ", actual)}");
         }
+    }
+
+    private static void DescriptionIndex()
+    {
+        var items = Enumerable.Range(0, 96).Select(i => new CatalogItem($"tool-{i}", description: "Original <b>note</b>.")).ToArray();
+        var calls = new Dictionary<CatalogItem, int>();
+        string detail = "First";
+        var index = new DescriptionSearchIndex(item =>
+        {
+            calls[item] = calls.GetValueOrDefault(item) + 1;
+            return detail + " <color=green>detail</color>.";
+        });
+
+        foreach (var item in items)
+        {
+            string initial = index.Get(item);
+            if (initial != "Original note." || index.Get(item) != initial)
+                throw new InvalidOperationException("Pending descriptions must already expose the plain catalog description on every lookup.");
+        }
+        if (calls.Count != 0 || index.Advance() || calls.Count == 0 || calls.Count == items.Length)
+            throw new InvalidOperationException("Looking up descriptions must defer expansion, and a large queue must span frames.");
+        int remainingFrames = items.Length;
+        while (!index.Advance())
+            if (--remainingFrames == 0) throw new InvalidOperationException("The description queue never published its completed batch.");
+        foreach (var item in items)
+        {
+            var text = index.Get(item);
+            if (!text.Contains("Original note.") || !text.Contains("First detail.") || text.Contains('<'))
+                throw new InvalidOperationException($"Missing or unstripped description for {item.Id}: {text}");
+        }
+        if (index.Advance() || calls.Count != items.Length || calls.Values.Any(n => n != 1))
+            throw new InvalidOperationException("Repeated lookups must reuse each completed description without scheduling another update.");
+
+        var pending = new CatalogItem("pending");
+        index.Get(pending);
+        detail = "Second";
+        index.Clear();
+        if (index.Advance() || calls.ContainsKey(pending) || index.Get(items[0]).Contains("First detail.") ||
+            !index.Advance() || !index.Get(items[0]).Contains("Second detail.") || calls[items[0]] != 2)
+            throw new InvalidOperationException("Clearing for a new catalog or locale must discard pending work and regenerate cached text.");
     }
 
     internal static void SourceOrder()

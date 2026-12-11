@@ -122,6 +122,29 @@ internal static class TooltipSmoke
                 Strip(expanded.Description) != "Native liquid description.\n\nQualities: Wet (12)" ||
                 !expanded.Description!.Contains("<alpha=#FF>", StringComparison.Ordinal))
                 throw new InvalidOperationException("Liquids must read their native locale alias and expand scaled qualities while retaining the raw fluid ID and owner.");
+
+            Locale.currentLang.other["cqgrip"] = "High <b>traction</b>";
+            var tool = new CatalogItem("gripper", "Clamp", categoryId: "Hardware", qualities: [new CraftingQuality("grip", 2)]);
+            var expand = native.GetMethod("ExpandedSearchDescription", NonPublic)!.CreateDelegate<Func<CatalogItem, string>>();
+            var index = new DescriptionSearchIndex(expand);
+            CatalogItem[] entries = [water, tool, displayOnly];
+            void Expect(string query, Func<CatalogItem, string> readDescription, params CatalogItem[] expected)
+            {
+                var actual = CatalogListing.Filter(entries, query, null, null, readDescription);
+                if (!actual.SequenceEqual(expected))
+                    throw new InvalidOperationException($"Unexpected results for '{query}': {string.Join(", ", actual.Select(e => e.BrowseId))}");
+            }
+
+            Expect("Wet | @Wet | $Wet | &Wet", _ => throw new InvalidOperationException("Only # should read expanded descriptions."));
+            Expect("#\"Catalog fallback.\"", index.Get, water);
+            for (int frame = 0; !index.Advance(); frame++)
+                if (frame >= entries.Length) throw new InvalidOperationException("Native description expansion never finished.");
+
+            Expect("@example.fluids &water #Wet #\"Native liquid description.\" #\"Catalog fallback.\"", index.Get, water);
+            Expect("$Hardware #\"High traction (2)\"", index.Get, tool);
+            Expect("#Tool.", index.Get, displayOnly);
+            Expect("-#\"High traction\"", index.Get, water, displayOnly); // The virtual entry also declares grip but has no native detail.
+            Expect("#alpha | #Localized | #Hardware | #example.fluids | #gripper", index.Get); // Only the body belongs in #.
         }
         finally { Locale.currentLang = prior; }
     }
@@ -161,7 +184,7 @@ internal static class TooltipSmoke
 
         void Expect(string query, params CatalogItem[] expected)
         {
-            var filtered = (CatalogItem[])filter.Invoke(null, [items, query, null, null])!;
+            var filtered = (CatalogItem[])filter.Invoke(null, [items, query, null, null, null])!;
             if (!filtered.SequenceEqual(expected))
                 throw new InvalidOperationException($"'{query}' must filter by the category shown in the tooltip, not by unrelated fields.");
         }
