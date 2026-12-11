@@ -38,7 +38,8 @@ internal sealed partial class NeiWindow
             ItemSlot(slot, _filtered[start + i].BrowseId, catalogSlot: true);
         }
         if (_filtered.Count == 0)
-            NeiSkin.Label(new Rect(grid.x, grid.y + 4, grid.width, 24), L("catalog.no_matching_items"), TextAnchor.MiddleCenter, true);
+            NeiSkin.Label(new Rect(grid.x, grid.y + 4, grid.width, 24), L(_descriptionIndex.Pending && _query.Contains('#')
+                ? "catalog.searching_descriptions" : "catalog.no_matching_items"), TextAnchor.MiddleCenter, true);
     }
 
     private void DrawCatalogControls(Rect panel, NeiLayout.CatalogPanel layout)

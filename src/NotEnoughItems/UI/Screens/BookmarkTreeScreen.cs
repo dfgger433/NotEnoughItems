@@ -258,7 +258,7 @@ internal sealed partial class NeiWindow
                 }
             }
             AddBill(L("chain.tree.final_products"), plan.Results, stock: false);
-            AddBill(L("chain.tree.external_materials"), plan.Inputs.Where(a => !a.IsCatalyst), stock: true);
+            AddBill(L("chain.tree.external_materials"), plan.Inputs.Where(a => !a.IsCatalyst && !plan.Produces(a.ItemId)), stock: true);
             AddBill(L("chain.tree.reusable_tools"), plan.Inputs.Where(a => a.IsCatalyst), stock: true);
             AddBill(L("chain.tree.surplus_production"), plan.Surplus, stock: false);
             // Net bills show allocated supply; this separate snapshot is physical inventory,

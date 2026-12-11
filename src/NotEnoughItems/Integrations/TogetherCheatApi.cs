@@ -17,6 +17,7 @@ internal sealed class TogetherCheatApi
     private readonly PropertyInfo _available;
     private readonly FieldInfo? _liquidIds;
     private readonly Action<Body, Item>? _pickUp;
+    private readonly Func<GameObject, object?>? _registerWorldItem;
     private readonly EventInfo _onPlayerLeft;
     private readonly MethodInfo _registerServer, _registerClient, _writer, _put, _bytes, _sendToServer, _sendToPlayer, _spawn, _caller;
     private readonly object _reliableOrdered;
@@ -47,6 +48,11 @@ internal sealed class TogetherCheatApi
             "ForceAutoPickUpItem", PublicStatic, null, [typeof(Body), typeof(Item)], null);
         if (pickUp?.ReturnType == typeof(void))
             _pickUp = (Action<Body, Item>)pickUp.CreateDelegate(typeof(Action<Body, Item>));
+        // Register guest deliveries as world items through Together's server API.
+        var register = assembly.GetType("Together.NetObjectRegistry")?.GetMethod(
+            "Server_EnsureItemIsNetworkRegistered", PublicStatic, null, [typeof(GameObject)], null);
+        if (register?.ReturnType is { IsClass: true, FullName: "Together.SyncInfo" })
+            _registerWorldItem = (Func<GameObject, object?>)register.CreateDelegate(typeof(Func<GameObject, object?>));
         _caller = Static(con, "GetCommandCallerPlayer", Type.EmptyTypes);
         _localOnly = Field(con, "localonly_commands", PublicStatic);
         _transport = Property(net, "Transport", PublicStatic);
@@ -106,11 +112,17 @@ internal sealed class TogetherCheatApi
     internal void SendPermission(object player, bool granted) =>
         _sendToPlayer.Invoke(null, [_reliableOrdered, Write(Permission, [granted ? (byte)1 : (byte)0]), player]);
 
-    internal bool SupportsLiquid(string id) => _pickUp != null &&
+    internal bool SupportsLiquid(string id, bool remote) => (remote || _pickUp != null) &&
         _liquidIds?.GetValue(null) is IDictionary<string, byte> ids && ids.ContainsKey(id);
 
-    internal GameObject? Spawn(string id, Body body, bool give = true) => _spawn.Invoke(null, [id, body, give, null]) as GameObject;
+    internal GameObject? Spawn(string id, Body body, bool give)
+    {
+        var item = _spawn.Invoke(null, [id, body, give, null]) as GameObject;
+        return item ? item : null;
+    }
     internal void PickUp(Body body, Item item) => _pickUp!(body, item);
+    internal bool CanRegisterWorldItem => _registerWorldItem != null;
+    internal bool RegisterWorldItem(GameObject item) => _registerWorldItem?.Invoke(item) != null;
 
     private object Write(string name, byte[] payload)
     {

@@ -67,12 +67,12 @@ internal sealed class PlanPreviewModel
         }
         if (plan.ShortageBill != null && plan.Steps.Count > 0)
         {
-            foreach (var missing in plan.ExternalShortages) Row(missing).Missing += missing.Quantity;
+            foreach (var missing in plan.ExternalShortages.Where(row => row.IsCatalyst || !plan.Produces(row.ItemId))) Row(missing).Missing += missing.Quantity;
             foreach (var startup in plan.StartupShortages) Row(startup).Startup += startup.Quantity;
         }
         else
         {
-            foreach (var missing in plan.Missing) Row(missing).Missing += missing.Quantity;
+            foreach (var missing in plan.Missing.Where(row => row.IsCatalyst || !plan.Produces(row.ItemId))) Row(missing).Missing += missing.Quantity;
         }
         foreach (var output in plan.Steps.SelectMany(step => step.Outputs))
         {

@@ -81,6 +81,23 @@ internal static class PlanPreviewTests
             Prop<object>(missingNodes[0], "Alert").ToString() == "Missing" && Role(missingNodes[1]) == "Missing" && Units(missingNodes[1]) == 5,
             "A missing target with no recipe still has an explicit missing operation.");
 
+        var producedPart = Amount("item:part", 1);
+        var partRaw = Amount("item:raw", 2);
+        var makePart = new ProviderRecipe("preview-part", "work", [new RecipeIngredient("raw")], [new RecipeOutput("part")]);
+        var usePart = new ProviderRecipe("preview-use", "work", [new RecipeIngredient("part")], [new RecipeOutput("final")]);
+        var partStep = New("BookmarkChainBalanceStep", 1, makePart, 1,
+            Of("BookmarkChainBalanceAmount", partRaw), Of("BookmarkChainBalanceAmount", producedPart), false);
+        var useStep = New("BookmarkChainBalanceStep", 0, usePart, 1,
+            Of("BookmarkChainBalanceAmount", producedPart), Of("BookmarkChainBalanceAmount", Amount("item:final", 1)), true);
+        var producedPlan = New("BookmarkChainBalanceResult", Of("BookmarkChainBalanceAmount", Amount("item:final", 1)),
+            Of("BookmarkChainBalanceAmount", producedPart, partRaw), Of("BookmarkChainBalanceAmount"),
+            Of("BookmarkChainBalanceAmount", producedPart, partRaw),
+            Of("BookmarkChainBalanceStep", useStep, partStep), Of("BookmarkChainDiagnostic"), null, null);
+        var producedPreview = Rows(New("PlanPreviewModel", producedPlan, null), "Materials");
+        Check(Count(producedPreview.Single(row => Id(row) == "item:part"), "Missing") == 0 &&
+            Count(producedPreview.Single(row => Id(row) == "item:raw"), "Missing") == 2,
+            "A production-short intermediate keeps its craft row but is not billed as a raw material; only the actual base input is missing.");
+
         CheckRepeatedSlots();
         CheckLayout(partial);
     }

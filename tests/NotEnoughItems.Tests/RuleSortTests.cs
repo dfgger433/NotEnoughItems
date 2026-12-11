@@ -46,9 +46,10 @@ internal static class RuleSortTests
         void Expect(CatalogItem[] items, object profile, params string[] expected)
         {
             setProfile.Invoke(null, [profile]);
-            if (!ReferenceEquals(getProfile.GetValue(adapter), profile))
+            var active = getProfile.GetValue(adapter);
+            if (!ReferenceEquals(active, profile))
                 throw new InvalidOperationException("NEI must read the provider's current profile.");
-            var sorted = (CatalogItem[])sort.Invoke(adapter, [items, profile, null])!;
+            var sorted = (CatalogItem[])sort.Invoke(adapter, [items, active, null])!;
             ExpectIds(sorted, expected);
         }
 
@@ -103,6 +104,9 @@ internal static class RuleSortTests
                 finally { Liquids.Registry = previousLiquids; }
             }
 
+            if (assembly.GetType("InventoryRuleSorter.RuleGraphV1") is { } graph)
+                CheckGraphRoles(graph, (rows, rule, expected) => Expect(rows, Profile(rule), expected));
+
             var brokenRule = Rule("Id");
             // Force the actual provider comparison to throw after the profile has been bound.
             sortRule.GetField("<Kind>k__BackingField", Instance)!.SetValue(brokenRule, Enum.ToObject(ruleKind, int.MaxValue));
@@ -111,21 +115,65 @@ internal static class RuleSortTests
         finally { setProfile.Invoke(null, [original]); }
     }
 
+    private static void CheckGraphRoles(Type graphType, Action<CatalogItem[], object, string[]> expect)
+    {
+        const string tool = "nei-test-jig", material = "nei-test-stock", missing = "nei-test-unregistered";
+        const string catalogTag = "nei-test-catalog-tag";
+        var previousItems = Item.GlobalItems;
+        var previousRecipes = Recipes.recipes;
+        try
+        {
+            // Register NEI rows before the game definitions become available. Only NEI knows the tag.
+            Item.GlobalItems = new Dictionary<string, ItemInfo>();
+            Recipes.recipes = [];
+            var catalog = new Catalog();
+            CatalogItem[] rows =
+            [
+                new(missing), new(tool, kind: CatalogItemKind.Liquid), new(material), new(tool, tags: [catalogTag])
+            ];
+            foreach (var row in rows) catalog.RegisterItem(row);
+            rows = rows.Select(row => catalog.TryGetItem(row.BrowseId, out var entry)
+                ? entry : throw new InvalidOperationException("Missing catalog fixture: " + row.BrowseId)).ToArray();
+
+            // Rewire one graph's If condition, building a fresh profile from each public BuildRule result.
+            var graph = Activator.CreateInstance(graphType)!;
+            var block = graphType.GetNestedType("Block")!;
+            var add = graphType.GetMethod("Add", [block, typeof(float), typeof(float)])!;
+            var predicate = graphType.GetMethod("AddPredicate", [typeof(string), typeof(string), typeof(string), typeof(float), typeof(float)])!;
+            var connect = graphType.GetMethod("Connect", [typeof(int), typeof(int), typeof(int), typeof(int)])!;
+            var buildRule = graphType.GetMethod("BuildRule", [typeof(string), typeof(string), typeof(bool)])!;
+            int Add(string kind) => (int)add.Invoke(graph, [Enum.Parse(block, kind), 0f, 0f])!;
+            int input = Add("Input"), branch = Add("If"), include = Add("Include");
+            connect.Invoke(graph, [input, 0, branch, 0]);
+            connect.Invoke(graph, [branch, 0, include, 0]);
+
+            void ExpectGroup(string function, string value, params string[] expected)
+            {
+                int condition = (int)predicate.Invoke(graph, [function, value, "", 0f, 0f])!;
+                connect.Invoke(graph, [condition, 0, branch, 1]);
+                expect(rows, buildRule.Invoke(graph, [value, null, false])!, expected);
+            }
+
+            // NEI passes catalog tags straight to the sorter. Crafting-role rules are resolved by
+            // the sorter through Unity's Resources API for registered game items, which cannot run
+            // in a plain .NET host; those rules are covered by in-game verification instead.
+            ExpectGroup("tag", catalogTag, "item:" + tool, "item:" + missing, "liquid:" + tool, "item:" + material);
+        }
+        finally
+        {
+            Recipes.recipes = previousRecipes;
+            Item.GlobalItems = previousItems;
+        }
+    }
+
     private static void CheckRecovery(Assembly nei, object adapter, object broken, object repaired, MethodInfo setProfile)
     {
         var windowType = nei.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
-        var plugin = RuntimeHelpers.GetUninitializedObject(nei.GetType("NotEnoughItems.Plugin", throwOnError: true)!);
         var config = new ConfigFile(Path.Combine(Path.GetTempPath(), $"nei-sort-{Guid.NewGuid():N}.cfg"), false) { SaveOnConfigSet = false };
-        var window = Activator.CreateInstance(windowType, Instance, null, [plugin, config], null)!;
-        var sortMode = windowType.GetField("_catalogSort", Instance)!.GetValue(window)!;
-        var value = sortMode.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)!;
-        value.SetValue(sortMode, Enum.Parse(value.PropertyType, "Rules"));
         var catalog = new Catalog();
-        catalog.RegisterItem(new CatalogItem("zeta", source: "example.mod"));
-        catalog.RegisterItem(new CatalogItem("alpha"));
-        windowType.GetField("_catalog", Instance)!.SetValue(window, catalog);
-        windowType.GetField("_ruleSortTried", Instance)!.SetValue(window, true);
-        windowType.GetField("_ruleSort", Instance)!.SetValue(window, adapter);
+        catalog.RegisterItem(new CatalogItem("zeta", source: "zz.zeta.mod"));
+        catalog.RegisterItem(new CatalogItem("alpha", source: "aa.alpha.mod"));
+        var window = CreateRulesWindow(nei, adapter, config, catalog);
         var apply = windowType.GetMethod("ApplyFilter", Instance)!;
         var changed = windowType.GetMethod("RuleProfileChanged", Instance)!;
         var sorted = windowType.GetField("_sortedBrowseItems", Instance)!;
@@ -146,6 +194,73 @@ internal static class RuleSortTests
             throw new InvalidOperationException("A replacement profile must invalidate the fallback.");
         apply.Invoke(window, null);
         ExpectRelative((CatalogItem[])sorted.GetValue(window)!, before: "item:zeta", after: "item:alpha");
+    }
+
+    private static object CreateRulesWindow(Assembly nei, object adapter, ConfigFile config, Catalog? catalog = null)
+    {
+        var windowType = nei.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
+        var plugin = RuntimeHelpers.GetUninitializedObject(nei.GetType("NotEnoughItems.Plugin", throwOnError: true)!);
+        var window = Activator.CreateInstance(windowType, Instance, null, [plugin, config], null)!;
+        var sortMode = windowType.GetField("_catalogSort", Instance)!.GetValue(window)!;
+        var value = sortMode.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)!;
+        value.SetValue(sortMode, Enum.Parse(value.PropertyType, "Rules"));
+        windowType.GetField("_catalog", Instance)!.SetValue(window, catalog ?? new Catalog());
+        windowType.GetField("_ruleSortTried", Instance)!.SetValue(window, true);
+        windowType.GetField("_ruleSort", Instance)!.SetValue(window, adapter);
+        return window;
+    }
+
+    // A profile whose fluid rule ranks fluids before solid items must not break NEI's mod groups.
+    internal static void CatalogFallback()
+    {
+        string providerPath = Path.Combine(AppContext.BaseDirectory, "InventoryRuleSorter.dll");
+        if (!File.Exists(providerPath)) return;
+        var nei = typeof(CatalogItem).Assembly;
+        var assembly = Assembly.LoadFrom(providerPath);
+        var adapterType = nei.GetType("NotEnoughItems.RuleSort", throwOnError: true)!;
+        var adapter = adapterType.GetMethod("Connect", Static, [typeof(Assembly)])!.Invoke(null, [assembly])
+            ?? throw new InvalidOperationException("The installed Inventory Rule Sorter API did not match NEI's bridge.");
+        var api = assembly.GetType("InventoryRuleSorter.InventorySortApi", throwOnError: true)!;
+        var ruleKind = assembly.GetType("InventoryRuleSorter.RuleKind", throwOnError: true)!;
+        if (!Enum.IsDefined(ruleKind, "LiquidContents")) return;
+        var sortRule = assembly.GetType("InventoryRuleSorter.SortRule", throwOnError: true)!;
+        var profileType = assembly.GetType("InventoryRuleSorter.SortProfile", throwOnError: true)!;
+        var ruleConstructor = sortRule.GetConstructor([ruleKind, typeof(bool), typeof(IEnumerable<string>)])!;
+        var profileConstructor = profileType.GetConstructor([typeof(IEnumerable<>).MakeGenericType(sortRule)])!;
+        var setProfile = api.GetMethod("SetCurrentProfile")!;
+        var original = api.GetMethod("GetCurrentProfile")!.Invoke(null, null);
+        var rules = Array.CreateInstance(sortRule, 1);
+        rules.SetValue(ruleConstructor.Invoke([Enum.Parse(ruleKind, "LiquidContents"), false, Array.Empty<string>()]), 0);
+        var profile = profileConstructor.Invoke([rules]);
+        setProfile.Invoke(null, [profile]);
+        string path = Path.Combine(Path.GetTempPath(), $"nei-sort-fallback-{Guid.NewGuid():N}.cfg");
+        try
+        {
+            var catalog = new Catalog();
+            catalog.RegisterItem(new CatalogItem("part-a", source: "test.rule-fallback"));
+            catalog.RegisterItem(new CatalogItem("fluid-z", kind: CatalogItemKind.Liquid, source: "test.rule-fallback"));
+            catalog.RegisterItem(new CatalogItem("part-z", source: "test.rule-fallback"));
+            catalog.RegisterItem(new CatalogItem("fluid-a", kind: CatalogItemKind.Liquid, source: "test.rule-fallback"));
+            var window = CreateRulesWindow(nei, adapter, new ConfigFile(path, false) { SaveOnConfigSet = false }, catalog);
+            var windowType = window.GetType();
+            windowType.GetMethod("ApplyFilter", Instance)!.Invoke(window, null);
+            var sorted = (CatalogItem[])windowType.GetField("_sortedBrowseItems", Instance)!.GetValue(window)!;
+            var group = sorted.Where(item => item.Source.Equals("test.rule-fallback", StringComparison.OrdinalIgnoreCase)).ToArray();
+            ExpectIds(group, "item:part-a", "item:part-z", "liquid:fluid-a", "liquid:fluid-z");
+            int first = Array.IndexOf(sorted, group[0]), last = Array.IndexOf(sorted, group[^1]);
+            if (last - first + 1 != group.Length || !sorted[first..(last + 1)].SequenceEqual(group))
+                throw new InvalidOperationException("The rule fallback must keep each mod in one contiguous group.");
+
+            // The profile ranks the fluids first; only NEI's fallback moves them behind the items.
+            var providerOrder = (CatalogItem[])adapterType.GetMethod("Sort", Instance)!.Invoke(adapter, [group, profile, null])!;
+            if (!providerOrder[0].IsLiquid)
+                throw new InvalidOperationException("The liquid rule must rank the fixture fluid first.");
+        }
+        finally
+        {
+            setProfile.Invoke(null, [original]);
+            if (File.Exists(path)) File.Delete(path);
+        }
     }
 
     private static void ExpectRelative(IReadOnlyList<CatalogItem> items, string before, string after)

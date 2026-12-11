@@ -47,9 +47,15 @@
     <None Include="$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll;$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll"
       Link="Together/%(Filename)%(Extension)" CopyToOutputDirectory="Always"
       Condition="Exists('$(GameRoot)/BepInEx/plugins/Together/CasualtiesMP.dll') and Exists('$(GameRoot)/BepInEx/plugins/Together/LiteNetLib.dll')" />
+    <None Include="$(GameRoot)/BepInEx/plugins/Together/LiteEntitySystem.dll" Link="Together/LiteEntitySystem.dll"
+      CopyToOutputDirectory="Always" Condition="Exists('$(GameRoot)/BepInEx/plugins/Together/LiteEntitySystem.dll')" />
+    <None Include="$(GameRoot)/BepInEx/plugins/Together/RefMagic.dll" Link="Together/RefMagic.dll"
+      CopyToOutputDirectory="Always" Condition="Exists('$(GameRoot)/BepInEx/plugins/Together/RefMagic.dll')" />
     <None Include="$(GameRoot)/BepInEx/plugins/JustUnknownCharacters.dll" Link="JustUnknownCharacters.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(GameRoot)/BepInEx/plugins/JustUnknownCharacters.dll')" />
     <Reference Include="Acornima" HintPath="$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/Acornima.dll" Condition="Exists('$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/Acornima.dll')" />
+    <Reference Include="Jint" HintPath="$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/Jint.dll" Condition="Exists('$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/Jint.dll')" />
     <None Include="$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/InventoryRuleSorter.dll" Link="InventoryRuleSorter.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(GameRoot)/BepInEx/plugins/InventoryRuleSorter/InventoryRuleSorter.dll')" />
+    <Compile Include="$(NeiSourceDir)Catalog/DescriptionSearchIndex.cs;$(NeiSourceDir)Input/TooltipText.cs" />
     <Compile Include="RecipeMethodsTests.cs;$(NeiSourceDir)Catalog/RecipeMethods.cs;CatalogListingTests.cs;$(NeiSourceDir)Catalog/CatalogListing.cs;RuleSortTests.cs;$(NeiSourceDir)Integrations/RuleSort.cs" />
     <Compile Include="PatternOrderTests.cs;PlanPreviewTests.cs;OrderTerminalTests.cs;OrderToolTests.cs;NativeMissingToolTests.cs;PatternStorageTests.cs;MiddleOrderTests.cs;OrderDiagnosticsTests.cs;FavoriteOrderTests.cs;NativeCampfireFavoritesTests.cs;OrderRequirementBookmarkTests.cs;LeafShortageTests.cs;OrderPatternEncodingTests.cs;OrderPatternQueryTests.cs;$(NeiSourceDir)Patterns/OrderPatternQuery.cs;$(NeiSourceDir)Patterns/RecipePatternLibrary.cs" />
   </ItemGroup>

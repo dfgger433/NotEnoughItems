@@ -133,7 +133,7 @@ internal sealed partial class NeiWindow
         }
 
         var rows = _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock, _patternSearch,
-            _patternSort, _patternDescending, _plugin.Pinyin, NativeTooltip.SourceName);
+            _patternSort, _patternDescending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get);
         if (_managedPattern != null)
         {
             var managed = rows.FirstOrDefault(row => SameId(row.OutputId, _managedPattern));
@@ -166,7 +166,8 @@ internal sealed partial class NeiWindow
         }
         if (rows.Count == 0)
             skin.Caption(OrderTerminalSkin.Pad(face.Grid, 3 * u), _patternQuery.TotalCount == 0 ?
-                L("order.empty", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)) : L("order.no_matches"), 6 * u, centered: true, wrap: true);
+                L("order.empty", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)) :
+                L(_descriptionIndex.Pending && _patternSearch.Contains('#') ? "catalog.searching_descriptions" : "order.no_matches"), 6 * u, centered: true, wrap: true);
     }
 
     private bool DrawSizeTool(Rect hit, float u)

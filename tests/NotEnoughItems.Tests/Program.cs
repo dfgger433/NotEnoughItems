@@ -166,6 +166,7 @@ static int RunTests()
         ("order terminal validates units, navigation and the confirmed snapshot", OrderTerminalTests.Run),
         ("order planning does not add a cheat permission mode", NeiModeContract),
         ("the installed Together binds the directional NEI cheat callbacks and native console input hook", TogetherCheatSmoke.Run),
+        ("Together guest spawns stay on the ground, publish after filling and discard failed deliveries", TogetherCheatSmoke.GuestDelivery),
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
         ("backpack crafting requires a matching current-session host reply and binds Together callbacks", TogetherCraftCapabilitySmoke.Run),
@@ -1586,6 +1587,26 @@ static void SpawnPlacement()
     }
     Check(typeof(Body).GetMethod("AutoPickUpItem", [typeof(Item)])?.ReturnType == typeof(void),
         "The installed game exposes the native automatic pickup endpoint.");
+
+    var observePickup = (Func<Action, Func<bool>, Action<Exception>, bool>)actions.GetMethod("ObserveVanillaPickup", flags)!
+        .CreateDelegate(typeof(Func<Action, Func<bool>, Action<Exception>, bool>));
+    bool carried = false;
+    int attempts = 0;
+    Exception? logged = null;
+    var refreshFailure = new NullReferenceException("UpdateWearables hook");
+    Check(observePickup(() => { attempts++; carried = true; throw refreshFailure; },
+            () => carried, error => logged = error) && attempts == 1 && logged == refreshFailure,
+        "A failed UI refresh after equipping must keep the item and must not retry pickup.");
+
+    carried = false;
+    logged = null;
+    var pickupFailure = new InvalidOperationException("pickup hook");
+    Check(!observePickup(() => throw pickupFailure, () => carried, error => logged = error) && logged == pickupFailure,
+        "A failing pickup hook that leaves the item uncarried reports a dropped item instead of throwing.");
+
+    logged = null;
+    Check(observePickup(() => carried = true, () => carried, error => logged = error) && logged == null,
+        "Successful automatic pickup still reports the item as carried.");
 }
 
 static void FullTemporaryBottle()

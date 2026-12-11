@@ -33,7 +33,7 @@ internal static class BookmarkParityTests
             NamedPageDeletionSavesAndReturnsToDefault,
             OrdinaryAndGroupedToolsFollowCarriedStock,
             BookmarkOrderAddsOnlyTheChosenRecipe,
-            ChainBalanceExpandsUniqueCatalogProducer,
+            ChainBalanceUsesOnlySavedRecipes,
             GroupBalanceStaysWithinSavedRecipes,
             ChainProductResultsMatchSavedOutput,
             GroupBalanceReusesProductionAndTools,
@@ -493,44 +493,76 @@ internal static class BookmarkParityTests
             "An upstream recipe bookmark stays untouched and is not pulled into the new chain.");
     }
 
-    private static void ChainBalanceExpandsUniqueCatalogProducer()
+    private static void ChainBalanceUsesOnlySavedRecipes()
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         const string page = BookmarkBook.DefaultPage;
-        var producer = Recipe("expand-producer", [new RecipeIngredient("expand-raw")], [new RecipeOutput("expand-part")]);
-        var target = Recipe("expand-target", [new RecipeIngredient("expand-part")], [new RecipeOutput("expand-final")]);
+        var producer = Recipe("manual-producer", [new RecipeIngredient("manual-raw")], [new RecipeOutput("manual-part")]);
+        var target = Recipe("manual-target", [new RecipeIngredient("manual-part")], [new RecipeOutput("manual-final")]);
         var catalog = new Catalog();
-        catalog.RegisterItem(new CatalogItem("expand-raw", "Expand Raw"));
-        catalog.RegisterItem(new CatalogItem("expand-part", "Expand Part"));
+        catalog.RegisterItem(new CatalogItem("manual-raw", "Manual Raw"));
+        catalog.RegisterItem(new CatalogItem("manual-part", "Manual Part"));
         catalog.RegisterRecipe(producer);
         catalog.RegisterRecipe(target);
 
         string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
-        var initial = new BookmarkBook();
-        Check(initial.Add(page, Key(target), 1, "chain", showRecipe: true,
-            productId: "item:expand-final", showQuantity: true) != null && initial.ToggleChain(page, "chain"),
+        (object Window, object Plan) Plan(BookmarkBook book)
+        {
+            var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "nei-manual-chain-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
+            config.Bind("Bookmarks", "Entries", string.Empty).Value = book.Serialize();
+            var windowType = PluginType("NeiWindow");
+            var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+            windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
+            object balance = windowType.GetMethod("BookmarkBalance", instance)!.Invoke(window, ["chain"])!;
+            object plan = balance.GetType().GetField("Item1", BindingFlags.Instance | BindingFlags.Public)!.GetValue(balance)!;
+            return (window, plan);
+        }
+        ProviderRecipe[] Steps(object plan) => Rows(plan, "Steps").Select(step => Property<ProviderRecipe>(step, "Recipe")).ToArray();
+        bool Billed(object plan, string column, string id) => Rows(plan, column).Any(row => Property<string>(row, "ItemId") == id);
+
+        var onlyTarget = new BookmarkBook();
+        Check(onlyTarget.Add(page, Key(target), 1, "chain", showRecipe: true,
+            productId: "item:manual-final", showQuantity: true) != null && onlyTarget.ToggleChain(page, "chain"),
             "Save and enable only the final recipe.");
-        var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
-            "nei-expand-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-        var saved = config.Bind("Bookmarks", "Entries", string.Empty);
-        saved.Value = initial.Serialize();
-        var windowType = PluginType("NeiWindow");
-        var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
-        windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
 
-        object balance = windowType.GetMethod("BookmarkBalance", instance)!.Invoke(window, ["chain"])!;
-        object plan = balance.GetType().GetField("Item1", BindingFlags.Instance | BindingFlags.Public)!.GetValue(balance)!;
-        var steps = Rows(plan, "Steps").Select(step => Property<ProviderRecipe>(step, "Recipe")).ToArray();
-        Check(steps.Contains(producer) && steps.Contains(target),
-            "A unique catalog producer is planned as a virtual step without being saved.");
-        Check(!Rows(plan, "Inputs").Any(row => Property<string>(row, "ItemId") == "item:expand-part"),
-            "The produced intermediate must not be billed as a raw material.");
-        Check(Rows(plan, "Missing").Any(row => Property<string>(row, "ItemId") == "item:expand-raw"),
-            "The producer's own raw input remains a real shortage.");
+        // A unique catalog producer, a recipe bookmarked in another bracket, and a favorite all
+        // name the same recipe. None of them adds a recipe to this chain by themselves.
+        var reachableElsewhere = new BookmarkBook();
+        Check(reachableElsewhere.Add(page, Key(target), 1, "chain", showRecipe: true,
+                productId: "item:manual-final", showQuantity: true) != null &&
+            reachableElsewhere.Add(page, Key(producer), 1, "upstream", showRecipe: true,
+                productId: "item:manual-part", showQuantity: true) != null &&
+            reachableElsewhere.SetFavoriteRoute("item:manual-part", Key(producer)) &&
+            reachableElsewhere.ToggleChain(page, "chain"), "Save the producer in another bracket with a favorite route.");
+        foreach (var book in new[] { onlyTarget, reachableElsewhere })
+        {
+            var (_, plan) = Plan(book);
+            var steps = Steps(plan);
+            Check(steps.Length == 1 && steps[0] == target,
+                "A chain must not plan a catalog, favorite, or other-group recipe the player did not save into its own bracket.");
+            Check(Billed(plan, "Inputs", "item:manual-part") && Billed(plan, "Missing", "item:manual-part"),
+                "An unsaved precursor stays a visible raw-material shortage instead of an implicit step.");
+            Check(!Billed(plan, "Missing", "item:manual-raw"),
+                "No unsaved producer may consume its own material in this chain.");
+            var reloaded = new BookmarkBook();
+            Check(reloaded.Load(book.Serialize()) && reloaded.Page(page).Count(entry => entry.Id == Key(target)) == 1,
+                "Chain calculation must not add recipes to the bookmark list.");
+        }
 
-        var reloaded = new BookmarkBook();
-        Check(reloaded.Load(saved.Value) && reloaded.Page(page).Count() == 1 && reloaded.Page(page).Single().Id == Key(target),
-            "Chain calculation must not add the virtual recipe to the bookmark list.");
+        // Saving the producer into the same bracket is the only way it becomes a planned step.
+        var manual = new BookmarkBook();
+        Check(manual.Add(page, Key(target), 1, "chain", showRecipe: true,
+                productId: "item:manual-final", showQuantity: true) != null &&
+            manual.Add(page, Key(producer), 1, "chain", showRecipe: true,
+                productId: "item:manual-part", showQuantity: true) != null &&
+            manual.ToggleChain(page, "chain"), "Save both recipes into the same chain.");
+        var (_, savedPlan) = Plan(manual);
+        var savedSteps = Steps(savedPlan);
+        Check(savedSteps.Length == 2 && savedSteps.Contains(producer) && savedSteps.Contains(target),
+            "Recipes saved into the chain are planned as real steps.");
+        Check(!Billed(savedPlan, "Missing", "item:manual-part") && Billed(savedPlan, "Missing", "item:manual-raw"),
+            "The saved producer turns the intermediate into a step and its own input into the shortage.");
     }
 
     private static void GroupBalanceStaysWithinSavedRecipes()

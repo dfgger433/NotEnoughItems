@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using HarmonyLib;
 using NotEnoughItems;
+using UnityEngine;
 
 internal static class TogetherCheatSmoke
 {
@@ -32,6 +34,11 @@ internal static class TogetherCheatSmoke
         var togetherPath = Path.Combine(pluginDir, "CasualtiesMP.dll");
         if (!File.Exists(togetherPath)) return; // Optional integration; no Unity or network startup.
         AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(pluginDir, "LiteNetLib.dll"));
+        foreach (string dependency in new[] { "RefMagic.dll", "LiteEntitySystem.dll" })
+        {
+            var path = Path.Combine(pluginDir, dependency);
+            if (File.Exists(path)) AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+        }
         var together = AssemblyLoadContext.Default.LoadFromAssemblyPath(togetherPath);
         var apiType = nei.GetType("NotEnoughItems.TogetherCheatApi", throwOnError: true)!;
         var api = Activator.CreateInstance(apiType, Instance, binder: null, [together], culture: null)!;
@@ -42,6 +49,55 @@ internal static class TogetherCheatSmoke
             apiType.GetField("_liquidIds", Instance)!.GetValue(api) is not FieldInfo liquidIds ||
             liquidIds.FieldType != typeof(Dictionary<string, byte>))
             throw new InvalidOperationException("Together's pickup and liquid sync bindings are required for filled bags.");
+        if (apiType.GetProperty("CanRegisterWorldItem", Instance)!.GetValue(api) is not true)
+            throw new InvalidOperationException("The installed Together must bind server-side world registration for guest deliveries.");
+    }
+
+    internal static void GuestDelivery()
+    {
+        var bridge = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCheats", throwOnError: true)!;
+        var publish = bridge.GetMethod("PublishGuestItem", Static)!.CreateDelegate<
+            Func<Func<bool, GameObject?>, Func<GameObject, bool>?, Func<GameObject, bool>, Action<GameObject>, bool>>();
+        // Only reference identity is used so the delivery sequence can run outside Unity.
+        var item = (GameObject)RuntimeHelpers.GetUninitializedObject(typeof(GameObject));
+        var steps = new List<string>();
+        GameObject Spawn(bool give)
+        {
+            if (give) throw new InvalidOperationException("A remote spawn must never force pickup or wearing.");
+            steps.Add("spawn");
+            return item;
+        }
+        void Record(string step, GameObject actual)
+        {
+            if (!ReferenceEquals(actual, item)) throw new InvalidOperationException("Deliver the newly spawned instance.");
+            steps.Add(step);
+        }
+        bool Fill(GameObject actual) { Record("fill", actual); return true; }
+        bool Register(GameObject actual) { Record("register", actual); return true; }
+        void Destroy(GameObject actual) => Record("destroy", actual);
+        void Expect(bool condition, params string[] expected)
+        {
+            if (!condition || !steps.SequenceEqual(expected))
+                throw new InvalidOperationException($"Expected guest delivery steps {string.Join(", ", expected)}. Got {string.Join(", ", steps)}.");
+            steps.Clear();
+        }
+
+        Expect(publish(Spawn, null, Register, Destroy), "spawn", "register");
+        Expect(publish(Spawn, Fill, Register, Destroy), "spawn", "fill", "register");
+        Expect(!publish(_ => null, Fill, Register, Destroy));
+        Expect(!publish(Spawn, actual => { Fill(actual); return false; }, Register, Destroy), "spawn", "fill", "destroy");
+        Expect(!publish(Spawn, null, actual => { Register(actual); return false; }, Destroy), "spawn", "register", "destroy");
+
+        var failure = new InvalidOperationException("Simulated registration failure.");
+        try
+        {
+            publish(Spawn, Fill, actual => { Register(actual); throw failure; }, Destroy);
+            throw new InvalidOperationException("The registration error must reach the guest request handler.");
+        }
+        catch (InvalidOperationException error) when (ReferenceEquals(error, failure))
+        {
+            Expect(true, "spawn", "fill", "register", "destroy");
+        }
     }
 
     internal static void FullIvBag()

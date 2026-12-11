@@ -41,6 +41,7 @@ internal sealed class RuleSort
     private readonly MethodInfo _currentProfile;
     private readonly MethodInfo _sort;
     private readonly MethodInfo? _withRuntimeState, _withLiquidQualities;
+    private readonly Func<object, string, object>? _copyCraftingRoles;
 
     private RuleSort(Type itemInfoType, ConstructorInfo describe, bool describesQualities,
         MethodInfo currentProfile, MethodInfo sort, MethodInfo? withRuntimeState, MethodInfo? withLiquidQualities)
@@ -52,6 +53,29 @@ internal sealed class RuleSort
         _sort = sort;
         _withRuntimeState = withRuntimeState;
         _withLiquidQualities = withLiquidQualities;
+        _copyCraftingRoles = BindCraftingRoles(itemInfoType);
+    }
+
+    // Newer sorters resolve solid recipe inputs themselves. Copy only the roles, not their
+    // registry snapshot: NEI owns the row's display metadata, browse order and default contents.
+    private static Func<object, string, object>? BindCraftingRoles(Type itemInfo)
+    {
+        var catalog = itemInfo.Assembly.GetType(ProviderNamespace + "GameItemCatalog");
+        var lookup = catalog?.GetMethod("TryGetItem", BindingFlags.Public | BindingFlags.Static, null,
+            new[] { typeof(string), itemInfo.MakeByRefType() }, null);
+        var roles = itemInfo.GetProperty("CraftingRoles", BindingFlags.Public | BindingFlags.Instance);
+        if (lookup?.ReturnType != typeof(bool) || roles?.GetMethod == null) return null;
+        var withRoles = itemInfo.GetMethod("WithCraftingRoles", BindingFlags.Public | BindingFlags.Instance, null,
+            new[] { roles.PropertyType }, null);
+        if (withRoles?.ReturnType != itemInfo) return null;
+
+        return (snapshot, id) =>
+        {
+            object?[] args = { id, null };
+            if (lookup.Invoke(null, args) is true && args[1] != null && roles.GetValue(args[1]) is { } value)
+                return withRoles.Invoke(snapshot, new[] { value })!;
+            return snapshot;
+        };
     }
 
     /// <summary>Finds the installed sorter and binds its rule API, or returns null when it is unavailable.</summary>
@@ -147,6 +171,8 @@ internal sealed class RuleSort
             {
                 snapshot = _describe.Invoke(DescribeArguments(item, i, sourceName, _describesQualities));
                 snapshot = DescribeDefinition(snapshot, item);
+                if (_copyCraftingRoles != null && !item.IsLiquid && !item.IsVirtual)
+                    snapshot = _copyCraftingRoles(snapshot, item.Id);
             }
             catch (TargetInvocationException error)
             {

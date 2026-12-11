@@ -426,9 +426,25 @@ internal static class NeiActions
 
     private static bool TryVanillaPickup(Body body, Item item)
     {
-        if (Vector2.Distance(item.transform.position, body.transform.position) < 2f)
-            body.AutoPickUpItem(item);
-        return item.transform.IsChildOf(body.transform);
+        var owner = body.transform;
+        return Vector2.Distance(item.transform.position, owner.position) < 2f
+            ? ObserveVanillaPickup(() => body.AutoPickUpItem(item), IsCarried, error => LogFailure("Vanilla pickup", error))
+            : IsCarried();
+
+        bool IsCarried()
+        {
+            if (!item) throw new InvalidOperationException("The spawned item was destroyed during pickup.");
+            return item.transform.IsChildOf(owner);
+        }
+    }
+
+    // A patch on UpdateWearables can throw after AutoPickUpItem has already equipped
+    // the item. Check its actual placement without retrying or discarding it.
+    internal static bool ObserveVanillaPickup(Action pickUp, Func<bool> isCarried, Action<Exception> logFailure)
+    {
+        try { pickUp(); }
+        catch (Exception error) { logFailure(error); }
+        return isCarried();
     }
 
     internal static bool TryStow(Body body, Item item) => TryStow(body, item, explicitCraftOutput: false);

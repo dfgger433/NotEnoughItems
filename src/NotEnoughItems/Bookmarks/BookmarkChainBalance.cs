@@ -153,6 +153,9 @@ internal sealed class BookmarkChainBalanceResult(IReadOnlyList<BookmarkChainBala
     public IReadOnlyList<int> ResultEntryIndices { get; } = resultEntryIndices ?? Array.Empty<int>();
     /// <summary>Actual producer-to-consumer and carried-inventory allocations.</summary>
     public IReadOnlyList<BookmarkChainBalanceLink> Links { get; } = links ?? Array.Empty<BookmarkChainBalanceLink>();
+    /// <summary>True when a saved recipe in this plan produces the item or liquid.</summary>
+    internal bool Produces(string itemId) => Steps.Any(step => step.Outputs.Any(output =>
+        output.Quantity > 1e-7 && string.Equals(output.ItemId, itemId, StringComparison.OrdinalIgnoreCase)));
 }
 
 /// <summary>Balances explicitly bookmarked recipes without consulting the catalog for producers.</summary>

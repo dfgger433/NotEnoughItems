@@ -10,8 +10,11 @@ internal static class NeiSearch
     private static readonly string CompactNativeSourceName = CompactSource(NativeSourceName);
 
     internal static bool Matches(string query, string text, string source, string category, string tooltip, string id,
-        PinyinSearch? pinyin = null, Func<string, string>? sourceName = null) =>
-        MatchesFields(query, text, key => key switch { '@' => source, '$' => category, '#' => tooltip, '&' => id, _ => null }, pinyin, sourceName);
+        PinyinSearch? pinyin = null, Func<string, string>? sourceName = null, Func<string>? readDescription = null) =>
+        MatchesFields(query, text, key => key switch
+        {
+            '@' => source, '$' => category, '#' => readDescription?.Invoke() ?? tooltip, '&' => id, _ => null
+        }, pinyin, sourceName);
 
     private static bool MatchesFields(string query, string text, Func<char, string?> field, PinyinSearch? pinyin,
         Func<string, string>? sourceName)

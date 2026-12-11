@@ -99,7 +99,7 @@ internal static class TogetherCheats
         submitted = false;
         if (_api is not { } api || Access(transport) == CheatAccess.Unavailable || _localPlayer is not { } player || api.Body(player) != body)
             return false;
-        if (CheatPermission.DecodeLiquid(packet) is { } liquid && !api.SupportsLiquid(liquid.Id)) return false;
+        if (CheatPermission.DecodeLiquid(packet) is { } liquid && !api.SupportsLiquid(liquid.Id, remote: !_server)) return false;
         if (_server) return Deliver(api, player, packet, remote: false, out dropped);
         api.SendRequest(packet);
         submitted = true;
@@ -155,26 +155,74 @@ internal static class TogetherCheats
         var world = WorldGeneration.world;
         var body = api.Body(player);
         if (!world || world.generatingWorld || world.cutsceneActive || !body || !body!.alive || !body.conscious ||
-            body.gameObject.scene != world.gameObject.scene || (remote && !api.Loaded(player))) return false;
+            body.gameObject.scene != world.gameObject.scene || (remote && (!api.Loaded(player) || !api.CanRegisterWorldItem))) return false;
 
         var liquid = CheatPermission.DecodeLiquid(packet);
         var ids = liquid.HasValue ? null : CheatPermission.DecodeGive(packet);
         if (liquid is { } request)
         {
             // Both native registration and Together's liquid sync map must know this ID.
-            if (!NeiActions.IsRegisteredLiquid(request.Id) || !api.SupportsLiquid(request.Id) || !CanSpawnLiquidContainer()) return false;
+            if (!NeiActions.IsRegisteredLiquid(request.Id) || !api.SupportsLiquid(request.Id, remote) || !CanSpawnLiquidContainer()) return false;
         }
         else if (ids is not { Length: > 0 } || !ids.Distinct(StringComparer.Ordinal).All(IsResourceItem)) return false;
 
         if (world.biomeOverride != WorldGeneration.OverrideSceneType.Tutorial) SteamManager.disableAchievements = true;
-        if (liquid is { } fill) return DeliverLiquid(api, body, fill.Id, fill.Count, out dropped);
+        if (remote)
+        {
+            return liquid is { } guestFill
+                ? DeliverToGuest(api, body, Enumerable.Repeat(LiquidContainerId, guestFill.Count), guestFill.Id, out dropped)
+                : DeliverToGuest(api, body, ids!, null, out dropped);
+        }
+        if (liquid is { } hostFill) return DeliverHostLiquid(api, body, hostFill.Id, hostFill.Count, out dropped);
         foreach (string id in ids!)
         {
-            var spawned = api.Spawn(id, body);
-            if (!spawned) return false;
-            if (!spawned!.transform.IsChildOf(body.transform)) dropped++;
+            var spawned = api.Spawn(id, body, give: true);
+            if (spawned is null) return false;
+            if (!spawned.transform.IsChildOf(body.transform)) dropped++;
         }
         return true;
+    }
+
+    private static bool DeliverToGuest(TogetherCheatApi api, Body body, IEnumerable<string> ids, string? liquidId, out int dropped)
+    {
+        dropped = 0;
+        Func<GameObject, bool>? prepare = liquidId == null ? null : spawned => TryFillBag(spawned, liquidId, out _);
+        try
+        {
+            foreach (string id in ids)
+            {
+                if (!PublishGuestItem(give => api.Spawn(id, body, give), prepare, api.RegisterWorldItem, UnityEngine.Object.Destroy))
+                {
+                    _log?.LogWarning($"NEI Together could not deliver '{id}' as a synchronized world item.");
+                    return false;
+                }
+                dropped++;
+            }
+            return true;
+        }
+        catch (Exception error)
+        {
+            _log?.LogWarning($"NEI Together guest delivery failed: {error.GetBaseException().Message}");
+            return false;
+        }
+    }
+
+    private static bool PublishGuestItem(Func<bool, GameObject?> spawn, Func<GameObject, bool>? prepare,
+        Func<GameObject, bool> register, Action<GameObject> destroy)
+    {
+        // Give the guest a loose item so Together records the normal pickup before any move or drop.
+        var item = spawn(false);
+        if (item is null) return false;
+        bool published = false;
+        try
+        {
+            published = (prepare == null || prepare(item)) && register(item);
+            return published;
+        }
+        finally
+        {
+            if (!published) destroy(item);
+        }
     }
 
     private static bool CanSpawnLiquidContainer()
@@ -186,7 +234,11 @@ internal static class TogetherCheats
             prefab.TryGetComponent<WaterContainerItem>(out _);
     }
 
-    private static bool DeliverLiquid(TogetherCheatApi api, Body body, string id, int count, out int dropped)
+    private static bool TryFillBag(GameObject spawned, string id, out Item item) =>
+        spawned.TryGetComponent(out item) && spawned.TryGetComponent<WaterContainerItem>(out var bag) &&
+        NeiActions.TryFillLiquidContainer(bag, id);
+
+    private static bool DeliverHostLiquid(TogetherCheatApi api, Body body, string id, int count, out int dropped)
     {
         dropped = 0;
         for (int i = 0; i < count; i++)
@@ -194,17 +246,15 @@ internal static class TogetherCheats
             GameObject? spawned = null;
             try
             {
-                // Do not publish an inventory pickup until the new instance holds the selected liquid.
                 spawned = api.Spawn(LiquidContainerId, body, give: false);
-                if (!spawned) return false;
-                if (!spawned!.TryGetComponent<Item>(out var item) || !spawned.TryGetComponent<WaterContainerItem>(out var bag) ||
-                    !NeiActions.TryFillLiquidContainer(bag, id))
+                if (spawned is null) return false;
+                if (!TryFillBag(spawned, id, out var item))
                 {
                     UnityEngine.Object.Destroy(spawned);
                     return false;
                 }
                 var filled = spawned;
-                spawned = null; // Keep the full bag if pickup fails; it already exists next to the player.
+                spawned = null; // Keep the filled bag nearby if host pickup fails.
                 api.PickUp(body, item);
                 if (!filled.transform.IsChildOf(body.transform)) dropped++;
             }

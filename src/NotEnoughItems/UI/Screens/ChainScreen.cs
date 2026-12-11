@@ -161,92 +161,13 @@ internal sealed partial class NeiWindow
         return _bookmarkBalance[group] = cached;
     }
 
-    // Chain steps may use recipes that are not saved in this group. They are calculated as
-    // virtual, zero-request entries (never written to the bookmark book) so a recipe output is
-    // recognized as an intermediate instead of being listed as a raw material.
+    // A chain only runs the recipes the player saved into its bracket. An ingredient without one
+    // stays a raw material (or an unselected requirement); never pull a producer from the catalog,
+    // a favorite or another bookmark group. Missing precursors must be added to this chain by hand.
     private BookmarkChainBalanceEntry[] ChainEntries(string group)
     {
         if (_chainEntries.TryGetValue(group, out var cached)) return cached;
-        var real = BookmarkGroupEntries(group);
-        var entries = real.Select(BalanceEntry).ToList();
-        if (!_book.IsChainEnabled(_group, group)) return _chainEntries[group] = entries.ToArray();
-
-        var used = new HashSet<string>(entries.Where(entry => entry.Recipe != null).Select(entry => RecipeKey(entry.Recipe!)),
-            StringComparer.OrdinalIgnoreCase);
-        var preferred = PreferredProducers();
-        int limit = Math.Min(512, Math.Max(256, real.Length + 32));
-        bool expanded;
-        do
-        {
-            expanded = false;
-            int count = entries.Count;
-            for (int i = 0; i < count && entries.Count < limit; i++)
-            {
-                if (entries[i].Recipe is not { } recipe) continue;
-                foreach (RecipeIngredient input in recipe.Inputs)
-                {
-                    if (input.IsCatalyst || HasProducer(entries, input)) continue;
-                    var (producer, product) = FindProducer(input, used, preferred);
-                    if (producer == null || product == null) continue;
-                    used.Add(RecipeKey(producer));
-                    entries.Add(new BookmarkChainBalanceEntry(product, 0, producer, false, null));
-                    expanded = true;
-                    if (entries.Count >= limit) break;
-                }
-            }
-        } while (expanded);
-        return _chainEntries[group] = entries.ToArray();
-    }
-
-    private bool HasProducer(IReadOnlyList<BookmarkChainBalanceEntry> entries, RecipeIngredient input) =>
-        entries.Any(entry => entry.Recipe is { } recipe && recipe.Outputs.Any(output => output.Amount > 0 && OutputMatches(input, output)));
-
-    private (Recipe? Recipe, string? Product) FindProducer(RecipeIngredient input, ISet<string> used,
-        IReadOnlyList<(Recipe Recipe, string Product)> preferred)
-    {
-        foreach (var candidate in preferred)
-            if (!used.Contains(RecipeKey(candidate.Recipe)) &&
-                candidate.Recipe.Outputs.Any(output => SameId(output.BrowseId, candidate.Product) && OutputMatches(input, output)))
-                return (candidate.Recipe, candidate.Product);
-
-        var found = new Dictionary<string, (Recipe Recipe, RecipeOutput Output)>(StringComparer.OrdinalIgnoreCase);
-        void Add(string itemId)
-        {
-            foreach (Recipe recipe in _catalog.GetRecipesProducing(itemId))
-            {
-                if (recipe.IsRepair || used.Contains(RecipeKey(recipe))) continue;
-                if (recipe.IsNative && !recipe.IsVisible) continue;
-                RecipeOutput? output = recipe.Outputs.FirstOrDefault(candidate => candidate.Amount > 0 && OutputMatches(input, candidate));
-                if (output != null) found[RecipeKey(recipe)] = (recipe, output);
-            }
-        }
-        if (input.MatchesAny)
-            foreach (CatalogItem item in _catalog.GetMatchingItems(input)) Add(item.BrowseId);
-        else
-            Add(input.BrowseId);
-
-        // A single catalog route is safe to expand. Several candidate recipes stay raw until the
-        // player chooses one by favoriting or bookmarking it.
-        if (found.Count != 1) return (null, null);
-        var only = found.Values.Single();
-        return (only.Recipe, only.Output.BrowseId);
-    }
-
-    private (Recipe Recipe, string Product)[] PreferredProducers()
-    {
-        var result = new List<(Recipe, string)>();
-        var seen = new HashSet<(string, string)>();
-        void Add(Recipe? recipe, string? product)
-        {
-            if (recipe == null || product == null) return;
-            if (seen.Add((RecipeKey(recipe), product))) result.Add((recipe, product));
-        }
-        foreach (string product in PreferredMaterials.OrderBy(id => id, StringComparer.Ordinal))
-            Add(FavoriteForProduct(product), product);
-        foreach (BookmarkBook.Entry entry in _book.Entries.Where(entry => entry.IsRecipe))
-            if (BookmarkedRecipe(entry.Id) is { } recipe)
-                Add(recipe, BookmarkProduct(entry, recipe)?.BrowseId);
-        return result.ToArray();
+        return _chainEntries[group] = BookmarkGroupEntries(group).Select(BalanceEntry).ToArray();
     }
 
     private BookmarkSlotAlert BookmarkGroupAlert(string group)
@@ -778,7 +699,11 @@ internal sealed partial class NeiWindow
         }
 
         SummarySection(L("chain.tip.products"), plans.SelectMany(plan => plan.Results), productAlerts: ProductAlerts(result: true));
-        SummarySection(L("chain.tip.materials"), plans.SelectMany(plan => plan.Inputs).Where(amount => !amount.IsCatalyst), material: true);
+        // Only items without a producing recipe in this plan are raw materials. A short
+        // intermediate still has a recipe in the chain, so it belongs to a blocked step (and its
+        // own bill/startup row), not to the base-material list.
+        SummarySection(L("chain.tip.materials"), plans.SelectMany(plan => plan.Inputs
+            .Where(amount => !amount.IsCatalyst && !plan.Produces(amount.ItemId))), material: true);
         SummarySection(L("chain.tip.tools"), plans.SelectMany(plan => plan.Inputs).Where(amount => amount.IsCatalyst), material: true);
         SummarySection(L("chain.tip.surplus"), plans.SelectMany(plan => plan.Surplus), productAlerts: ProductAlerts(result: false));
 

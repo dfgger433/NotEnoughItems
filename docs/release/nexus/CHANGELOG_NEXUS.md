@@ -4,6 +4,66 @@
 
 ---
 
+## 0.3.36
+
+### English
+- Fixed middle-click accidentally starting orders from the native backpack, crafting screen, NEI recipe views, and dependency-tree popups. Middle-click orders are limited to items in the terminal and NEI sidebars.
+- Fixed crafting chains automatically querying and using recipes from the catalog, favorites, or other bookmark groups. A chain now only plans recipes the player manually saved into its own bracket; an unsaved precursor is listed as a raw material or shortage instead of an implicit step.
+- Crafting-chain material lists now contain only base materials with no producing recipe saved in the chain. A short intermediate that already has a recipe is reported on its step instead of being billed as a raw material.
+
+### 中文
+- 修复鼠标中键在原版背包、原版制作界面、NEI 配方和依赖树等弹窗中误触发下单的问题。中键下单仅在终端及 NEI 两侧栏的物品上生效。
+- 修复合成链会自动查询并使用目录、爱心或其他书签组中的配方的问题。合成链现在只计算玩家手动加入该组书签的配方；缺少上游配方时，对应原料会作为外部材料或缺料列出，需要时请手动把前置配方加入同一组。
+- 合成链的「原料」清单现在只列出没有已加入配方产出的基础材料；已有配方但暂时不足的中间产物归入步骤卡点，不再混入原料。
+
+## 0.3.34
+
+### English
+- Fixed an issue where items spawned by an authorized Together guest snapped back after being moved between slots or dropped. The server now spawns synchronized items and filled IV bags nearby for the guest to pick up normally.
+
+### 中文
+- 修复 Together 客机获准刷取后，生成的物品在换栏位或丢弃时回弹的问题。服务器会在请求者身边生成已同步的实体物品和装满的输液袋，客机可按普通拾取流程取得物品。
+
+## 0.3.33
+
+### English
+- Fixed single-player Spawn to Player item giving destroying spawned wearables and wearable containers and reporting 0/1 delivered when a third-party `PlayerCamera.UpdateWearables` patch (such as Wearable Array) throws at the end of `Body.AutoPickUpItem`.
+
+### 中文
+- 修复单人模式「刷到玩家位置」在第三方穿戴栏刷新补丁（如 Wearable Array）于 `Body.AutoPickUpItem` 末尾抛异常时，误销毁已生成的可穿戴物品与可穿戴容器并提示仅成功发放 0/1 的问题。
+
+## 0.3.32
+
+### English
+- The top-right close button is hidden when no NEI window is open and no longer intercepts mouse input there.
+
+### 中文
+- NEI 没有打开任何窗口时，右上角不再显示关闭按钮，也不再拦截鼠标输入。
+
+## 0.3.31
+
+### English
+- Description searches in the item catalog and order pattern library now match expanded tooltip text, including localized crafting qualities, without first hovering the entry.
+
+### 中文
+- 物品目录和订单样板库的描述搜索现在可以匹配展开提示中的文字，包括本地化制作性质名称，无需先悬停条目。
+
+## 0.3.30
+
+### English
+- With Inventory Rule Sorter 0.2.0, catalog graph rules and custom tags can now distinguish tools kept by recipes from materials they consume. Liquids and virtual entries do not inherit the role of a solid item with the same ID. Mod groups still keep their liquids last.
+
+### 中文
+- 适配 Inventory Rule Sorter 0.2.0：目录中的积木规则和自定义标签现在能区分配方保留的工具与消耗的材料。同 ID 的液体和虚拟条目不会继承实体物品的用途，各模组内仍保持液体置后。
+
+## 0.3.29
+
+### English
+- Added a fallback to the catalog's Inventory Rule Sorter order. Each source mod remains one contiguous group and its fluids now follow all of that group's items, while the rules still order the items, the fluids and the mod groups themselves.
+
+### 中文
+- 为物品目录的 Inventory Rule Sorter 排序增加兜底规则：排序结果现在按来源模组重新归组，同一模组的条目保持相邻，液体统一排在该模组的所有物品之后；组内物品、组内液体以及模组组自身的规则顺序都不变。
+
 ## 0.3.28
 
 ### English

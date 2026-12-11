@@ -1,2 +1,2 @@
-Completed the catalog's Inventory Rule Sorter integration: sorting now supplies registry order and reads native liquid-container capacity and default contents, battery capacity, and catalog liquid qualities, so registry, liquid and battery rules sort on real item data
-完善物品目录的 Inventory Rule Sorter 适配：排序现在提供注册顺序，并读取原生液体容器的容量与默认内容、电池容量和目录液体的制作性质，注册顺序、液体与电池规则因此按实际数据生效
+Fixed middle-click accidentally starting orders outside the terminal and NEI sidebars, and crafting chains automatically using recipes from the catalog, favorites, or other bookmark groups; a chain now only plans the recipes saved into its own bracket, and its material list contains only base materials with no producing recipe instead of also listing short intermediates.
+修复鼠标中键在原版背包、原版制作界面、NEI 配方和依赖树等弹窗中误触发下单的问题，并修复合成链自动查询并使用目录、爱心或其他书签组配方的问题；合成链现在只计算手动加入该组书签的配方，原料清单只列出没有已加入配方产出的基础材料，不再把暂时不足的中间产物混进原料。

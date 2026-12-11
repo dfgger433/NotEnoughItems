@@ -18,7 +18,8 @@ internal sealed class OrderPatternRow
     internal double StoredAmount { get; }
     internal bool IsCraftable => Recipe != null;
 
-    private readonly string _text, _source, _category, _description;
+    private readonly CatalogItem? _item;
+    private readonly string _text, _source;
 
     internal OrderPatternRow(RecipePattern pattern, double storedAmount, Catalog catalog, Func<string, string>? sourceName)
     {
@@ -28,15 +29,15 @@ internal sealed class OrderPatternRow
         catalog.TryGetItem(OutputId, out var item);
         DisplayName = item?.DisplayName ?? Recipe?.Outputs.FirstOrDefault(output => output.Amount > 0 &&
             RecipePattern.Same(output.BrowseId, OutputId) && output.DisplayName.Length > 0)?.DisplayName ?? OutputId;
-        _category = item?.CategoryId ?? string.Empty;
-        _description = item?.Description ?? string.Empty;
+        _item = item;
         _source = pattern.Source;
         _text = string.Join("\n", DisplayName, OutputId, Recipe?.Name, pattern.RecipeId, _source,
             _source.Length == 0 ? string.Empty : sourceName?.Invoke(_source));
     }
 
-    internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName) =>
-        NeiSearch.Matches(query, _text, _source, _category, _description, OutputId, pinyin, sourceName);
+    internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName, Func<CatalogItem, string>? readDescription) =>
+        NeiSearch.Matches(query, _text, _source, _item?.CategoryId ?? string.Empty, _item?.Description ?? string.Empty,
+            OutputId, pinyin, sourceName, _item == null || readDescription == null ? null : () => readDescription(_item));
 }
 
 /// <summary>Lists only encoded patterns. Carried stock annotates those rows without adding any.</summary>
@@ -51,16 +52,19 @@ internal sealed class OrderPatternQuery
 
     private string? _query;
     private PinyinSearch? _pinyin;
+    private Func<CatalogItem, string>? _readDescription;
     private OrderPatternSort _sort;
     private bool _descending;
     private IReadOnlyList<OrderPatternRow> _result = Array.Empty<OrderPatternRow>();
 
     internal int TotalCount => _byName.Length;
+    internal void InvalidateResults() => _query = null;
 
     // The stock reference is a published snapshot. Querying never walks the player's inventory.
     internal IReadOnlyList<OrderPatternRow> GetRows(Catalog catalog, IReadOnlyList<RecipePattern> patterns,
         IReadOnlyDictionary<string, double> stock, string? query, OrderPatternSort sort = OrderPatternSort.Name,
-        bool descending = false, PinyinSearch? pinyin = null, Func<string, string>? sourceName = null)
+        bool descending = false, PinyinSearch? pinyin = null, Func<string, string>? sourceName = null,
+        Func<CatalogItem, string>? readDescription = null)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (patterns == null) throw new ArgumentNullException(nameof(patterns));
@@ -90,10 +94,11 @@ internal sealed class OrderPatternQuery
         }
 
         query ??= string.Empty;
-        if (_query == query && _sort == sort && _descending == descending && ReferenceEquals(_pinyin, pinyin)) return _result;
+        if (_query == query && _sort == sort && _descending == descending && ReferenceEquals(_pinyin, pinyin) &&
+            _readDescription == readDescription) return _result;
         string expression = ToNeiQuery(query);
         IEnumerable<OrderPatternRow> rows = _byName;
-        if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName));
+        if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName, readDescription));
         if (sort == OrderPatternSort.StoredAmount)
             // Zero is an actual stock count. Stable sorting keeps the name/ID order for ties.
             rows = descending ? rows.OrderByDescending(row => row.StoredAmount) : rows.OrderBy(row => row.StoredAmount);
@@ -104,6 +109,7 @@ internal sealed class OrderPatternQuery
         _sort = sort;
         _descending = descending;
         _pinyin = pinyin;
+        _readDescription = readDescription;
         return _result;
     }
 

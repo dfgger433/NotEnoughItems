@@ -72,6 +72,30 @@ internal static class NativeTooltip
 
     private static string CategoryLabel(string category, bool chinese) => NeiText.Get("tooltip.category", chinese, category);
 
+    // Only the expanded body belongs to #. Names, provenance, notes and the optional ID/category footers do not.
+    internal static string ExpandedSearchDescription(CatalogItem entry)
+    {
+        if (entry.IsVirtual) return entry.Description;
+        if (entry.IsLiquid && Liquids.Registry?.TryGetValue(entry.Id, out var liquid) == true && liquid != null)
+            return ReadLiquid(entry, liquid, expanded: true, volume: null).Description;
+        if (!entry.IsLiquid && entry.NativeItemInfo != null)
+            return ReadItem(entry, expanded: true, chinese: false)?.Description ?? entry.Description;
+
+        // A provider definition need not have a prefab or a registered LiquidType.
+        return entry.Qualities.Count == 0 ? entry.Description : QualityLine(entry.Qualities);
+    }
+
+    private static string QualityLine(IEnumerable<CraftingQuality> qualities)
+    {
+        var terms = Locale.currentLang?.other;
+        string label = terms?.TryGetValue("itemqualities", out string prefix) == true ? prefix : string.Empty;
+        return label + string.Join(", ", qualities.Where(q => q != null).Select(q =>
+        {
+            string name = terms?.TryGetValue("cq" + q.id, out string localized) == true ? localized : q.id;
+            return $"{name} ({q.amount:0.#})";
+        }));
+    }
+
     private static (string Name, string Description)? ReadItem(CatalogItem entry, bool expanded, bool chinese)
     {
         if (entry.NativeItemInfo == null) return null;
@@ -116,7 +140,7 @@ internal static class NativeTooltip
         if (expanded && localized && liquid.qualities is { Count: > 0 })
         {
             var qualities = volume is > 0f ? liquid.GetScaledQualities(volume.Value) : liquid.qualities;
-            string line = Locale.GetOther("itemqualities") + string.Join(", ", qualities.Select(q => $"{q.LocaleName} ({q.amount:0.#})"));
+            string line = QualityLine(qualities);
             text = string.IsNullOrWhiteSpace(text) ? line : text + "\n\n<alpha=#FF>" + line;
         }
         return ($"<color=#{ColorUtility.ToHtmlStringRGB(liquid.color)}>{name}</color>",
