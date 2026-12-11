@@ -47,5 +47,13 @@ internal static class SurfaceSmoke
         Expect("Closed", "Native container becomes visible again when the terminal closes", inventoryOpen: true, containerOpen: true);
         Expect("Inventory", "Native backpack resumes after the terminal and container close", inventoryOpen: true);
         Expect("Closed", "Native secondary screen with no optional terminal", inventoryOpen: true, blockingScreen: true, terminalInstalled: false);
+
+        // These surfaces must return before consulting Unity's raycast state.
+        var instance = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(surface);
+        var orderProduct = surface.GetMethod("HoveredOrderProduct", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var kindType = orderProduct.GetParameters()[0].ParameterType;
+        foreach (string kind in new[] { "Closed", "Inventory", "Crafting" })
+            if (orderProduct.Invoke(instance, [Enum.Parse(kindType, kind)]) != null)
+                throw new InvalidOperationException($"Native {kind} must not supply a middle-order product.");
     }
 }

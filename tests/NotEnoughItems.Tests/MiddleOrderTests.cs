@@ -54,7 +54,7 @@ internal static class MiddleOrderTests
             Check((bool)libraryType.GetMethod("TrySave", flags)!.Invoke(library, [bulk, "item:bulk", null])!, "Create one explicitly encoded fixture.");
             var file = Directory.GetFiles(root, "*.json").Single();
             string saved = File.ReadAllText(file);
-            Call("OpenMiddleOrder", "item:bulk"); // From the recipe inspector with order mode off.
+            Call("OpenMiddleOrder", "item:bulk"); // A sidebar request can enter order mode directly.
             Check((bool)Field("_orderMode").GetValue(window)! && !(bool)Field("_open").GetValue(window)! &&
                 Field("_orderPage").GetValue(window)!.ToString() == "Amount" && (string?)Field("_orderProduct").GetValue(window) == "item:bulk" &&
                 (string?)Field("_orderAmount").GetValue(window) == "1" && Field("_orderPlan").GetValue(window) == null && !((bool)Field("_producing").GetValue(window)!),
@@ -87,6 +87,56 @@ internal static class MiddleOrderTests
                 Call("ItemAt", material.center) == null, "Plan blank space masks underlying slots; the plan item adds a middle target only, not an A/R/U binding.");
             Field("_producing").SetValue(window, true);
             Check(Call("MiddleOrderItemAt", material.center) == null, "A running crafting job retains its surface.");
+            Field("_producing").SetValue(window, false);
+            Field("_treeOpen").SetValue(window, true);
+            Check(Call("MiddleOrderItemAt", material.center) == null,
+                "The bookmark dependency tree reserves middle drag for panning.");
+            Field("_treeOpen").SetValue(window, false);
+
+            Field("_screenWidthPx").SetValue(window, 1280);
+            Field("_screenHeightPx").SetValue(window, 720);
+            Field("_width").SetValue(window, 1280f);
+            Field("_height").SetValue(window, 720f);
+            Field("_center").SetValue(window, new Rect(343, 68, 594, 601));
+            Call("PositionPanels");
+            Call("RefreshOrderLibraryLayout");
+            ordinary.Clear();
+            ((IList)Field("_planOrderTargets").GetValue(window)!).Clear();
+            Call("ToggleBookmark", "item:shared", 1);
+            var left = (Rect)Field("_left").GetValue(window)!;
+            var bookmarkSlot = new Rect(left.x + 15, left.y + 35, 20, 20);
+            var layout = Field("_catalogLayout").GetValue(window)!;
+            var grid = (Rect)layout.GetType().GetField("Grid", flags)!.GetValue(layout)!;
+            var catalogSlot = new Rect(grid.x + 2, grid.y + 2, 20, 20);
+            ordinary.Add((bookmarkSlot, "item:shared", (RecipeIngredient?)null));
+            ordinary.Add((catalogSlot, "liquid:shared", (RecipeIngredient?)null));
+            Field("_firstOrderTarget").SetValue(window, ordinary.Count);
+            Field("_orderMode").SetValue(window, false);
+            Check((string?)Call("MiddleOrderItemAt", bookmarkSlot.center) == "item:shared" &&
+                (string?)Call("MiddleOrderItemAt", catalogSlot.center) == "liquid:shared",
+                "Both NEI sidebars accept middle orders beside the native backpack.");
+
+            var recipePanel = Field("_recipePanel").GetValue(window)!;
+            var recipeBounds = (Rect)recipePanel.GetType().GetField("Bounds", flags)!.GetValue(recipePanel)!;
+            var recipeSlot = new Rect(recipeBounds.center - Vector2.one * 10, Vector2.one * 20);
+            ordinary.Add((recipeSlot, "item:bulk", (RecipeIngredient?)null));
+            Field("_open").SetValue(window, true);
+            Check((string?)Call("ItemAt", recipeSlot.center) == "item:bulk" &&
+                Call("MiddleOrderItemAt", recipeSlot.center) == null &&
+                (string?)Call("MiddleOrderItemAt", catalogSlot.center) == "liquid:shared",
+                "The central recipe popup keeps normal item lookup and leaves exposed sidebar middle orders available.");
+            Field("_orderMode").SetValue(window, true);
+            Check(Call("MiddleOrderItemAt", recipeSlot.center) == null,
+                "An open recipe is outside the order terminal even in order mode.");
+            Field("_open").SetValue(window, false);
+            ordinary.RemoveAt(ordinary.Count - 1);
+            Field("_orderPage").SetValue(window, Enum.Parse(Field("_orderPage").FieldType, "Library"));
+            var libraryLayout = new OrderTerminalLayout(1280, 720, 1f);
+            var librarySlot = libraryLayout.Cell(0);
+            ordinary.Add((librarySlot, "item:bulk", (RecipeIngredient?)null));
+            Check((string?)Call("MiddleOrderItemAt", librarySlot.center) == "item:bulk" &&
+                Call("MiddleOrderItemAt", libraryLayout.Cell(1).center) == null,
+                "A visible pattern slot accepts middle orders while an empty pattern slot does not.");
 
             Field("_patternSearch").SetValue(window, "private search draft");
             File.WriteAllText(file, "not valid JSON");

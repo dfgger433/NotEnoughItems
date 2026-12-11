@@ -339,48 +339,28 @@ internal sealed class GameSurface
         return null;
     }
 
-    // Only the frontmost native raycast may identify an order product. Never infer a row from a
-    // localized label, an icon shared by multiple products, or a terminal inventory snapshot.
-    internal string? HoveredOrderProduct(Kind kind)
+    // Native middle orders are limited to the inventory terminal's frontmost item hit.
+    internal string? HoveredOrderProduct(Kind kind) => kind == Kind.Terminal ? HoveredTerminalOrderProduct() : null;
+
+    private string? HoveredTerminalOrderProduct()
     {
         var camera = PlayerCamera.main;
-        if (kind == Kind.Closed || !EventSystem.current || DetectKind(camera, out _) != kind) return null;
+        if (!EventSystem.current || DetectKind(camera, out _) != Kind.Terminal) return null;
+        var root = _terminalRoot?.Invoke()?.parent;
+        if (!root) return null;
         var hits = new List<RaycastResult>();
         EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = Input.mousePosition }, hits);
         if (hits.Count == 0 || !Active(hits[0].gameObject)) return null;
         var hit = hits[0].gameObject.transform;
-        var root = kind switch
-        {
-            Kind.Crafting => camera.craftingPanel.transform,
-            Kind.Terminal => _terminalRoot?.Invoke()?.parent,
-            _ => camera.radialMenu,
-        };
-        bool onHost = root && hit.IsChildOf(root) || kind == Kind.Inventory && camera.wearPopulate && hit.IsChildOf(camera.wearPopulate.transform);
+        if (!hit.IsChildOf(root)) return null;
         var label = hit.GetComponentInParent<ItemLabel>();
-        // Alt-hover labels are explicit references, not guesses from world colliders. They live
-        // in the player's main canvas rather than the radial hierarchy; closed surfaces still lose.
-        if (label && label.isActiveAndEnabled && label.refItem && !string.IsNullOrWhiteSpace(label.refItem.id) &&
-            (onHost || kind != Kind.Terminal && camera.mainCanvas && hit.IsChildOf(camera.mainCanvas.transform) && hit.GetComponentInParent<AltHoverScript>()))
+        if (label && label.isActiveAndEnabled && label.refItem && !string.IsNullOrWhiteSpace(label.refItem.id))
             return Catalog.ItemKey(label.refItem.id, false);
-        if (!onHost) return null;
         var slot = hit.GetComponentInParent<InvButton>();
         if (slot && slot.isActiveAndEnabled && slot.Overlaps(hits) && (!slot.isBody || camera.body.slots != null &&
             slot.slot >= 0 && slot.slot < camera.body.slots.Length && camera.body.slots[slot.slot]) && slot.TryGetItem(out var item) && item &&
             !string.IsNullOrWhiteSpace(item.id)) return Catalog.ItemKey(item.id, false);
-
-        if (kind != Kind.Crafting || Recipes.recipes == null || (uint)camera.selectedRecipe >= (uint)Recipes.recipes.Count || root!.childCount <= 6)
-            return null;
-        // RefreshCurrentlySelectedRecipe puts the selected result on child 6. A non-raycast
-        // Image may hit its immediate panel instead; check its rendered rect, never a covered row.
-        var icon = root.GetChild(6).GetComponent<Image>();
-        var recipe = Recipes.recipes[camera.selectedRecipe];
-        if (!icon || !icon.isActiveAndEnabled || !icon.sprite || recipe?.result is not { } result || string.IsNullOrWhiteSpace(result.id) ||
-            (hit != root && !hit.IsChildOf(icon.transform)) || !RectTransformUtility.RectangleContainsScreenPoint(icon.rectTransform,
-                Input.mousePosition, hits[0].module.eventCamera)) return null;
-        var id = Catalog.ItemKey(result.id, result.isLiquid);
-        // Validate the painted slot without calling recipe.resultSprite, which loads/dereferences
-        // a prefab and can throw for a removed mod item. Artwork is only a guard, not identity.
-        return Catalog.Shared.TryGetItem(id, out var product) && icon.sprite == product.Icon ? id : null;
+        return null;
     }
 
     internal bool RequestOrderBackpack(PlayerCamera camera)

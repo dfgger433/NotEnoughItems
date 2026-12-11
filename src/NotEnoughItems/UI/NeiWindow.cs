@@ -364,10 +364,10 @@ internal sealed partial class NeiWindow
     {
         if (!AcceptsMiddleOrder || CloseOverlayHit(pointer) || OptionsHit(pointer)) return null;
         Vector2 local = pointer / Mathf.Max(.01f, _scale);
-        if (ItemTooltipHit(local)) return null;
-        if (CandidatePopupHit(pointer)) return ItemAt(pointer);
+        if (ItemTooltipHit(local) || CandidatePopupHit(pointer)) return null;
         bool inspector = !_plugin.IsCrafting && ModalOpen && ActiveInspectorHit(local);
-        if (inspector && (_treeOpen || OrderTerminalVisible && _orderPage == OrderPage.Plan))
+        if (inspector && !OrderTerminalVisible) return null;
+        if (inspector && _orderPage == OrderPage.Plan)
             foreach (var target in _planOrderTargets)
                 if (target.Rect.Contains(local)) return target.Id;
         if (!inspector && !((ShowLeft && BookmarkSidebarHit(local)) || (ShowRight && CatalogSidebarHit(local)))) return null;
