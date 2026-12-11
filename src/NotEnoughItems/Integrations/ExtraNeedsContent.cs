@@ -10,6 +10,7 @@ namespace NotEnoughItems;
 internal sealed class ExtraNeedsContent
 {
     internal const string Guid = "maslenok.extraneeds";
+    internal const string ItemPrefix = "extraneeds.";
 
     private static readonly (int Code, string Key, string BaseId, string? Sprite)[] Variants =
     {
@@ -58,7 +59,7 @@ internal sealed class ExtraNeedsContent
     {
         foreach (var (code, key, baseId, file) in Variants)
         {
-            string id = "extraneeds." + key;
+            string id = ItemPrefix + key;
             if (hasExistingItem(id) || findBase(baseId) is not { } baseItem) continue;
             Sprite? icon = file != null ? ReadIcon(file) : null;
             yield return new CatalogItem(id, readName(LabelKey(key)) ?? key, categoryId: baseItem.CategoryId,

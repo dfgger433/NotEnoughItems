@@ -120,7 +120,7 @@ internal sealed class TogetherCheatApi
         var item = _spawn.Invoke(null, [id, body, give, null]) as GameObject;
         return item ? item : null;
     }
-    internal void PickUp(Body body, Item item) => _pickUp!(body, item);
+    internal void PickUp(Body body, Item item) => _pickUp?.Invoke(body, item);
     internal bool CanRegisterWorldItem => _registerWorldItem != null;
     internal bool RegisterWorldItem(GameObject item) => _registerWorldItem?.Invoke(item) != null;
 

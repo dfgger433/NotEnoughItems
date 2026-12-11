@@ -41,7 +41,7 @@
   "actions.error.select_cheat_mode": "请先选择作弊模式。",
   "actions.error.submit_failed": "联机物品发放请求未能完成。",
   "actions.error.temporary_bottle_unavailable": "游戏的临时瓶不可用。",
-  "actions.error.together_resource_items": "联机发放仅支持游戏资源中的物品。",
+  "actions.error.together_item_unavailable": "当前联机会话无法生成或同步「{0}」。",
   "actions.mode.cheat": "作弊",
   "actions.mode.cheat_notice": "NEI 模式：作弊。",
   "actions.mode.recipe": "配方",

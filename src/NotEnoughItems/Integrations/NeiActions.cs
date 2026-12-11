@@ -214,7 +214,7 @@ internal static class NeiActions
                 var packet = CheatPermission.EncodeGive(batch.Select(row => (row.Item.Id, row.Amount)));
                 if (packet == null) return Text("actions.error.invalid_multiplayer_item");
                 foreach (var row in batch)
-                    if (row.Item.CompatibilityFactory != null || !TogetherCheats.IsResourceItem(row.Item.Id))
+                    if (!TogetherCheats.CanGiveSolid(row.Item.Id, remote: session.Access == CheatAccess.GrantedClient))
                         return Text("chain.spawn.unsupported_item", row.Item.DisplayName);
                 var submitError = Submit(session, camera.body, packet, out int left, out bool submitted);
                 if (NeiDiagnostics.Enabled)
@@ -280,7 +280,8 @@ internal static class NeiActions
             }
             var packet = CheatPermission.EncodeGive([(itemId, amount)]);
             if (packet == null) return Text("actions.error.invalid_multiplayer_item");
-            if (entry.CompatibilityFactory != null || !TogetherCheats.IsResourceItem(itemId)) return Text("actions.error.together_resource_items");
+            if (!TogetherCheats.CanGiveSolid(itemId, remote: session.Access == CheatAccess.GrantedClient))
+                return Text("actions.error.together_item_unavailable", entry.DisplayName);
             return Submit(session, camera.body, packet, out dropped, out submitted);
         }
         var error = PrepareOfflineGive(entry, out var prefabId, out bool custom);
@@ -528,7 +529,7 @@ internal static class NeiActions
         }
     }
 
-    private static void MarkCheat(WorldGeneration world)
+    internal static void MarkCheat(WorldGeneration world)
     {
         // Vanilla CheckForCheats disables achievements for the process outside Tutorial.
         // Unlike invoking console commands, this opens no console and writes no files.

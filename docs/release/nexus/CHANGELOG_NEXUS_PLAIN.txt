@@ -1,2 +1,2 @@
-Fixed closing the backpack interrupting an item drag while NEI is enabled. You can keep holding the item and release it in the medical panel to use it.
-修复启用 NEI 时关闭背包会中断物品拖动的问题。按住物品关闭背包后，可以继续拖到医疗界面并松手使用。
+Fixed item giving in Together for items registered with CUCoreLib and supported ExtraNeeds variants. Authorized guests can pick up the synchronized items nearby.
+修复 Together 联机无法刷取 CUCoreLib 注册物品及可同步的 ExtraNeeds 变体的问题。获准的客机可在身边拾取同步后的物品。

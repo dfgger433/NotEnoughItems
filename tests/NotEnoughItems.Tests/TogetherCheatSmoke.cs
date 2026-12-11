@@ -56,8 +56,8 @@ internal static class TogetherCheatSmoke
     internal static void GuestDelivery()
     {
         var bridge = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCheats", throwOnError: true)!;
-        var publish = bridge.GetMethod("PublishGuestItem", Static)!.CreateDelegate<
-            Func<Func<bool, GameObject?>, Func<GameObject, bool>?, Func<GameObject, bool>, Action<GameObject>, bool>>();
+        var publish = bridge.GetMethod("PublishWorldItem", Static)!.CreateDelegate<
+            Func<Func<bool, GameObject?>, Func<GameObject, bool>?, Func<GameObject, bool>, Action<GameObject>, GameObject?>>();
         // Only reference identity is used so the delivery sequence can run outside Unity.
         var item = (GameObject)RuntimeHelpers.GetUninitializedObject(typeof(GameObject));
         var steps = new List<string>();
@@ -82,11 +82,11 @@ internal static class TogetherCheatSmoke
             steps.Clear();
         }
 
-        Expect(publish(Spawn, null, Register, Destroy), "spawn", "register");
-        Expect(publish(Spawn, Fill, Register, Destroy), "spawn", "fill", "register");
-        Expect(!publish(_ => null, Fill, Register, Destroy));
-        Expect(!publish(Spawn, actual => { Fill(actual); return false; }, Register, Destroy), "spawn", "fill", "destroy");
-        Expect(!publish(Spawn, null, actual => { Register(actual); return false; }, Destroy), "spawn", "register", "destroy");
+        Expect(ReferenceEquals(publish(Spawn, null, Register, Destroy), item), "spawn", "register");
+        Expect(ReferenceEquals(publish(Spawn, Fill, Register, Destroy), item), "spawn", "fill", "register");
+        Expect(publish(_ => null, Fill, Register, Destroy) is null);
+        Expect(publish(Spawn, actual => { Fill(actual); return false; }, Register, Destroy) is null, "spawn", "fill", "destroy");
+        Expect(publish(Spawn, null, actual => { Register(actual); return false; }, Destroy) is null, "spawn", "register", "destroy");
 
         var failure = new InvalidOperationException("Simulated registration failure.");
         try

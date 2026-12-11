@@ -71,6 +71,7 @@ internal static class CompatibilityContentTests
             factory(position);
             Check(ExtraNeeds.NetItems.LastCreate == (11, null, position.x, position.y),
                 "Variant spawn must call the mod's factory with its code, not spawn the vanilla base item.");
+            TestTogetherSources(catalog, variant, pinned);
             Check(catalog.GetRecipesUsing(bottle.BrowseId).Single().NativeRecipe == uses && catalog.GetRecipesProducing(bottle.BrowseId).Count == 0,
                 "Show real native base-item usages without claiming that base-item outputs produce a mod variant.");
 
@@ -120,6 +121,33 @@ internal static class CompatibilityContentTests
             Recipes.recipes = previousRecipes;
             Locale.currentLang = previousLocale;
         }
+    }
+
+    private static void TestTogetherSources(Catalog catalog, string variant, string registered)
+    {
+        const string native = "alcohol";
+        var resolver = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCheats", true)!
+            .GetMethod("ResolveSolidSource", Static)!;
+        Func<string, bool> isNative = id => id == native;
+        Func<string, bool> hasCustomPrefab = id => id == registered;
+        object? Resolve(string id, bool remote = true, bool canRegister = true, Func<string, bool>? custom = null) =>
+            resolver.Invoke(null, [id, remote, canRegister, catalog, isNative, custom ?? hasCustomPrefab]);
+        string? NetworkId(object source) => (string?)source.GetType().GetProperty("NetworkId", Instance)!.GetValue(source);
+        Func<Vector2, GameObject?>? ModFactory(object source) =>
+            (Func<Vector2, GameObject?>?)source.GetType().GetProperty("ModFactory", Instance)!.GetValue(source);
+
+        Check(Resolve(native) is { } vanilla && NetworkId(vanilla) == native && ModFactory(vanilla) == null,
+            "A vanilla item retains Together's original spawn path.");
+        Check(Resolve(registered) is { } ccl && NetworkId(ccl) == registered && ModFactory(ccl) != null,
+            "A CUCoreLib item with no Unity resource uses a factory and keeps its registered network ID.");
+        Check(Resolve(registered, custom: _ => false) == null && Resolve("extraneeds.unknown") == null,
+            "A missing prefab or an unknown variant must be rejected before spawning.");
+        Check(Resolve(native, remote: false, canRegister: false) != null && Resolve(native, canRegister: false) == null &&
+            Resolve(registered, remote: false, canRegister: false) == null && Resolve(variant, canRegister: false) == null,
+            "A guest or a mod item requires the world registration API.");
+
+        Check(Resolve(variant) is { } adapted && NetworkId(adapted) == native && ModFactory(adapted) != null,
+            "A Together variant must use a factory while syncing its native base ID.");
     }
 
     private static void Check(bool condition, string message)

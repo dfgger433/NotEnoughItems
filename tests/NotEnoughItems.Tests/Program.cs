@@ -1121,10 +1121,10 @@ static void MultiplayerPermissions()
 
 static void MultiplayerGivePackets()
 {
-    var batch = CheatPermission.EncodeGive([("food/energy-bar", 2), ("cloth", 62)]);
+    var batch = CheatPermission.EncodeGive([("food/energy-bar", 2), ("med_mod.item-1", 61), ("extraneeds.egg", 1)]);
     Check(batch != null && CheatPermission.DecodeGive(batch)?.SequenceEqual(
-        Enumerable.Repeat("food/energy-bar", 2).Concat(Enumerable.Repeat("cloth", 62))) == true,
-        "A full batch round-trips exactly, without a target or command field.");
+        Enumerable.Repeat("food/energy-bar", 2).Concat(Enumerable.Repeat("med_mod.item-1", 61)).Append("extraneeds.egg")) == true,
+        "A full mixed batch round-trips exactly, without a target or command field.");
     foreach (string id in new[] { "", "rope 1", "@a", "rope\nheal", "rope;heal", "../rope", "//rope", new string('x', 129) })
         Check(CheatPermission.EncodeGive([(id, 1)]) == null, $"Reject invalid resource token {id}.");
     Check(CheatPermission.EncodeGive([("rope", 0)]) == null && CheatPermission.EncodeGive([("rope", 64), ("cloth", 1)]) == null,

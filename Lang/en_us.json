@@ -41,7 +41,7 @@
   "actions.error.select_cheat_mode": "Select Cheat mode first.",
   "actions.error.submit_failed": "The multiplayer give request could not be completed.",
   "actions.error.temporary_bottle_unavailable": "The game's temporary bottle is unavailable.",
-  "actions.error.together_resource_items": "Multiplayer giving is limited to game resource items.",
+  "actions.error.together_item_unavailable": "The current multiplayer session cannot spawn or sync '{0}'.",
   "actions.mode.cheat": "Cheat",
   "actions.mode.cheat_notice": "NEI mode: Cheat.",
   "actions.mode.recipe": "Recipe",

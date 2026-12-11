@@ -5,6 +5,8 @@ using System.Reflection;
 using System.Reflection.Emit;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
+using CUCoreLib.Helpers;
+using CUCoreLib.Registries;
 using HarmonyLib;
 using UnityEngine;
 
@@ -132,7 +134,11 @@ internal static class TogetherCheats
         bool query = packet.Length == 1 && packet[0] == 0;
         if (!Grants.TrySpend(sender, Time.realtimeSinceStartup, query)) return;
         if (query) api.SendPermission(sender, true);
-        else if (api.AllowsCheats(remote: true)) Deliver(api, sender, packet, remote: true, out _);
+        else if (api.AllowsCheats(remote: true))
+        {
+            try { Deliver(api, sender, packet, remote: true, out _); }
+            catch (Exception error) { _log?.LogWarning($"NEI Together guest delivery failed: {error.GetBaseException().Message}"); }
+        }
     }
 
     private static void ForgetPlayer(object player) => Grants.Change(player, add: false);
@@ -157,67 +163,94 @@ internal static class TogetherCheats
         if (!world || world.generatingWorld || world.cutsceneActive || !body || !body!.alive || !body.conscious ||
             body.gameObject.scene != world.gameObject.scene || (remote && (!api.Loaded(player) || !api.CanRegisterWorldItem))) return false;
 
-        var liquid = CheatPermission.DecodeLiquid(packet);
-        var ids = liquid.HasValue ? null : CheatPermission.DecodeGive(packet);
-        if (liquid is { } request)
+        if (CheatPermission.DecodeLiquid(packet) is { } liquid)
         {
             // Both native registration and Together's liquid sync map must know this ID.
-            if (!NeiActions.IsRegisteredLiquid(request.Id) || !api.SupportsLiquid(request.Id, remote) || !CanSpawnLiquidContainer()) return false;
+            if (!NeiActions.IsRegisteredLiquid(liquid.Id) || !api.SupportsLiquid(liquid.Id, remote) || !CanSpawnLiquidContainer()) return false;
+            NeiActions.MarkCheat(world);
+            return remote ? DeliverGuestLiquid(api, body, liquid.Id, liquid.Count, out dropped)
+                : DeliverHostLiquid(api, body, liquid.Id, liquid.Count, out dropped);
         }
-        else if (ids is not { Length: > 0 } || !ids.Distinct(StringComparer.Ordinal).All(IsResourceItem)) return false;
 
-        if (world.biomeOverride != WorldGeneration.OverrideSceneType.Tutorial) SteamManager.disableAchievements = true;
-        if (remote)
+        if (CheatPermission.DecodeGive(packet) is not { Length: > 0 } ids) return false;
+        var sources = new Dictionary<string, SolidSpawn>(StringComparer.Ordinal);
+        // Resolve the whole batch on the host before spawning anything.
+        foreach (string id in ids.Distinct(StringComparer.Ordinal))
         {
-            return liquid is { } guestFill
-                ? DeliverToGuest(api, body, Enumerable.Repeat(LiquidContainerId, guestFill.Count), guestFill.Id, out dropped)
-                : DeliverToGuest(api, body, ids!, null, out dropped);
+            if (ResolveSolid(api, id, remote) is not { } source)
+            {
+                _log?.LogWarning($"NEI Together item '{id}' cannot be given in this session.");
+                return false;
+            }
+            sources.Add(id, source);
         }
-        if (liquid is { } hostFill) return DeliverHostLiquid(api, body, hostFill.Id, hostFill.Count, out dropped);
-        foreach (string id in ids!)
+        NeiActions.MarkCheat(world);
+        foreach (string id in ids)
         {
-            var spawned = api.Spawn(id, body, give: true);
-            if (spawned is null) return false;
-            if (!spawned.transform.IsChildOf(body.transform)) dropped++;
+            if (!DeliverSolid(api, body, sources[id], remote, out bool leftOnGround)) return false;
+            if (leftOnGround) dropped++;
         }
         return true;
     }
 
-    private static bool DeliverToGuest(TogetherCheatApi api, Body body, IEnumerable<string> ids, string? liquidId, out int dropped)
+    private static bool DeliverSolid(TogetherCheatApi api, Body body, SolidSpawn source, bool remote, out bool dropped)
     {
-        dropped = 0;
-        Func<GameObject, bool>? prepare = liquidId == null ? null : spawned => TryFillBag(spawned, liquidId, out _);
-        try
+        dropped = false;
+        var factory = source.ModFactory;
+        if (!remote && factory == null)
         {
-            foreach (string id in ids)
-            {
-                if (!PublishGuestItem(give => api.Spawn(id, body, give), prepare, api.RegisterWorldItem, UnityEngine.Object.Destroy))
-                {
-                    _log?.LogWarning($"NEI Together could not deliver '{id}' as a synchronized world item.");
-                    return false;
-                }
-                dropped++;
-            }
+            var native = api.Spawn(source.NetworkId, body, give: true);
+            if (native is null) return false;
+            dropped = !native.transform.IsChildOf(body.transform);
             return true;
         }
-        catch (Exception error)
+
+        // Publish a loose item first. Guests pick it up through Together's normal inventory flow.
+        var spawned = PublishWorldItem(give => factory != null
+                ? factory((Vector2)body.transform.position + UnityEngine.Random.insideUnitCircle)
+                : api.Spawn(source.NetworkId, body, give),
+            factory != null ? item => CanPublishModItem(api, item, source.NetworkId) : null,
+            api.RegisterWorldItem, UnityEngine.Object.Destroy);
+        if (spawned is null)
         {
-            _log?.LogWarning($"NEI Together guest delivery failed: {error.GetBaseException().Message}");
+            _log?.LogWarning($"NEI Together could not publish '{source.NetworkId}' as a synchronized world item.");
             return false;
         }
+        dropped = remote || !NeiActions.ObserveVanillaPickup(() => api.PickUp(body, spawned.GetComponent<Item>()),
+            () => spawned.transform.IsChildOf(body.transform), error => _log?.LogWarning($"NEI Together pickup failed: {error.GetBaseException().Message}"));
+        return true;
     }
 
-    private static bool PublishGuestItem(Func<bool, GameObject?> spawn, Func<GameObject, bool>? prepare,
+    private static bool CanPublishModItem(TogetherCheatApi api, GameObject instance, string id) =>
+        instance.TryGetComponent<Item>(out var item) && string.Equals(item.id, id, StringComparison.OrdinalIgnoreCase) &&
+        (!instance.TryGetComponent<WaterContainerItem>(out var container) || container.stack == null ||
+            container.stack.All(liquid => liquid != null && api.SupportsLiquid(liquid.liquidId, remote: true)));
+
+    private static bool DeliverGuestLiquid(TogetherCheatApi api, Body body, string liquidId, int count, out int dropped)
+    {
+        dropped = 0;
+        for (; dropped < count; dropped++)
+        {
+            if (PublishWorldItem(give => api.Spawn(LiquidContainerId, body, give), item => TryFillBag(item, liquidId, out _),
+                api.RegisterWorldItem, UnityEngine.Object.Destroy) is null)
+            {
+                _log?.LogWarning($"NEI Together could not publish a synchronized bag of '{liquidId}'.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static GameObject? PublishWorldItem(Func<bool, GameObject?> spawn, Func<GameObject, bool>? prepare,
         Func<GameObject, bool> register, Action<GameObject> destroy)
     {
-        // Give the guest a loose item so Together records the normal pickup before any move or drop.
         var item = spawn(false);
-        if (item is null) return false;
+        if (item is null) return null;
         bool published = false;
         try
         {
             published = (prepare == null || prepare(item)) && register(item);
-            return published;
+            return published ? item : null;
         }
         finally
         {
@@ -268,7 +301,53 @@ internal static class TogetherCheats
         return true;
     }
 
-    internal static bool IsResourceItem(string id)
+    private readonly struct SolidSpawn(string networkId, Func<Vector2, GameObject?>? modFactory = null)
+    {
+        internal string NetworkId { get; } = networkId;
+        internal Func<Vector2, GameObject?>? ModFactory { get; } = modFactory;
+    }
+
+    internal static bool CanGiveSolid(string id, bool remote)
+    {
+        try { return _api is { } api && ResolveSolid(api, id, remote).HasValue; }
+        catch (Exception error)
+        {
+            _log?.LogWarning($"NEI Together could not resolve item '{id}': {error.GetBaseException().Message}");
+            return false;
+        }
+    }
+
+    private static SolidSpawn? ResolveSolid(TogetherCheatApi api, string id, bool remote) =>
+        ResolveSolidSource(id, remote, api.CanRegisterWorldItem, Catalog.Shared, IsResourceItem, HasCustomPrefab);
+
+    private static SolidSpawn? ResolveSolidSource(string id, bool remote, bool canRegister, Catalog catalog,
+        Func<string, bool> isResourceItem, Func<string, bool> hasCustomPrefab)
+    {
+        if (remote && !canRegister) return null;
+        if (isResourceItem(id)) return new SolidSpawn(id);
+        if (!canRegister) return null;
+        if (ItemRegistry.TryGetCustomInfo(id, out _))
+            return hasCustomPrefab(id)
+                ? new SolidSpawn(id, at => CustomInstantiate.InstantiateReturn(id, at, Quaternion.identity, condition: 1f)) : null;
+
+        // ExtraNeeds uses the base item's network ID and syncs the variant through its label and contents.
+        if (!id.StartsWith(ExtraNeedsContent.ItemPrefix, StringComparison.OrdinalIgnoreCase) ||
+            !catalog.TryGetItem(Catalog.ItemKey(id, false), out var variant) || variant.CompatibilityFactory is not { } create ||
+            !catalog.TryGetItem(variant.CompatibilityBaseBrowseId, out var baseItem) || !isResourceItem(baseItem.Id)) return null;
+        return new SolidSpawn(baseItem.Id, at =>
+        {
+            var item = create(at);
+            return item ? item!.gameObject : null;
+        });
+    }
+
+    private static bool HasCustomPrefab(string id)
+    {
+        var prefab = CustomInstantiate.ResolvePrefab(id);
+        return prefab && prefab.TryGetComponent<Item>(out var item) && string.Equals(item.id, id, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsResourceItem(string id)
     {
         var prefab = Resources.Load<GameObject>(id);
         return prefab && prefab.TryGetComponent<Item>(out _);

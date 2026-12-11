@@ -4,6 +4,16 @@
 
 ---
 
+## 0.3.38
+
+### English
+
+- Fixed item giving in Together for items registered with CUCoreLib and supported ExtraNeeds variants. Authorized guests can pick up the synchronized items nearby.
+
+### 中文
+
+- 修复 Together 联机无法刷取 CUCoreLib 注册物品及可同步的 ExtraNeeds 变体的问题。获准的客机可在身边拾取同步后的物品。
+
 ## 0.3.37
 
 ### English
