@@ -27,6 +27,7 @@ internal sealed partial class NeiWindow
     private readonly List<(Rect Rect, string? Id, RecipeIngredient? Property)> _itemTargets = new();
     private Rect _left, _right, _catalogControls, _center, _inspector, _optionsBounds, _searchRect, _groupRect;
     private Rect _closeOverlayButton;
+    private Rect CloseOverlayBounds => ModalOpen ? _closeOverlayButton : default;
     private NeiLayout.ToolButtons _leftTools;
     private NeiLayout.CatalogPanel _catalogLayout;
     private bool _bookmarksVisible = true;
@@ -279,7 +280,7 @@ internal sealed partial class NeiWindow
         pointer /= Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(pointer)) return true;
         if (_plugin.IsCrafting) return (ShowLeft && BookmarkSidebarHit(pointer)) || SupportedItemsHit(pointer);
-        return _closeOverlayButton.Contains(pointer) || LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
+        return CloseOverlayBounds.Contains(pointer) || LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) ||
             (ModalOpen && ActiveInspectorHit(pointer)) || (ShowLeft && BookmarkSidebarHit(pointer)) ||
             (ShowRight && CatalogSidebarHit(pointer)) || _searchRect.Contains(pointer) ||
             _leftTools.Hit(pointer, !HideBookmarksForDrag);
@@ -349,7 +350,7 @@ internal sealed partial class NeiWindow
         _searchFocused = false;
     }
 
-    internal bool CloseOverlayHit(Vector2 pointer) => _closeOverlayButton.Contains(pointer / Mathf.Max(.01f, _scale));
+    internal bool CloseOverlayHit(Vector2 pointer) => CloseOverlayBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or OrderAmountControl or OrderSearchControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
@@ -912,15 +913,19 @@ internal sealed partial class NeiWindow
         {
             // IMGUI's clip stack maps mouse events into the scaled GUI coordinate system.
             if (_scale != 1f) GUIUtility.ScaleAroundPivot(Vector2.one * _scale, Vector2.zero);
-            bool overClose = _closeOverlayButton.Contains(e.mousePosition);
-            string? closeTooltip = _closeOverlayButton.width > 0f ? L(CloseLayerPolicy.TooltipKey(CurrentCloseAction)) : null;
-            bool canClose = !_plugin.NativePointerActive;
-            if (e.type == EventType.Repaint) _closeOverlayTooltip = overClose && canClose ? closeTooltip : null;
-            // Give the overlay action priority over any pinned tooltip that reaches the corner.
-            if (closeTooltip != null && NeiSkin.IconButton(_closeOverlayButton, "close", closeTooltip, enabled: canClose))
+            Rect closeBounds = CloseOverlayBounds;
+            bool overClose = closeBounds.Contains(e.mousePosition);
+            if (closeBounds.width > 0f)
             {
-                CloseCurrentLayer();
-                return;
+                string closeTooltip = L(CloseLayerPolicy.TooltipKey(CurrentCloseAction));
+                bool canClose = !_plugin.NativePointerActive;
+                if (e.type == EventType.Repaint && overClose && canClose) _closeOverlayTooltip = closeTooltip;
+                // Give the overlay action priority over any pinned tooltip that reaches the corner.
+                if (NeiSkin.IconButton(closeBounds, "close", closeTooltip, enabled: canClose))
+                {
+                    CloseCurrentLayer();
+                    return;
+                }
             }
             if (overClose && e.type is (EventType.MouseDown or EventType.ScrollWheel)) e.Use();
             bool layoutPointer = _layoutEditing && (_layoutDrag.HasValue ||
@@ -991,7 +996,7 @@ internal sealed partial class NeiWindow
         try
         {
             if (_scale != 1f) GUIUtility.ScaleAroundPivot(Vector2.one * _scale, Vector2.zero);
-            bool overClose = _closeOverlayButton.width > 0f && _closeOverlayButton.Contains(e.mousePosition) && !_plugin.NativePointerActive;
+            bool overClose = CloseOverlayBounds.Contains(e.mousePosition) && !_plugin.NativePointerActive;
             if (!overClose)
             {
                 bool mouseDown = e.type == EventType.MouseDown;
@@ -1018,7 +1023,7 @@ internal sealed partial class NeiWindow
         var guiSize = new Vector2(_width, _height);
         if (_status != null && Time.unscaledTime < _statusUntil)
             NeiSkin.Tooltip(new Vector2(Mathf.Max(15, _center.xMin), Mathf.Max(8, _height - 72)), guiSize, _status);
-        if (_closeOverlayTooltip != null)
+        if (_closeOverlayTooltip != null && CloseOverlayBounds.Contains(e.mousePosition))
         {
             ClearItemTooltipInput();
             ClearChainTip();
