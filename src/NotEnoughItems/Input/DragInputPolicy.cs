@@ -11,8 +11,6 @@ internal static class DragInputPolicy
         dragging ? (nativeDropTarget || !overlayBlocksDrop ? Release.Native : Release.CancelDrag) :
         overlayOwnsPointer ? Release.OverlayClick : Release.Native;
 
-    internal static bool CancelOnClose(bool closingWithDrag, bool stillOpen) => closingWithDrag && !stillOpen;
-
     // Other integrations may consume the release edge later in the same frame.
     internal static bool IsStale(bool held, bool releasedThisFrame) => !held && !releasedThisFrame;
 }

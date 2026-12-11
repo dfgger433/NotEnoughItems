@@ -4,6 +4,14 @@
 
 ---
 
+## 0.3.37
+
+### English
+- Fixed closing the backpack interrupting an item drag while NEI is enabled. You can keep holding the item and release it in the medical panel to use it.
+
+### 中文
+- 修复启用 NEI 时关闭背包会中断物品拖动的问题。按住物品关闭背包后，可以继续拖到医疗界面并松手使用。
+
 ## 0.3.36
 
 ### English

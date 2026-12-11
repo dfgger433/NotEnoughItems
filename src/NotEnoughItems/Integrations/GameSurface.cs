@@ -400,7 +400,8 @@ internal sealed class GameSurface
 
     internal static void InstallPatches(Harmony harmony, ManualLogSource log)
     {
-        Patch(harmony, log, typeof(PlayerCamera), "HandleInput", nameof(SkipInput), nameof(CancelOnInventoryClose));
+        // The game can carry a held drag from the radial inventory into the health panel.
+        Patch(harmony, log, typeof(PlayerCamera), "HandleInput", nameof(SkipInput));
         Patch(harmony, log, typeof(PlayerCamera), "HandleDragging", nameof(FilterNativeDrag), priority: Priority.First);
         Patch(harmony, log, typeof(PlayerCamera), "HandleStartDragging", nameof(SkipPointer), nameof(RecordNativeDrag));
         Patch(harmony, log, typeof(PlayerCamera), "HandleWhileDragging", nameof(SkipWhileDragging));
@@ -465,10 +466,8 @@ internal sealed class GameSurface
         return false;
     }
 
-    private static bool SkipInput(PlayerCamera __instance, out bool __state)
+    private static bool SkipInput(PlayerCamera __instance)
     {
-        __state = __instance == PlayerCamera.main && __instance.radialOpen && __instance.dragItem &&
-            (Input.GetKeyDown(KeyBinds.GetBind("toggleinventory")) || Input.GetKeyDown(KeyBinds.GetBind("pause")));
         if (__instance != PlayerCamera.main) return true;
         var plugin = Plugin.Instance;
         plugin?.ReadInput();
@@ -480,13 +479,6 @@ internal sealed class GameSurface
         }
         __instance.wantsJumpInput = false;
         return false;
-    }
-
-    private static void CancelOnInventoryClose(PlayerCamera __instance, bool __state)
-    {
-        if (DragInputPolicy.CancelOnClose(__state, __instance.radialOpen) && NativeDragCleanupAllowed(__instance) &&
-            Plugin.Instance is { } plugin && plugin.TracksNativeDrag(__instance))
-            plugin.CancelNativeDrag(__instance, "inventory_closed");
     }
 
     private static bool SkipPointer(PlayerCamera __instance) =>

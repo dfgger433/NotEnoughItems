@@ -135,8 +135,7 @@ static int RunTests()
         ("button bevel texels mirror at fractional device scales", ButtonBevelPixels),
         ("full-width hosts retain both side grids and a separate inspector", FullWidthHostLayout),
         ("native drag releases over NEI cancel only without a real drop target", DragReleaseOwnership),
-        ("closing the inventory cancels a drag without cancelling ordinary radial transitions", DragInventoryClose),
-        ("missed native release is cleared without stealing the release frame", MissedDragRelease),
+        ("held native drags survive screen transitions and missed releases are cleared after the release frame", MissedDragRelease),
         ("file diagnostics default off and do not open a log without a record", NeiDiagnosticsTests.FileSessionIsLazy),
         ("file diagnostics record separate UTF-8 sessions with escaped, indented snapshots", NeiDiagnosticsTests.FileSessionsAreSeparateAndFormatted),
         ("file diagnostics mark capture exceptions and budget limits as warnings", NeiDiagnosticsTests.FileWarningsHaveWarnLevel),
@@ -1091,17 +1090,10 @@ static void DragReleaseOwnership()
         "A completed native click must not be mistaken for a NEI click.");
 }
 
-static void DragInventoryClose()
-{
-    Check(DragInputPolicy.CancelOnClose(true, false), "An explicit close clears the original drag before the release handler.");
-    Check(!DragInputPolicy.CancelOnClose(true, true), "An ignored close key cannot interrupt a held item.");
-    Check(!DragInputPolicy.CancelOnClose(false, false), "The radial menu can still auto-close while dragging outside its normal bounds.");
-}
-
 static void MissedDragRelease()
 {
-    Check(!DragInputPolicy.IsStale(true, false), "An ordinary drag remains live across frames.");
-    Check(!DragInputPolicy.IsStale(false, true), "The native and terminal release handlers keep the original release edge.");
+    Check(!DragInputPolicy.IsStale(true, false), "Closing the backpack while holding the item does not make the drag stale.");
+    Check(!DragInputPolicy.IsStale(false, true), "The medical panel and other native or terminal targets keep the original release edge.");
     Check(DragInputPolicy.IsStale(false, false), "An unhandled release or focus loss cannot leave a stale preview next frame.");
 }
 

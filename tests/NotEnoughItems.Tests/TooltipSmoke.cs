@@ -15,12 +15,16 @@ internal static class TooltipSmoke
         foreach (var (name, parameters) in new (string, Type[])[]
         {
             ("HandleInput", Type.EmptyTypes), ("HandleDragging", withUsable), ("HandleStartDragging", withUsable),
-            ("HandleWhileDragging", raycasts), ("TryPerformWorldActions", Type.EmptyTypes)
+            ("HandleWhileDragging", raycasts), ("HandleReleaseDragging", raycasts), ("TryPerformWorldActions", Type.EmptyTypes)
         })
         {
             if (typeof(PlayerCamera).GetMethod(name, instance, null, parameters, null)?.ReturnType != typeof(void))
-                throw new InvalidOperationException($"The installed game does not expose the expected drag hook: {name}.");
+                throw new InvalidOperationException($"The installed game does not expose the expected drag entry point: {name}.");
         }
+
+        var surface = typeof(Catalog).Assembly.GetType("NotEnoughItems.GameSurface", true)!;
+        if (surface.GetMethod("SkipInput", NonPublic, [typeof(PlayerCamera)])?.ReturnType != typeof(bool))
+            throw new InvalidOperationException("The input prefix must leave the held drag with the game when the backpack closes.");
     }
 
     internal static void BookmarkNativeEndpoints()

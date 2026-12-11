@@ -111,7 +111,6 @@ public sealed class Plugin : BaseUnityPlugin
         _surface.CanAnnotateInventoryTooltip(camera);
     internal bool IsCrafting => _active == GameSurface.Kind.Crafting;
     internal bool NativeDragCancelledThisFrame => _nativeCancelFrame == Time.frameCount;
-    internal bool TracksNativeDrag(PlayerCamera camera) => OverlayActive || _observedDragCamera == camera;
     internal bool OwnsMiddleInteract(PlayerCamera camera) => _middleInteractOwner == camera && !camera.dragItem &&
         (_middleOrderFrame == Time.frameCount || Input.GetMouseButton(2) || Input.GetMouseButtonUp(2));
     internal bool PointerOverOverlay
