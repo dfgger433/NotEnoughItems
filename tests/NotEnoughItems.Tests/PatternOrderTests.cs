@@ -155,7 +155,8 @@ internal static class PatternOrderTests
         Field("_orderPatterns").SetValue(window, patterns);
         Field("_orderMode").SetValue(window, true);
         Field("_patternSearch").SetValue(window, "gear");
-        Field("_patternDescending").SetValue(window, true);
+        var descending = (BepInEx.Configuration.ConfigEntry<bool>)Get("_patternDescending")!;
+        descending.Value = true;
         Preview();
         Check(Rows(Get("_orderPlan")!, "Missing").Length > 0 && Entries().Length == 0 && Version() == 0,
             "Opening an incomplete plan (or recalculating it for confirmation) cannot create a shortage bookmark.");
@@ -166,7 +167,7 @@ internal static class PatternOrderTests
         Preview();
         Check(Cancel(false) == null && Get("_orderPage")!.ToString() == "Library" && Get("_orderProduct") == null &&
             Get("_orderPlan") == null && (string?)Get("_orderAmount") == "1" && (string?)Get("_patternSearch") == "gear" &&
-            (bool)Get("_patternDescending")! && !(bool)Get("_producing")! && Entries().Length == 0 && Version() == 0,
+            descending.Value && !(bool)Get("_producing")! && Entries().Length == 0 && Version() == 0,
             "Plain Cancel discards just the draft, preserves the library search/sort, and never saves or starts the order.");
 
         Preview();

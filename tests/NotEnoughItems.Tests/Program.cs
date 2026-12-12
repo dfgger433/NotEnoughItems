@@ -153,6 +153,7 @@ static int RunTests()
         ("one local pattern library safely replaces per-output files", PatternStorageTests.Run),
         ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
         ("order terminal searches and sorts encoded patterns", OrderPatternQueryTests.Run),
+        ("order terminal remembers sort mode and direction across config reloads", OrderTerminalTests.VerifySortSettings),
         ("retained tools are reused across slots, batches and dependent crafting steps", OrderToolTests.Run),
         ("a native lockpicking kit needs one cutting tool and nails remain a consumed material", NativeMissingToolTests.Run),
         ("middle-click requests an item without submitting a craft or changing its bookmark", MiddleOrderTests.Run),

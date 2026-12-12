@@ -134,6 +134,10 @@ internal sealed partial class NeiWindow
         _showGrid = config.Bind("NotEnoughItems", "ItemList", true, "Show the right-hand item catalog beside the Inventory Terminal.");
         _showInventoryGrid = config.Bind("NotEnoughItems", "ItemListInInventory", true, "Show the right-hand item catalog beside the native radial inventory.");
         _catalogSort = BindCatalogSort(config);
+        _patternSort = config.Bind("OrderTerminal", "SortMode", OrderPatternSort.Name,
+            "Sort encoded patterns by Name, StoredAmount, or Rules (requires Inventory Rule Sorter).");
+        _patternDescending = config.Bind("OrderTerminal", "SortDescending", false,
+            "Show encoded patterns in descending order.");
         _orderSize = BindOrderSize(config);
         _orderSize.SettingChanged += (_, _) => RefreshOrderLibraryLayout();
         _spawnAmount = Plugin.BindSpawnAmount(config);

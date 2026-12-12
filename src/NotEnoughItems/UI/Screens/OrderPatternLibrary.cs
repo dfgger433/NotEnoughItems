@@ -104,7 +104,8 @@ internal sealed partial class NeiWindow
             Tip(L("catalog.search_title"), L("order.search_hint"));
         bool changed = previous != _patternSearch;
 
-        var (sortIcon, sortTip, iconSize) = _patternSort switch
+        var sort = EffectiveOrderPatternSort;
+        var (sortIcon, sortTip, iconSize) = sort switch
         {
             OrderPatternSort.StoredAmount => ("order_sort_yield", "order.sort_stock", 16),
             OrderPatternSort.Rules => ("order_sort_rules", "order.sort_rules", 14),
@@ -112,13 +113,16 @@ internal sealed partial class NeiWindow
         };
         if (OrderTerminalSkin.Tool(face.Tool(0), u, sortIcon, L(sortTip), iconSize))
         {
-            _patternSort = OrderPatternSorting.Next(_patternSort, RuleSortProvider != null);
-            _patternDescending = _patternSort == OrderPatternSort.StoredAmount;
+            sort = CycleOrderPatternSort();
             changed = true;
         }
-        if (OrderTerminalSkin.Tool(face.Tool(1), u, _patternDescending ? "order_sort_descending" : "order_sort_ascending",
-                L(_patternDescending ? "order.sort_descending" : "order.sort_ascending")))
-        { _patternDescending = !_patternDescending; changed = true; }
+        bool descending = _patternDescending.Value;
+        if (OrderTerminalSkin.Tool(face.Tool(1), u, descending ? "order_sort_descending" : "order_sort_ascending",
+                L(descending ? "order.sort_descending" : "order.sort_ascending")))
+        {
+            _patternDescending.Value = descending = !descending;
+            changed = true;
+        }
         if (DrawSizeTool(face.Tool(2), u)) return;
         var issues = _orderPatterns.Issues;
         string reload = L(issues.Count == 0 ? "order.reload" : "order.reload_issues", issues.Count);
@@ -137,9 +141,9 @@ internal sealed partial class NeiWindow
             _patternScrollRow = 0;
         }
 
-        var ruleSort = _patternSort == OrderPatternSort.Rules ? RuleSortProvider : null;
+        var ruleSort = sort == OrderPatternSort.Rules ? RuleSortProvider : null;
         var rows = _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock, _patternSearch,
-            _patternSort, _patternDescending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
+            sort, descending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
             ruleSort, ruleSort != null ? _catalog.BrowseItems : null);
         if (_managedPattern != null)
         {

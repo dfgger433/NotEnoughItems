@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using BepInEx.Configuration;
 using NotEnoughItems;
 using ModelRecipe = NotEnoughItems.Recipe;
 
@@ -38,6 +39,40 @@ internal static class OrderTerminalTests
 
         VerifyApprovalGate();
         VerifyDisplaySizeSetting();
+    }
+
+    internal static void VerifySortSettings()
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, $"order-sort-{Guid.NewGuid():N}.cfg");
+        object OpenWindow()
+        {
+            var config = new ConfigFile(file, saveOnInit: false);
+            var window = Activator.CreateInstance(Window, Instance, null, [null, config], null)!;
+            Window.GetField("_ruleSortTried", Instance)!.SetValue(window, true); // No optional sorter in this fixture.
+            return window;
+        }
+        ConfigEntryBase Mode(object window) => (ConfigEntryBase)Window.GetField("_patternSort", Instance)!.GetValue(window)!;
+        ConfigEntry<bool> Descending(object window) => (ConfigEntry<bool>)Window.GetField("_patternDescending", Instance)!.GetValue(window)!;
+        string? EffectiveMode(object window) => Window.GetProperty("EffectiveOrderPatternSort", Instance)!.GetValue(window)?.ToString();
+
+        try
+        {
+            var first = OpenWindow();
+            Check(EffectiveMode(first) == "Name" && !Descending(first).Value, "Existing installations start at name ascending.");
+            Window.GetMethod("CycleOrderPatternSort", Instance)!.Invoke(first, null);
+            var reloaded = OpenWindow(); // No explicit Save: the same setting updates as the UI must write to disk.
+            Check(EffectiveMode(reloaded) == "StoredAmount" && Descending(reloaded).Value, "Mode changes save the mode and its default direction.");
+            Descending(reloaded).Value = false;
+            reloaded = OpenWindow();
+            Check(EffectiveMode(reloaded) == "StoredAmount" && !Descending(reloaded).Value, "Manual direction overrides survive a restart.");
+
+            var mode = Mode(reloaded);
+            mode.BoxedValue = Enum.Parse(mode.SettingType, "Rules");
+            reloaded = OpenWindow();
+            Check(EffectiveMode(reloaded) == "Name" && Mode(reloaded).BoxedValue.ToString() == "Rules",
+                "An unavailable rule sorter falls back to name without erasing the saved choice.");
+        }
+        finally { if (File.Exists(file)) File.Delete(file); }
     }
 
     private static void VerifyDisplaySizeSetting()

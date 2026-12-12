@@ -1,2 +1,2 @@
-Fixed vanilla patterns such as the bicycle helmet showing a question mark and reporting an unavailable recipe in the order terminal. Catalog changes no longer invalidate unchanged vanilla recipes, and the previously saved helmet pattern works without re-encoding.
-修复下单终端中自行车头盔等原版样板显示问号、提示配方不可用的问题。物品目录变化不再使未改动的原版配方失效，原先保存的头盔样板无需重新编码。
+The order terminal now remembers the pattern library's sort mode and direction after restarting the game.
+下单终端会自动保存样板库的排序方式和升降序，重启游戏后恢复上次选择。

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using BepInEx.Configuration;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -13,8 +14,9 @@ internal sealed partial class NeiWindow
     internal const string OrderSearchControl = "NEI.OrderSearch";
     private readonly OrderPatternQuery _patternQuery = new();
     private string _patternSearch = string.Empty;
-    private OrderPatternSort _patternSort;
-    private bool _patternDescending, _dragPatternScroll;
+    private readonly ConfigEntry<OrderPatternSort> _patternSort;
+    private readonly ConfigEntry<bool> _patternDescending;
+    private bool _dragPatternScroll;
     private int _sizePressButton = -1;
     private float _patternGrabOffset;
     private int _patternScrollRow;
@@ -28,6 +30,22 @@ internal sealed partial class NeiWindow
     private Rect _orderTextRect;
     private string _orderAmount = "1";
     private readonly PlanPreviewState _orderPreview = new();
+
+    // If the optional sorter is missing, keep the saved preference for when it returns.
+    private OrderPatternSort EffectiveOrderPatternSort => _patternSort.Value switch
+    {
+        OrderPatternSort.StoredAmount => OrderPatternSort.StoredAmount,
+        OrderPatternSort.Rules when RuleSortProvider != null => OrderPatternSort.Rules,
+        _ => OrderPatternSort.Name,
+    };
+
+    private OrderPatternSort CycleOrderPatternSort()
+    {
+        var next = OrderPatternSorting.Next(EffectiveOrderPatternSort, RuleSortProvider != null);
+        _patternSort.Value = next;
+        _patternDescending.Value = next == OrderPatternSort.StoredAmount;
+        return next;
+    }
 
     private bool OrderTerminalAtHome => _orderPage == OrderPage.Library && _managedPattern == null;
     private bool OrderTextHit(Vector2 local) => _orderTextRect.Contains(local);
