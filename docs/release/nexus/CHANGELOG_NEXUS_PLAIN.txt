@@ -1,2 +1,2 @@
-The order terminal can now sort encoded patterns using the active profile from Inventory Rule Sorter when a compatible version is installed.
-下单终端的排序按钮新增 Inventory Rule Sorter 模式。安装兼容版本后，可以按当前规则配置排列已编码的样板。
+Fixed vanilla patterns such as the bicycle helmet showing a question mark and reporting an unavailable recipe in the order terminal. Catalog changes no longer invalidate unchanged vanilla recipes, and the previously saved helmet pattern works without re-encoding.
+修复下单终端中自行车头盔等原版样板显示问号、提示配方不可用的问题。物品目录变化不再使未改动的原版配方失效，原先保存的头盔样板无需重新编码。

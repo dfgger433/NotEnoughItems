@@ -34,7 +34,12 @@ internal static class NativeMissingToolTests
             Item.SetupItems();
             Recipes.SetUpRecipes();
             if (Environment.GetEnvironmentVariable("NEI_ENUM_NATIVE") == "1") EnumerateInstalled(new Catalog());
-            else Verify(new Catalog(), New("RecipePatternLibrary", temp.FullName));
+            else
+            {
+                var catalog = new Catalog();
+                VerifyNativePatternIdentity(catalog, temp.FullName);
+                Verify(catalog, New("RecipePatternLibrary", temp.FullName));
+            }
         }
         finally
         {
@@ -43,6 +48,60 @@ internal static class NativeMissingToolTests
             Item.GlobalItems = oldItems;
             ItemLootPool.pool = oldPool;
             temp.Delete(recursive: true);
+        }
+    }
+
+    private static void VerifyNativePatternIdentity(Catalog catalog, string directory)
+    {
+        const string output = "item:bikehelmet", id = "native:60:bikehelmet";
+        const string savedSignature = "67074b094689dc6807960d11a06e6cd53b0893547b9573df4ab77508f76bdee9";
+        var recipe = catalog.GetRecipesProducing(output).Single(r => r.Id == id);
+        var pattern = new RecipePattern(output, recipe.Source, id, savedSignature);
+        Check(new OrderPatternRow(pattern, 0, catalog, null).IsCraftable,
+            "The saved bicycle helmet must no longer show as unavailable in the terminal.");
+
+        string libraryPath = Path.Combine(directory, "patterns.json");
+        File.WriteAllText(libraryPath, $$"""
+            {"format":2,"patterns":[{"output":"{{output}}","source":"native","recipe":"{{id}}","signature":"{{savedSignature}}"}]}
+            """);
+        var library = New("RecipePatternLibrary", directory);
+        Check((bool)library.GetType().GetMethod("Reload", Members)!.Invoke(library, null)!, "Read the saved helmet pattern.");
+        var planner = PluginType("PatternOrderPlanner").GetMethods(Static).Single(m => m.Name == "Plan" && m.GetParameters().Length == 5);
+        var plan = planner.Invoke(null, [catalog, library, output, 1, new Dictionary<string, int>()])!;
+        Check(ReferenceEquals(Prop<Formula>(Rows(plan, "Steps").Single(), "Recipe"), recipe), "Plan the actual saved helmet formula.");
+        Check(File.ReadAllText(libraryPath).Contains(savedSignature), "Resolving the legacy pattern must not rewrite it.");
+
+        var legacyFormula = new Formula(id, recipe.CategoryId, recipe.Inputs, recipe.Outputs, recipe.MachineId);
+        var classified = new RecipePattern(output, recipe.Source, id, RecipePattern.Fingerprint(legacyFormula));
+        Check(classified.Resolve(catalog) == recipe, "Also read patterns saved with the former planning-based signature.");
+
+        var saved = new RecipePatternLibrary(directory);
+        Check(saved.TrySave(recipe, output, out string error), "Save a new stable native signature: " + error);
+        saved = new RecipePatternLibrary(directory);
+        Check(saved.Reload() && saved.Find(output) is { } && saved.Find(output)!.Resolve(catalog) == recipe,
+            "The new signature round-trips without changing the file format.");
+        var stable = saved.Find(output)!;
+        var slot = recipe.Inputs.First(input => input is { QualityId: "nails", IsCatalyst: false });
+        var expanded = new Catalog();
+        expanded.RegisterItem(new CatalogItem("nei-test-strong-nailer", qualities: [new CraftingQuality(slot.QualityId, slot.Amount)]));
+        var reclassified = expanded.GetRecipesProducing(output).Single(r => r.Id == id);
+        Check(reclassified.Inputs.Any(input => input.QualityId == slot.QualityId && input.IsCatalyst) &&
+            stable.Resolve(expanded) == reclassified && pattern.Resolve(expanded) == reclassified,
+            "Reclassifying a quality input must not invalidate new or original native patterns.");
+
+        var nativeSlot = recipe.NativeRecipe!.items.Single(item => item.quality?.id == slot.QualityId);
+        bool destroy = nativeSlot.destroyItem;
+        try
+        {
+            nativeSlot.destroyItem = !destroy;
+            catalog.Refresh();
+            Check(stable.Resolve(catalog) == null && pattern.Resolve(catalog) == null,
+                "Actually changing the native retention flag invalidates the formula, even if planning classified it as consumed before.");
+        }
+        finally
+        {
+            nativeSlot.destroyItem = destroy;
+            catalog.Refresh();
         }
     }
 

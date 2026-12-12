@@ -28,28 +28,42 @@ internal sealed class RecipePattern(string outputId, string source, string recip
         if (ReferenceEquals(catalog, _catalog) && revision == _revision) return _recipe;
         _recipe = catalog.GetRecipesProducing(OutputId).FirstOrDefault(recipe => Same(recipe.Source, Source) &&
             Same(recipe.Id, RecipeId) && recipe.Outputs.Any(output => Same(output.BrowseId, OutputId) && output.Amount > 0) &&
-            Fingerprint(recipe) == Signature);
+            MatchesFingerprint(recipe));
         _catalog = catalog;
         _revision = revision;
         return _recipe;
     }
 
+    private bool MatchesFingerprint(Recipe recipe) => Fingerprint(recipe) == Signature ||
+        // Older native patterns used either the raw flag or the catalog-derived flag,
+        // without the native signature marker. Never relax validation for new patterns.
+        (recipe.IsNative && (Fingerprint(recipe, useNativeFlags: true, markNative: false) == Signature ||
+            Fingerprint(recipe, useNativeFlags: false, markNative: false) == Signature));
+
     // Native recipe IDs include an index. A changed load order or replaced provider recipe must
     // never silently run a different formula. Localized labels and live unlock state are excluded.
-    internal static string Fingerprint(Recipe recipe)
+    internal static string Fingerprint(Recipe recipe) => Fingerprint(recipe, useNativeFlags: true, markNative: true);
+
+    private static string Fingerprint(Recipe recipe, bool useNativeFlags, bool markNative)
     {
+        // Match FromNative's slot order, skipping null entries. The native retention flag
+        // is part of the formula; IsCatalyst for planning can change with registered items.
+        var nativeInputs = useNativeFlags ? recipe.NativeRecipe?.items?.Where(item => item != null).ToArray() : null;
         using var stream = new MemoryStream();
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(recipe.CategoryId);
             writer.Write(recipe.MachineId);
             writer.Write(recipe.Inputs.Count);
-            foreach (var input in recipe.Inputs)
+            for (int i = 0; i < recipe.Inputs.Count; i++)
             {
+                var input = recipe.Inputs[i];
                 writer.Write(input.ItemId);
                 writer.Write(input.Amount);
                 writer.Write(input.IsLiquid);
-                writer.Write(input.IsCatalyst);
+                writer.Write(nativeInputs?.Length == recipe.Inputs.Count
+                    ? !nativeInputs[i].isLiquid && !nativeInputs[i].destroyItem
+                    : input.IsCatalyst);
                 writer.Write(input.MatchesAny);
                 writer.Write(input.QualityId);
                 writer.Write(input.RequiredTag);
@@ -65,6 +79,8 @@ internal sealed class RecipePattern(string outputId, string source, string recip
                 writer.Write(output.IsLiquid);
                 writer.Write(output.Condition);
             }
+            // A native-only suffix keeps existing provider signatures byte-for-byte unchanged.
+            if (markNative && recipe.IsNative) writer.Write("native-retention-v1");
         }
         return Hash(stream.ToArray());
     }
