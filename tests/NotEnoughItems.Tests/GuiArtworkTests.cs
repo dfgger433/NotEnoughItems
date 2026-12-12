@@ -208,6 +208,11 @@ internal static class GuiArtworkTests
         var terminal = ReadRgba(NeiAssets.OrderTerminal);
         var tree = ReadRgba(NeiAssets.CraftingTree);
         var ae2 = ReadRgba(NeiAssets.Ae2States);
+        var rules = ModernityFrames.Find("order_sort_rules")!.Value;
+        Check(rules.ResourcePath == NeiAssets.Ae2States &&
+            (rules.X, rules.Y, rules.Width, rules.Height) == (145, 65, 14, 14) &&
+            Enumerable.Range(65, 14).Any(y => Enumerable.Range(145, 14).Any(x => (ae2(x, y) & 255) != 0)),
+            "The order terminal's rule sort icon must use the requested AE2 crop.");
         var rail = ReadRgba(NeiAssets.OrderRail);
         foreach (var (key, x) in new[] { ("order_size_small", 0), ("order_size_medium", 16), ("order_size_tall", 32), ("order_size_full", 48) })
         {

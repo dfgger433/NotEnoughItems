@@ -51,6 +51,7 @@
   "order.search_hint": "搜索产物、配方或来源。输入 * 可按物品 ID 搜索。Ctrl+F 聚焦，右键清空。",
   "order.no_matches": "没有匹配的样板",
   "order.sort_name": "按名称排序",
+  "order.sort_rules": "按 Inventory Rule Sorter 规则排序",
   "order.sort_ascending": "升序",
   "order.sort_descending": "降序",
   "order.amount_hint": "输入本次要新制的数量。已有的原料和中间产物会在计划中抵扣。",

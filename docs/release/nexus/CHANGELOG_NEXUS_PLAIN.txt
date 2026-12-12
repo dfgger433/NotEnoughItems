@@ -1,2 +1,2 @@
-Fixed item giving in Together for items registered with CUCoreLib and supported ExtraNeeds variants. Authorized guests can pick up the synchronized items nearby.
-修复 Together 联机无法刷取 CUCoreLib 注册物品及可同步的 ExtraNeeds 变体的问题。获准的客机可在身边拾取同步后的物品。
+The order terminal can now sort encoded patterns using the active profile from Inventory Rule Sorter when a compatible version is installed.
+下单终端的排序按钮新增 Inventory Rule Sorter 模式。安装兼容版本后，可以按当前规则配置排列已编码的样板。

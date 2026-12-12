@@ -68,6 +68,7 @@ internal static class ModernityFrames
         "order_search_focused" => new Frame(NeiAssets.TextFieldAtlas, 0, 24, 128, 12),
         "order_sort_name" => Ae2Glyph(0, 64),
         "order_sort_yield" => Ae2Glyph(16, 64),
+        "order_sort_rules" => new Frame(NeiAssets.Ae2States, 145, 65, 14, 14),
         "order_sort_ascending" => Ae2Glyph(0, 48),
         "order_sort_descending" => Ae2Glyph(16, 48),
         "order_reload" => new Frame(NeiAssets.Ae2States, 232, 200, 8, 8),

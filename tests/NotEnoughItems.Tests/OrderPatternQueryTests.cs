@@ -38,6 +38,12 @@ internal static class OrderPatternQueryTests
             ReferenceEquals(rows[1].Pattern, missing), "Unresolved patterns stay manageable without a craftable label.");
         Check(ReferenceEquals(rows[2].Recipe, press), "The row retains the encoded recipe, not another producer.");
         Ids(Rows(descending: true), "item:b", "item:a", "item:lost", "liquid:a");
+        Ids(Rows(sort: OrderPatternSort.Rules), "liquid:a", "item:lost", "item:a", "item:b");
+        Check(OrderPatternSorting.Next(OrderPatternSort.Name, false) == OrderPatternSort.StoredAmount &&
+            OrderPatternSorting.Next(OrderPatternSort.StoredAmount, false) == OrderPatternSort.Name &&
+            OrderPatternSorting.Next(OrderPatternSort.StoredAmount, true) == OrderPatternSort.Rules &&
+            OrderPatternSorting.Next(OrderPatternSort.Rules, true) == OrderPatternSort.Name,
+            "The terminal sort button should cycle through the rules mode only when the bridge is available.");
 
         // Term combinations, ordinary fields, ID-only lookup and optional NEI fields use the same semantics as the controls.
         Expect("板材", "item:a", "item:b");

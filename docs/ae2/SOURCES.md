@@ -15,7 +15,7 @@
 
 ### 下单终端工具栏
 
-五个终端图标（名称、数量、升序、降序和刷新）直接裁切随包的 [AE2 状态图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>)：名称 `[0, 64, 16, 16]`、数量 `[16, 64, 16, 16]`、升序 `[0, 48, 16, 16]`、降序 `[16, 48, 16, 16]`、刷新 `[232, 200, 8, 8]`。这些图案原先被重排为 80×16 的独立 `order_terminal_controls.png`，亮色与暗色各一份；由于逐像素与其上游 AE2 区域一致，两份独立图集均已删除，暗色改在读取时对同一裁切套用暗色调色板。刷新图标底部的八个像素在上游已是图标自身的边框色 `#4D4D67`，暗色调色板把它压到 `#0D0D13`。感谢 Unknown Inventory Terminal 0.6.0、AE2 和 Modernity-GTNH-Dark-UI 的贡献者。以上图案沿用 [CC BY-NC-SA 3.0 Unported](https://creativecommons.org/licenses/by-nc-sa/3.0/)。
+下单终端的排序和刷新图标直接裁切随包的 [AE2 状态图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>)：名称 `[0, 64, 16, 16]`、数量 `[16, 64, 16, 16]`、Inventory Rule Sorter `[145, 65, 14, 14]`、升序 `[0, 48, 16, 16]`、降序 `[16, 48, 16, 16]`、刷新 `[232, 200, 8, 8]`。其中五个旧图标原先被重排为 80×16 的独立 `order_terminal_controls.png`，亮色与暗色各一份；由于逐像素与其上游 AE2 区域一致，两份独立图集均已删除，暗色改在读取时对同一裁切套用暗色调色板。刷新图标底部的八个像素在上游已是图标自身的边框色 `#4D4D67`，暗色调色板把它压到 `#0D0D13`。感谢 Unknown Inventory Terminal 0.6.0、AE2 和 Modernity-GTNH-Dark-UI 的贡献者。以上图案沿用 [CC BY-NC-SA 3.0 Unported](https://creativecommons.org/licenses/by-nc-sa/3.0/)。
 
 [亮色终端面板](<../../resourcepacks/default/assets/notenoughitems/textures/gui/panels/order_terminal.png>)和[暗色终端面板](<../../resourcepacks/modernity_dark/assets/notenoughitems/textures/gui/panels/order_terminal.png>)按 Unknown Inventory Terminal 0.6.0 的屏幕描述裁取。图集保留 `terminal_background.png` 的标题栏和三种仓储行，用原面板底边封口，并重排该模组的工具栏、按钮与滑块像素。亮色与暗色下单调用的搜索框、以及暗色材质包的配方窗搜索框，都直接裁切各自材质包的 `search_and_tooltip.png`（对应 `text_field.png` 的 `[0, 0, 128, 12]` 常态与 `[0, 24, 128, 12]` 聚焦态），不再单独保留 `order_search.png`。来源、作者和 CC BY-NC-SA 3.0 许可同上。
 

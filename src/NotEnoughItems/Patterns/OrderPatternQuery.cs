@@ -2,10 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using BepInEx.Logging;
 
 namespace NotEnoughItems;
 
-internal enum OrderPatternSort { Name, StoredAmount }
+internal enum OrderPatternSort { Name, StoredAmount, Rules }
+
+internal static class OrderPatternSorting
+{
+    internal static OrderPatternSort Next(OrderPatternSort sort, bool rulesAvailable) => sort switch
+    {
+        OrderPatternSort.Name => OrderPatternSort.StoredAmount,
+        OrderPatternSort.StoredAmount when rulesAvailable => OrderPatternSort.Rules,
+        _ => OrderPatternSort.Name,
+    };
+}
 
 /// <summary>One encoded pattern, including its carried output amount even when the recipe no longer resolves.</summary>
 internal sealed class OrderPatternRow
@@ -50,6 +61,13 @@ internal sealed class OrderPatternQuery
     private Func<string, string>? _sourceName;
     private OrderPatternRow[] _byName = Array.Empty<OrderPatternRow>();
 
+    private static readonly ManualLogSource RuleSortLog = Logger.CreateLogSource("NotEnoughItems.OrderSort");
+    private RuleSort? _ruleSort;
+    private object? _ruleProfile;
+    private IReadOnlyList<CatalogItem>? _ruleItems;
+    private OrderPatternRow[]? _byRules;
+    private int _rankedCount;
+
     private string? _query;
     private PinyinSearch? _pinyin;
     private Func<CatalogItem, string>? _readDescription;
@@ -64,7 +82,8 @@ internal sealed class OrderPatternQuery
     internal IReadOnlyList<OrderPatternRow> GetRows(Catalog catalog, IReadOnlyList<RecipePattern> patterns,
         IReadOnlyDictionary<string, double> stock, string? query, OrderPatternSort sort = OrderPatternSort.Name,
         bool descending = false, PinyinSearch? pinyin = null, Func<string, string>? sourceName = null,
-        Func<CatalogItem, string>? readDescription = null)
+        Func<CatalogItem, string>? readDescription = null, RuleSort? ruleSort = null,
+        IReadOnlyList<CatalogItem>? ruleItems = null)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (patterns == null) throw new ArgumentNullException(nameof(patterns));
@@ -90,7 +109,22 @@ internal sealed class OrderPatternQuery
             _catalog = catalog;
             _revision = revision;
             _sourceName = sourceName;
+            _byRules = null;
             _query = null;
+        }
+
+        if (sort == OrderPatternSort.Rules)
+        {
+            var profile = ruleSort?.CurrentProfile;
+            if (!ReferenceEquals(_ruleSort, ruleSort) || !ReferenceEquals(_ruleProfile, profile) ||
+                !ReferenceEquals(_ruleItems, ruleItems))
+            {
+                _ruleSort = ruleSort;
+                _ruleProfile = profile;
+                _ruleItems = ruleItems;
+                _byRules = null;
+                _query = null;
+            }
         }
 
         query ??= string.Empty;
@@ -98,11 +132,16 @@ internal sealed class OrderPatternQuery
             _readDescription == readDescription) return _result;
         string expression = ToNeiQuery(query);
         IEnumerable<OrderPatternRow> rows = _byName;
+        if (sort == OrderPatternSort.Rules)
+        {
+            _byRules ??= SortByRules(sourceName);
+            rows = descending ? _byRules.Take(_rankedCount).Reverse().Concat(_byRules.Skip(_rankedCount)) : _byRules;
+        }
         if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName, readDescription));
         if (sort == OrderPatternSort.StoredAmount)
             // Zero is an actual stock count. Stable sorting keeps the name/ID order for ties.
             rows = descending ? rows.OrderByDescending(row => row.StoredAmount) : rows.OrderBy(row => row.StoredAmount);
-        else if (descending) rows = rows.Reverse();
+        else if (sort == OrderPatternSort.Name && descending) rows = rows.Reverse();
 
         _result = Array.AsReadOnly(rows.ToArray());
         _query = query;
@@ -111,6 +150,31 @@ internal sealed class OrderPatternQuery
         _pinyin = pinyin;
         _readDescription = readDescription;
         return _result;
+    }
+
+    private OrderPatternRow[] SortByRules(Func<string, string>? sourceName)
+    {
+        // Keep outputs without catalog metadata visible, in name order after the ranked outputs.
+        _rankedCount = _byName.Length;
+        if (_ruleSort == null || _ruleProfile == null || _ruleItems == null || _byName.Length == 0) return _byName;
+        try
+        {
+            var rowsById = _byName.ToDictionary(row => row.OutputId, StringComparer.OrdinalIgnoreCase);
+            var items = _ruleItems.Where(item => rowsById.ContainsKey(item.BrowseId));
+            var result = _ruleSort.Sort(items, _ruleProfile, sourceName)
+                .Select(item => rowsById[item.BrowseId]).ToList();
+            var ranked = new HashSet<OrderPatternRow>(result);
+            if (ranked.Count != result.Count) throw new InvalidOperationException("The rule order repeated a pattern output.");
+            result.AddRange(_byName.Where(row => !ranked.Contains(row)));
+            _rankedCount = ranked.Count;
+            return result.ToArray();
+        }
+        catch (Exception error)
+        {
+            RuleSortLog.LogWarning("Could not apply the Inventory Rule Sorter profile to order patterns; using name order. " +
+                error.GetBaseException().Message);
+            return _byName;
+        }
     }
 
     // Preserve the terminal's *ID spelling at the start of a term. Leave quoted phrases, exclusions and OR to NEI.

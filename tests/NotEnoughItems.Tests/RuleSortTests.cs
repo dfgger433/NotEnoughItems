@@ -111,8 +111,47 @@ internal static class RuleSortTests
             // Force the actual provider comparison to throw after the profile has been bound.
             sortRule.GetField("<Kind>k__BackingField", Instance)!.SetValue(brokenRule, Enum.ToObject(ruleKind, int.MaxValue));
             CheckRecovery(nei, adapter, Profile(brokenRule), Profile(Rule("Id", true)), setProfile);
+            CheckOrderPatterns(assembly, Profile(brokenRule), Profile(Rule("Category", false, "fluid", "solid")),
+                Profile(Rule("RegistryOrder")), setProfile);
         }
         finally { setProfile.Invoke(null, [original]); }
+    }
+
+    private static void CheckOrderPatterns(Assembly assembly, object broken, object category, object registry, MethodInfo setProfile)
+    {
+        var adapter = RuleSort.Connect(assembly)!;
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("nei-sort-z", "Zulu", categoryId: "solid", source: "test.order"));
+        catalog.RegisterItem(new CatalogItem("nei-sort-liquid", "Water", categoryId: "fluid", kind: CatalogItemKind.Liquid, source: "test.order"));
+        catalog.RegisterItem(new CatalogItem("nei-sort-a", "Alpha", categoryId: "solid", source: "test.order"));
+        catalog.RegisterItem(new CatalogItem("nei-sort-unencoded", categoryId: "fluid", source: "test.order"));
+        const string zulu = "item:nei-sort-z", water = "liquid:nei-sort-liquid", alpha = "item:nei-sort-a", missing = "item:nei-sort-missing";
+        var patterns = new[] { alpha, missing, zulu, water }.Select(id => new RecipePattern(id, "test.order", "fixture", "")).ToArray();
+        var stock = new Dictionary<string, double>();
+        var projection = new OrderPatternQuery();
+        var browseItems = (IReadOnlyList<CatalogItem>)typeof(Catalog).GetProperty("BrowseItems", Instance)!.GetValue(catalog)!;
+        IReadOnlyList<OrderPatternRow> Rows(string query = "", bool descending = false) =>
+            projection.GetRows(catalog, patterns, stock, query, OrderPatternSort.Rules, descending,
+                ruleSort: adapter, ruleItems: browseItems);
+        void Expect(IReadOnlyList<OrderPatternRow> rows, params string[] expected)
+        {
+            var actual = rows.Select(row => row.OutputId).ToArray();
+            if (!actual.SequenceEqual(expected))
+                throw new InvalidOperationException($"Expected order terminal rows [{string.Join(", ", expected)}], got [{string.Join(", ", actual)}].");
+        }
+
+        setProfile.Invoke(null, [category]);
+        var sorted = Rows();
+        Expect(sorted, water, zulu, alpha, missing);
+        if (!ReferenceEquals(sorted, Rows())) throw new InvalidOperationException("An unchanged rule profile should reuse the terminal view.");
+        Expect(Rows(descending: true), alpha, zulu, water, missing);
+        Expect(Rows("*liquid: | alpha"), water, alpha);
+        setProfile.Invoke(null, [broken]);
+        var fallback = Rows();
+        Expect(fallback, alpha, missing, water, zulu);
+        if (!ReferenceEquals(fallback, Rows())) throw new InvalidOperationException("A failed terminal sort should reuse the fallback.");
+        setProfile.Invoke(null, [registry]);
+        Expect(Rows(), zulu, water, alpha, missing);
     }
 
     private static void CheckGraphRoles(Type graphType, Action<CatalogItem[], object, string[]> expect)

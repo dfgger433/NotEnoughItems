@@ -104,11 +104,16 @@ internal sealed partial class NeiWindow
             Tip(L("catalog.search_title"), L("order.search_hint"));
         bool changed = previous != _patternSearch;
 
-        bool byName = _patternSort == OrderPatternSort.Name;
-        if (OrderTerminalSkin.Tool(face.Tool(0), u, byName ? "order_sort_name" : "order_sort_yield", L(byName ? "order.sort_name" : "order.sort_stock")))
+        var (sortIcon, sortTip, iconSize) = _patternSort switch
         {
-            _patternSort = byName ? OrderPatternSort.StoredAmount : OrderPatternSort.Name;
-            _patternDescending = byName;
+            OrderPatternSort.StoredAmount => ("order_sort_yield", "order.sort_stock", 16),
+            OrderPatternSort.Rules => ("order_sort_rules", "order.sort_rules", 14),
+            _ => ("order_sort_name", "order.sort_name", 16),
+        };
+        if (OrderTerminalSkin.Tool(face.Tool(0), u, sortIcon, L(sortTip), iconSize))
+        {
+            _patternSort = OrderPatternSorting.Next(_patternSort, RuleSortProvider != null);
+            _patternDescending = _patternSort == OrderPatternSort.StoredAmount;
             changed = true;
         }
         if (OrderTerminalSkin.Tool(face.Tool(1), u, _patternDescending ? "order_sort_descending" : "order_sort_ascending",
@@ -132,8 +137,10 @@ internal sealed partial class NeiWindow
             _patternScrollRow = 0;
         }
 
+        var ruleSort = _patternSort == OrderPatternSort.Rules ? RuleSortProvider : null;
         var rows = _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock, _patternSearch,
-            _patternSort, _patternDescending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get);
+            _patternSort, _patternDescending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
+            ruleSort, ruleSort != null ? _catalog.BrowseItems : null);
         if (_managedPattern != null)
         {
             var managed = rows.FirstOrDefault(row => SameId(row.OutputId, _managedPattern));

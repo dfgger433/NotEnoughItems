@@ -51,6 +51,7 @@
   "order.search_hint": "Search by output, recipe or source. Use * for an item ID. Ctrl+F focuses search, right-click clears it.",
   "order.no_matches": "No matching patterns",
   "order.sort_name": "Sort by name",
+  "order.sort_rules": "Sort with Inventory Rule Sorter",
   "order.sort_ascending": "Ascending",
   "order.sort_descending": "Descending",
   "order.amount_hint": "Enter how many new items to make. Materials and intermediates you already have count toward the plan.",

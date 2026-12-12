@@ -89,7 +89,7 @@ internal static class ResourcePackTests
         var darkPack = NeiResourcePacks.Discover(plugin, warnings.Add).Find("modernity_dark");
         var darkLayout = NeiResourcePacks.ReadLayout(darkPack, warnings.Add);
         foreach (var (name, resource) in new[] { ("recipe_slot", NeiAssets.RecipeSlotTexture), ("order_sort_name", NeiAssets.Ae2States),
-                     ("order_tool_rail_four", NeiAssets.OrderRail) })
+                     ("order_sort_rules", NeiAssets.Ae2States), ("order_tool_rail_four", NeiAssets.OrderRail) })
         {
             string expectedPath = System.IO.Path.GetFullPath(PackPath("default", NeiAssets.RelativePath(resource)));
             var shared = NeiAssets.FrameSources(name, ModernityFrames.Find(name)!.Value, plugin, false, catalog.Default, defaults, darkPack, darkLayout)

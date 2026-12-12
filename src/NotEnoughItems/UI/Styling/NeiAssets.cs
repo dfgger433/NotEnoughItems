@@ -184,7 +184,7 @@ internal static class NeiAssets
     // comes from a bundled full sheet or from the bundled standalone PNG it replaces.
     internal static bool NeedsDarkPalette(string name) =>
         name is RecipeTabSelected or RecipeTabCandidate or "recipe_slot" or
-            "order_sort_name" or "order_sort_yield" or "order_sort_ascending" or "order_sort_descending" or
+            "order_sort_name" or "order_sort_yield" or "order_sort_rules" or "order_sort_ascending" or "order_sort_descending" or
             "order_reload" or "order_size_small" or "order_size_medium" or "order_size_tall" or
             "order_size_full" or "order_tool_rail_four" ||
         name.StartsWith("scroll_", StringComparison.Ordinal);
