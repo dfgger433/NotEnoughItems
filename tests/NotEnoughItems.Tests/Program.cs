@@ -935,13 +935,19 @@ static void TextureLocations()
     foreach (var (name, atlas, x, y, width, height) in new[]
     {
         ("scroll_horizontal_track", NeiAssets.NeiSprites, 0, 194, 22, 16),
-        ("scroll_vertical_track", NeiAssets.NeiSprites, 58, 190, 16, 22), ("scroll_recipe_track", NeiAssets.NeiSprites, 84, 180, 26, 42),
+        ("scroll_vertical_track", NeiAssets.NeiSprites, 58, 190, 16, 22), ("scroll_recipe_track", NeiAssets.NeiSprites, 58, 190, 16, 22),
         ("scroll_horizontal_thumb", NeiAssets.NeiSprites, 24, 196, 18, 12), ("scroll_vertical_thumb", NeiAssets.NeiSprites, 44, 192, 12, 18)
     })
     {
         Check(ModernityFrames.Find(name) is { } frame && frame.ResourcePath == atlas &&
             (frame.X, frame.Y, frame.Width, frame.Height) == (x, y, width, height), "Incorrect atlas frame: " + name);
     }
+    var recipeTrack = ModernityFrames.Find("scroll_recipe_track")!.Value;
+    Check(ModernityFrames.LegacyBrowseGlyph("scroll_recipe_track") is { X: 192, Y: 161, Width: 16, Height: 22 } &&
+        ModernityFrames.FitsFrameSize("scroll_recipe_track", recipeTrack, 26, 42) &&
+        !ModernityFrames.FitsFrameSize("scroll_recipe_track", recipeTrack, 26, 22) &&
+        NeiAssets.NeedsDarkPalette("scroll_recipe_track"),
+        "Use the empty track for implicit legacy atlas crops, but keep existing explicit overrides and dark recoloring.");
     Check(new[] { "add", "remove" }.All(name => BuiltInControlArt.IsQuantitySymbol(name) && ModernityFrames.Find(name) == null) &&
         !BuiltInControlArt.IsQuantitySymbol("back") && ModernityFrames.Find("small_button") == null &&
         new[] { "back", "previous", "next", "close" }.All(ModernityFrames.HasWidgetBackplate),

@@ -64,7 +64,7 @@
     "checkbox_on_hover": { "texture": "notenoughitems:textures/gui/sprites/toggle_and_radio.png", "srcRect": [22, 40, 22, 12] },
     "scroll_horizontal_track": { "texture": "notenoughitems:textures/gui/sprites/nei_sprites.png", "srcRect": [0, 194, 22, 16] },
     "scroll_vertical_track": { "texture": "notenoughitems:textures/gui/sprites/nei_sprites.png", "srcRect": [58, 190, 16, 22] },
-    "scroll_recipe_track": { "texture": "notenoughitems:textures/gui/sprites/nei_sprites.png", "srcRect": [84, 180, 26, 42] },
+    "scroll_recipe_track": { "texture": "notenoughitems:textures/gui/sprites/nei_sprites.png", "srcRect": [58, 190, 16, 22] },
     "scroll_horizontal_thumb": { "texture": "notenoughitems:textures/gui/sprites/nei_sprites.png", "srcRect": [24, 196, 18, 12] },
     "scroll_vertical_thumb": { "texture": "notenoughitems:textures/gui/sprites/nei_sprites.png", "srcRect": [44, 192, 12, 18] },
     "search_field": { "texture": "notenoughitems:textures/gui/sprites/search_and_tooltip.png", "srcRect": [0, 12, 128, 12] },

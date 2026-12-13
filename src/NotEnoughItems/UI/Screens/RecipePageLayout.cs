@@ -7,7 +7,9 @@ namespace NotEnoughItems;
 /// <summary>Positions the recipe controls and content inside one NEI inspector.</summary>
 internal readonly struct RecipePanelLayout
 {
-    internal const float DiagramInset = 23, ScrollbarAllowance = 17f;
+    internal const float DiagramInset = 23;
+    internal const int ScrollbarWidth = 16, ScrollbarGap = 1;
+    internal const float ScrollbarAllowance = ScrollbarWidth + ScrollbarGap;
     internal readonly Rect Bounds, Frame, Back, Close, TabArea, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
         PageTitle, PreviousPage, NextPage, Content, Catalyst;
     internal readonly int TabsPerPage;

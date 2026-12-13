@@ -76,7 +76,7 @@ internal static class GuiArtworkTests
             ("recipe_tab_candidate", 48, 104, 48, 48, "de80cc8a91e4d9584c811830b817ee9ea31d5691c8f8ffec38848f683d7dd27b"),
             ("scroll_horizontal_track", 0, 194, 22, 16, "65aba1f459b25c16987a3d64c8a9e609b56cd9064cd6b10fbf17defc0cae200c"),
             ("scroll_vertical_track", 58, 190, 16, 22, "d39c596ab48442f1364a3e65ca65311a6ccfecbb31f20bfb971c0c90abf66efd"),
-            ("scroll_recipe_track", 84, 180, 26, 42, "1503b54a9ebd4e09593331617e88349f808402d90138615772822f7aabc13734"),
+            ("scroll_recipe_track", 58, 190, 16, 22, "d39c596ab48442f1364a3e65ca65311a6ccfecbb31f20bfb971c0c90abf66efd"),
             ("scroll_horizontal_thumb", 24, 196, 18, 12, "064544f291e8c19e67b22417033a354a46acd7420355d223da33edd65d36fccf"),
             ("scroll_vertical_thumb", 44, 192, 12, 18, "c07ebc31361a4d6222753de14b4790b1586d398f0942c35dd69ab1a79153bd91"));
 

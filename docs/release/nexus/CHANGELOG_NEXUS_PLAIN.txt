@@ -1,2 +1,2 @@
-The order terminal now remembers the pattern library's sort mode and direction after restarting the game.
-下单终端会自动保存样板库的排序方式和升降序，重启游戏后恢复上次选择。
+Fixed a duplicate thumb on the recipe scrollbar and overlapping text in some item tooltips, including recipe candidate lists.
+修复配方页滚动条出现重复滑块的问题，以及部分物品和配方候选悬浮提示文字重叠的问题。
