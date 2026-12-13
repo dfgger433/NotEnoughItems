@@ -13,6 +13,7 @@ internal sealed partial class NeiWindow
     internal const string OrderAmountControl = "NEI.OrderAmount";
     internal const string OrderSearchControl = "NEI.OrderSearch";
     private readonly OrderPatternQuery _patternQuery = new();
+    private OrderPatternView _orderPatternView;
     private string _patternSearch = string.Empty;
     private readonly ConfigEntry<OrderPatternSort> _patternSort;
     private readonly ConfigEntry<bool> _patternDescending;
@@ -47,12 +48,14 @@ internal sealed partial class NeiWindow
         return next;
     }
 
-    private bool OrderTerminalAtHome => _orderPage == OrderPage.Library && _managedPattern == null;
+    private bool OrderTerminalAtHome => _orderPage == OrderPage.Library && _orderPatternView == OrderPatternView.Terminal && _managedPattern == null;
+    private bool PatternManagementVisible => _orderPatternView == OrderPatternView.Management || _managedPattern != null;
     private bool OrderTextHit(Vector2 local) => _orderTextRect.Contains(local);
 
     private void ResetOrderTerminal()
     {
         _orderPage = OrderPage.Library;
+        _orderPatternView = OrderPatternView.Terminal;
         _orderProduct = _awaitingOrderPattern = _replacePatternKey = _managedPattern = null;
         _orderAmount = "1";
         _confirmPatternDelete = _focusOrderAmount = _dragPatternScroll = false;
@@ -74,6 +77,12 @@ internal sealed partial class NeiWindow
             string managed = _managedPattern;
             _managedPattern = null;
             TraceOrderBack("manage", "library", managed);
+            return true;
+        }
+        if (_orderPatternView == OrderPatternView.Management)
+        {
+            SetOrderPatternView(OrderPatternView.Terminal);
+            TraceOrderBack("management", "library", null);
             return true;
         }
         if (_orderPage == OrderPage.Library) return false;
@@ -101,11 +110,13 @@ internal sealed partial class NeiWindow
 
     private void ReloadOrderPatterns(string source)
     {
+        var view = _orderPatternView;
         if (_orderPatterns == null) _orderPatterns = RecipePatternLibrary.OpenLocal();
         else _orderPatterns.Reload();
         if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.pattern", () =>
             $"phase=load source={source} result={(_orderPatterns.Issues.Count == 0 ? "ok" : "issues")} patterns={_orderPatterns.Patterns.Count} issues={_orderPatterns.Issues.Count}");
         ResetOrderTerminal();
+        _orderPatternView = view;
         RefreshOrderStock();
     }
 
@@ -184,6 +195,13 @@ internal sealed partial class NeiWindow
     {
         _orderTextRect = default;
         if (_orderPage == OrderPage.Library) { DrawPatternLibrary(_orderLibraryLayout); return; }
+        // The catalog can refresh while the amount or plan page is still open.
+        if (_orderProduct is not { } product || _orderPatterns.Resolve(product, _catalog) == null)
+        {
+            ResetOrderTerminal();
+            Status(L("order.pattern_unavailable"));
+            return;
+        }
         if (bounds.width < 156f || bounds.height < 200f) return;
 
         TerminalSkin.Panel(bounds, 2f);

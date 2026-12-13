@@ -7,6 +7,7 @@ using BepInEx.Logging;
 namespace NotEnoughItems;
 
 internal enum OrderPatternSort { Name, StoredAmount, Rules }
+internal enum OrderPatternView { Terminal, Management }
 
 internal static class OrderPatternSorting
 {
@@ -60,6 +61,7 @@ internal sealed class OrderPatternQuery
     private IReadOnlyDictionary<string, double>? _stock;
     private Func<string, string>? _sourceName;
     private OrderPatternRow[] _byName = Array.Empty<OrderPatternRow>();
+    private int _availableCount;
 
     private static readonly ManualLogSource RuleSortLog = Logger.CreateLogSource("NotEnoughItems.OrderSort");
     private RuleSort? _ruleSort;
@@ -72,10 +74,12 @@ internal sealed class OrderPatternQuery
     private PinyinSearch? _pinyin;
     private Func<CatalogItem, string>? _readDescription;
     private OrderPatternSort _sort;
+    private OrderPatternView _view;
     private bool _descending;
     private IReadOnlyList<OrderPatternRow> _result = Array.Empty<OrderPatternRow>();
 
-    internal int TotalCount => _byName.Length;
+    internal int TotalCount => _view == OrderPatternView.Terminal ? _availableCount : _byName.Length;
+    internal bool HasSavedPatterns => _byName.Length != 0;
     internal void InvalidateResults() => _query = null;
 
     // The stock reference is a published snapshot. Querying never walks the player's inventory.
@@ -83,7 +87,7 @@ internal sealed class OrderPatternQuery
         IReadOnlyDictionary<string, double> stock, string? query, OrderPatternSort sort = OrderPatternSort.Name,
         bool descending = false, PinyinSearch? pinyin = null, Func<string, string>? sourceName = null,
         Func<CatalogItem, string>? readDescription = null, RuleSort? ruleSort = null,
-        IReadOnlyList<CatalogItem>? ruleItems = null)
+        IReadOnlyList<CatalogItem>? ruleItems = null, OrderPatternView view = OrderPatternView.Terminal)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (patterns == null) throw new ArgumentNullException(nameof(patterns));
@@ -104,6 +108,7 @@ internal sealed class OrderPatternQuery
             _byName = entries.Values.Select(entry => new OrderPatternRow(entry.Pattern, entry.Stored, catalog, sourceName))
                 .OrderBy(row => row.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(row => row.OutputId, StringComparer.Ordinal).ToArray();
+            _availableCount = _byName.Count(row => row.IsCraftable);
             _patterns = patterns;
             _stock = stock;
             _catalog = catalog;
@@ -128,7 +133,7 @@ internal sealed class OrderPatternQuery
         }
 
         query ??= string.Empty;
-        if (_query == query && _sort == sort && _descending == descending && ReferenceEquals(_pinyin, pinyin) &&
+        if (_query == query && _sort == sort && _view == view && _descending == descending && ReferenceEquals(_pinyin, pinyin) &&
             _readDescription == readDescription) return _result;
         string expression = ToNeiQuery(query);
         IEnumerable<OrderPatternRow> rows = _byName;
@@ -137,6 +142,7 @@ internal sealed class OrderPatternQuery
             _byRules ??= SortByRules(sourceName);
             rows = descending ? _byRules.Take(_rankedCount).Reverse().Concat(_byRules.Skip(_rankedCount)) : _byRules;
         }
+        if (view == OrderPatternView.Terminal) rows = rows.Where(row => row.IsCraftable);
         if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName, readDescription));
         if (sort == OrderPatternSort.StoredAmount)
             // Zero is an actual stock count. Stable sorting keeps the name/ID order for ties.
@@ -146,6 +152,7 @@ internal sealed class OrderPatternQuery
         _result = Array.AsReadOnly(rows.ToArray());
         _query = query;
         _sort = sort;
+        _view = view;
         _descending = descending;
         _pinyin = pinyin;
         _readDescription = readDescription;

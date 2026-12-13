@@ -137,6 +137,11 @@ internal static class MiddleOrderTests
             Check((string?)Call("MiddleOrderItemAt", librarySlot.center) == "item:bulk" &&
                 Call("MiddleOrderItemAt", libraryLayout.Cell(1).center) == null,
                 "A visible pattern slot accepts middle orders while an empty pattern slot does not.");
+            var view = Field("_orderPatternView");
+            view.SetValue(window, Enum.Parse(view.FieldType, "Management"));
+            Check(Call("MiddleOrderItemAt", librarySlot.center) == null &&
+                Call("BackOrderTerminal") is true && view.GetValue(window)!.ToString() == "Terminal",
+                "Management rejects even a stale middle-order hit, and Back returns to the orderable rack.");
 
             Field("_patternSearch").SetValue(window, "private search draft");
             File.WriteAllText(file, "not valid JSON");

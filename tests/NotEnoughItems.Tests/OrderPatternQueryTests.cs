@@ -25,7 +25,8 @@ internal static class OrderPatternQueryTests
         static string SourceName(string owner) => owner == "workshop" ? "Workshop Plus" : owner;
         IReadOnlyList<OrderPatternRow> Rows(string? query = "", OrderPatternSort sort = OrderPatternSort.Name, bool descending = false,
             PinyinSearch? pinyin = null, Func<CatalogItem, string>? readDescription = null) =>
-            projection.GetRows(catalog, patterns, stock, query, sort, descending, pinyin, SourceName, readDescription);
+            projection.GetRows(catalog, patterns, stock, query, sort, descending, pinyin, SourceName, readDescription,
+                view: OrderPatternView.Management);
         void Expect(string query, params string[] ids) => Ids(Rows(query), ids);
 
         // Catalog yields never become stock. Even without inventory, patterns remain searchable and manageable.

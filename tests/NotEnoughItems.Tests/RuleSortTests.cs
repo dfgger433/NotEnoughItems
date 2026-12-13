@@ -132,7 +132,7 @@ internal static class RuleSortTests
         var browseItems = (IReadOnlyList<CatalogItem>)typeof(Catalog).GetProperty("BrowseItems", Instance)!.GetValue(catalog)!;
         IReadOnlyList<OrderPatternRow> Rows(string query = "", bool descending = false) =>
             projection.GetRows(catalog, patterns, stock, query, OrderPatternSort.Rules, descending,
-                ruleSort: adapter, ruleItems: browseItems);
+                ruleSort: adapter, ruleItems: browseItems, view: OrderPatternView.Management);
         void Expect(IReadOnlyList<OrderPatternRow> rows, params string[] expected)
         {
             var actual = rows.Select(row => row.OutputId).ToArray();

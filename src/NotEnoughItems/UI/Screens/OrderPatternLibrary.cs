@@ -78,6 +78,17 @@ internal sealed partial class NeiWindow
             $"phase={phase} result={result} product={NeiDiagnostics.Value(id)} recipe={NeiDiagnostics.Value(recipe)} provider={NeiDiagnostics.Value(provider)}");
     }
 
+    private void SetOrderPatternView(OrderPatternView view)
+    {
+        _orderPatternView = view;
+        _selectedPattern = _managedPattern = null;
+        _confirmPatternDelete = _dragPatternScroll = false;
+        _patternScrollRow = 0;
+        // A click or a shortcut can arrive before the newly selected view has repainted.
+        if (_itemTargets.Count > _firstOrderTarget) _itemTargets.RemoveRange(_firstOrderTarget, _itemTargets.Count - _firstOrderTarget);
+        ClearItemTooltipInput();
+    }
+
     private void DrawPatternLibrary(OrderTerminalLayout face)
     {
         _awaitingOrderPattern = null;
@@ -86,10 +97,18 @@ internal sealed partial class NeiWindow
         var skin = TerminalSkin;
         var e = Event.current;
         skin.Library(face);
-        skin.Caption(face.Title, L("order.library"), 8 * u, bold: true);
+        bool management = _orderPatternView == OrderPatternView.Management;
+        string title = L(management ? "order.manage" : "order.library");
+        skin.Caption(face.Title, title, 8 * u, bold: true);
         if (OrderTerminalSkin.Tool(face.Close, u, "order_close", L(CloseLayerPolicy.TooltipKey(CurrentCloseAction))))
         { CloseCurrentLayer(); return; }
-        if (face.Title.Contains(e.mousePosition)) Tip(L("order.library"), L("order.library_hint"));
+        if (NeiSkin.IconButton(face.ViewSwitch, management ? "back" : "options", L(management ? "order.library" : "order.manage"),
+            backed: true, maxIconSize: 10 * u))
+        {
+            SetOrderPatternView(management ? OrderPatternView.Terminal : OrderPatternView.Management);
+            return;
+        }
+        if (face.Title.Contains(e.mousePosition)) Tip(title, L(management ? "order.manage_hint" : "order.library_hint"));
         _orderTextRect = face.Search;
         if (GUI.GetNameOfFocusedControl() == OrderSearchControl && e.type == EventType.KeyDown &&
             e.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
@@ -144,7 +163,7 @@ internal sealed partial class NeiWindow
         var ruleSort = sort == OrderPatternSort.Rules ? RuleSortProvider : null;
         var rows = _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock, _patternSearch,
             sort, descending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
-            ruleSort, ruleSort != null ? _catalog.BrowseItems : null);
+            ruleSort, ruleSort != null ? _catalog.BrowseItems : null, _orderPatternView);
         if (_managedPattern != null)
         {
             var managed = rows.FirstOrDefault(row => SameId(row.OutputId, _managedPattern));
@@ -162,10 +181,10 @@ internal sealed partial class NeiWindow
             bool hover = rect.Contains(e.mousePosition);
             OrderTerminalSkin.Cell(rect, u, row != null && SameId(row.OutputId, _selectedPattern), hover);
             if (row == null) continue;
-            if (e.type == EventType.Repaint) DrawStorageCell(rect, u, row, hover);
+            if (e.type == EventType.Repaint) DrawStorageCell(rect, u, row, hover, management);
             if (hover && GUI.enabled && e.type == EventType.MouseDown && e.button is 0 or 1 && GUIUtility.hotControl == 0)
             {
-                bool manage = e.button == 1 || !row.IsCraftable;
+                bool manage = management || e.button == 1;
                 _selectedPattern = row.OutputId;
                 e.Use();
                 ClearItemTooltipInput();
@@ -177,7 +196,7 @@ internal sealed partial class NeiWindow
         }
         if (rows.Count == 0)
             skin.Caption(OrderTerminalSkin.Pad(face.Grid, 3 * u), _patternQuery.TotalCount == 0 ?
-                L("order.empty", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)) :
+                (_patternQuery.HasSavedPatterns ? L("order.no_available_patterns") : L("order.empty", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese))) :
                 L(_descriptionIndex.Pending && _patternSearch.Contains('#') ? "catalog.searching_descriptions" : "order.no_matches"), 6 * u, centered: true, wrap: true);
     }
 
@@ -224,21 +243,29 @@ internal sealed partial class NeiWindow
         return false;
     }
 
-    private void DrawStorageCell(Rect rect, float u, OrderPatternRow row, bool hover)
+    private string PatternUnavailableDetails(OrderPatternRow row) => L("order.pattern_placeholder", row.OutputId,
+        row.Pattern.RecipeId, NativeTooltip.SourceName(row.Pattern.Source));
+
+    private void DrawStorageCell(Rect rect, float u, OrderPatternRow row, bool hover, bool management)
     {
+        if (!row.IsCraftable)
+        {
+            TerminalSkin.Caption(rect, "?", 11 * u, centered: true, bold: true);
+            if (hover) Tip(row.DisplayName, PatternUnavailableDetails(row));
+            return;
+        }
         _catalog.TryGetItem(row.OutputId, out var item);
         DrawItemSprite(OrderTerminalSkin.Pad(rect, 3 * u), row.OutputId, item, row.DisplayName, liquid: row.IsLiquid);
-        _itemTargets.Add((rect, row.OutputId, null));
+        if (!management) _itemTargets.Add((rect, row.OutputId, null));
         var stock = new SlotQuantity(row.StoredAmount, row.IsLiquid);
         if (row.StoredAmount > 0)
             OrderTerminalSkin.Badge(rect, u, stock.Fit(value => value.Length <= 5), row.IsLiquid);
-        else if (row.IsCraftable) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
-        else OrderTerminalSkin.Badge(rect, u, "?");
+        else if (!management) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
         if (!hover) return;
-        string info = L("order.stock", stock.FullText);
-        info += "\n" + (row.Recipe?.Name ?? L("order.unresolved", row.Pattern.RecipeId));
-        info += "\n" + L("order.cell_hint");
-        ItemHover(rect, row.DisplayName, item, info, liquidVolume: row.StoredAmount > 0 ? stock.LiquidVolume : null);
+        string info = L("order.stock", stock.FullText) + "\n" + row.Recipe!.Name + "\n" +
+            L(management ? "order.manage_cell_hint" : "order.cell_hint");
+        if (management) Tip(row.DisplayName, info);
+        else ItemHover(rect, row.DisplayName, item, info, liquidVolume: row.StoredAmount > 0 ? stock.LiquidVolume : null);
     }
 
     private void DrawPatternScroll(OrderTerminalLayout face, int count)
@@ -306,7 +333,12 @@ internal sealed partial class NeiWindow
         TerminalSkin.Caption(title, row.DisplayName, 7 * u, centered: true, bold: true);
         var diagram = Rect.MinMaxRect(body.x, title.yMax + u, body.xMax, body.yMax);
         if (row.Recipe != null) DrawPatternStrip(diagram, row.Recipe, id);
-        else TerminalSkin.Caption(diagram, L("order.unresolved", row.Pattern.RecipeId), 6 * u, centered: true, wrap: true);
+        else
+        {
+            string details = PatternUnavailableDetails(row);
+            TerminalSkin.Caption(diagram, details, 6 * u, centered: true, wrap: true);
+            if (diagram.Contains(Event.current.mousePosition)) Tip(row.DisplayName, details);
+        }
         if (NeiSkin.Button(new Rect(area.x, actions.y, half, actions.height), L("order.delete")))
         {
             _confirmPatternDelete = true;

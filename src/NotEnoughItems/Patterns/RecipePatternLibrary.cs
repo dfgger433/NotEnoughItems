@@ -124,6 +124,9 @@ internal sealed class RecipePatternLibrary
     internal RecipePattern? Find(string outputId) => !string.IsNullOrWhiteSpace(outputId) &&
         _byOutput.TryGetValue(outputId.Trim(), out var pattern) ? pattern : null;
 
+    // Availability is a catalog projection, never a storage or migration filter.
+    internal Recipe? Resolve(string outputId, Catalog catalog) => Find(outputId)?.Resolve(catalog);
+
     internal bool Reload()
     {
         lock (StorageGate)

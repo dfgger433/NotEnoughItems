@@ -17,7 +17,7 @@ internal readonly struct OrderTerminalLayout
     private const int ReferenceRows = 3, ReferenceBottom = 99, Margin = 4;
     internal readonly float Unit;
     internal readonly int Rows;
-    internal readonly Rect Bounds, Board, Rail, Title, Search, Close, Grid, Groove;
+    internal readonly Rect Bounds, Board, Rail, Title, Search, ViewSwitch, Close, Grid, Groove;
     internal float Pitch => CellSize * Unit;
     // Only the usable track takes input: its first border texel sits under the Close face.
     internal Rect ScrollHit => new(Groove.center.x - 6 * Unit, Groove.y + Unit, 12 * Unit, Groove.height - 2 * Unit);
@@ -65,7 +65,8 @@ internal readonly struct OrderTerminalLayout
         Rail = new Rect(left - 19 * u, top, 21 * u, RailHeight * u);
         Close = new Rect(left + 119 * u, Bounds.y, 18 * u, 20 * u);
         Title = new Rect(left + 7 * u, top + 2 * u, 46 * u, 15 * u);
-        Search = new Rect(left + 55 * u, top + 3 * u, 62 * u, 12 * u);
+        Search = new Rect(left + 55 * u, top + 3 * u, 46 * u, 12 * u);
+        ViewSwitch = new Rect(left + 103 * u, top + 2 * u, 14 * u, 14 * u);
         Grid = new Rect(left + 7 * u, top + HeaderHeight * u, Columns * CellSize * u, Rows * CellSize * u);
         Groove = new Rect(left + 124 * u, Grid.y, 6 * u, Grid.height);
     }
