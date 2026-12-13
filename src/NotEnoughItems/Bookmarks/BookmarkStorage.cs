@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security;
 using System.Text;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using Newtonsoft.Json;
 
@@ -15,7 +16,7 @@ internal sealed class BookmarkStorage(string directory)
     private readonly string _path = Path.Combine(directory, "bookmarks.json");
     private bool _hasFile, _blocked;
 
-    internal BookmarkBook Load()
+    internal BookmarkBook Load(ConfigFile config)
     {
         try
         {
@@ -25,7 +26,7 @@ internal sealed class BookmarkStorage(string directory)
                 _hasFile = true;
                 return book;
             }
-            return MigrateTextFile() ?? new BookmarkBook();
+            return MigrateConfig(config);
         }
         catch (Exception ex) when (IsStorageError(ex))
         {
@@ -35,15 +36,29 @@ internal sealed class BookmarkStorage(string directory)
         }
     }
 
-    // 0.3.49 only: remove this migration in the next release. The old file is never used for normal reads or writes.
-    private BookmarkBook? MigrateTextFile()
+    private BookmarkBook MigrateConfig(ConfigFile config)
     {
-        if (ReadFile(Path.Combine(directory, "bookmarks.txt")) is not { } data) return null;
         var book = new BookmarkBook();
-        if (!book.LoadStored(data)) throw new InvalidDataException("Invalid bookmarks.txt; the original file was left unchanged.");
-        if (TrySave(book)) return book;
-        _blocked = true; // Do not use the text book as a fallback or save an empty replacement after failure.
-        return null;
+        bool autosave = config.SaveOnConfigSet;
+        config.SaveOnConfigSet = false; // Do not persist the temporary legacy binding.
+        try
+        {
+            var legacy = config.Bind("Bookmarks", "Entries", string.Empty);
+            if (legacy.Value.Length == 0)
+            {
+                config.Remove(legacy.Definition);
+                return book;
+            }
+            if (!book.LoadStored(legacy.Value))
+                throw new InvalidDataException("Invalid [Bookmarks] Entries; the original config entry was left unchanged.");
+            if (!TrySave(book)) return book;
+            config.Remove(legacy.Definition);
+            if (autosave)
+                try { config.Save(); }
+                catch (Exception ex) when (IsStorageError(ex)) { Log.LogWarning($"Bookmarks migrated, but config cleanup failed: {ex.Message}"); }
+            return book;
+        }
+        finally { config.SaveOnConfigSet = autosave; }
     }
 
     internal bool TrySave(BookmarkBook book)

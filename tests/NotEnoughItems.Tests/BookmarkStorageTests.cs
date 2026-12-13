@@ -13,7 +13,8 @@ internal static class BookmarkStorageTests
         CheckLocalDirectory();
         MigratesWholeBookWithoutChangingPatterns();
         StartsWithoutDataAndKeepsAnEmptyFile();
-        FailedMigrationPreservesTextFile();
+        ReadsExistingFlatJson();
+        FailedMigrationPreservesConfig();
         DamagedFileIsNotOverwritten();
     }
 
@@ -36,6 +37,7 @@ internal static class BookmarkStorageTests
         original.EnsurePage("独立页");
         original.EnsurePage("空页");
         original.ToggleCompact("空页");
+        original.Add("独立页", "item:before", 1);
         original.Add("独立页", "item:missing", 7, "lot", showQuantity: true);
         var recipe = original.Add("独立页", "recipe/demo/press", 3, "lot", showRecipe: true, productId: "item:panel")!;
         recipe.SupplyOnly = true;
@@ -54,70 +56,98 @@ internal static class BookmarkStorageTests
         requirement.RequirementIsLiquid = true;
         requirement.ShortageOrder = ("item:panel", 2);
         original.SetVariant(requirement, 0, "liquid:water");
+        original.Add("独立页", "item:after", 1);
         string payload = original.Serialize();
         var config = storage.OpenConfig();
-        Open(storage, config); // Bind the rest of the ordinary settings before comparing the config bytes.
         config.Bind("NotEnoughItems", "HistoryStrip", true).Value = false;
-        config.Bind("Bookmarks", "Entries", "").Value = "0:item%3Astale-config";
-        string oldConfig = File.ReadAllText(storage.ConfigPath);
-        File.WriteAllText(storage.LegacyText, payload);
+        config.Bind("Bookmarks", "Entries", "").Value = payload;
+        const string ignoredText = "nei3|P:0:0|E:0::item%3Aignored:1:0:::";
+        File.WriteAllText(storage.LegacyText, ignoredText);
 
-        var migrationConfig = storage.OpenConfig(autosave: false);
-        var window = Open(storage, migrationConfig);
+        var window = Open(storage, storage.OpenConfig());
         string json = File.ReadAllText(storage.Bookmarks);
         var root = JObject.Parse(json);
         Check(Snapshot(window) == payload && BookmarkBook.FromJson(json).Serialize() == payload,
             "Migration and JSON reload preserve the full book, including recipe settings, requirements, snapshots and favorites.");
+        var entries = (JArray)root["entries"]!;
+        var members = (JArray)entries[1]["group"]!;
         Check(json.Contains("\n  \"entries\": [") && json.Contains("旧物品") && json.Contains("独立页") && !json.Contains("%E7") &&
-            (int?)root["entries"]?[0]?["quantity"] == 7 && (string?)root["entries"]?[0]?["id"] == "item:missing" &&
-            (string?)root["entries"]?[1]?["variants"]?["1"] == "item:alternate" && (double?)root["entries"]?[2]?["requirement"]?["amount"] == 1.5,
-            "The file contains indented JSON with native numbers, named fields, and literal Unicode, not a wrapped legacy payload.");
-        Check(File.ReadAllText(storage.LegacyText) == payload && File.ReadAllText(storage.ConfigPath) == oldConfig &&
-            migrationConfig.Bind("Bookmarks", "Entries", "").Value == "0:item%3Astale-config" &&
-            !migrationConfig.Bind("NotEnoughItems", "HistoryStrip", true).Value,
-            "Migration leaves both the original text file and unrelated config untouched.");
+            (int?)root["format"] == 2 && root["groups"] == null && entries.Count == 3 && members.Count == 3 &&
+            (string?)entries[0]["id"] == "item:before" && (string?)entries[2]["id"] == "item:after" &&
+            (string?)entries[1]["uuid"] == "lot" && (bool?)entries[1]["display"]?["chain"] == true &&
+            members.All(row => row["page"] == null && row["group"] == null) &&
+            (int?)members[0]["quantity"] == 7 && (string?)members[0]["id"] == "item:missing" &&
+            (string?)members[1]["variants"]?["1"] == "item:alternate" && (double?)members[2]["requirement"]?["amount"] == 1.5,
+            "Indented JSON nests each group's contents and keeps its position between loose entries.");
+        Check(File.ReadAllText(storage.LegacyText) == ignoredText && !File.ReadAllText(storage.ConfigPath).Contains("Entries =") &&
+            !storage.OpenConfig().Bind("NotEnoughItems", "HistoryStrip", true).Value,
+            "After JSON is created, only the migrated cfg entry is removed; TXT and other settings remain unchanged.");
 
-        root["entries"]![0]!["quantity"] = 12;
+        members[0]["quantity"] = 12;
         File.WriteAllText(storage.Bookmarks, root.ToString());
+        storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = "0:item%3Astale-config";
         window = Open(storage, storage.OpenConfig());
         Toggle(window, "item:new");
         string saved = File.ReadAllText(storage.Bookmarks);
-        Check((int?)JObject.Parse(saved)["entries"]?[0]?["quantity"] == 12 &&
+        Check((int?)JObject.Parse(saved)["entries"]?[1]?["group"]?[0]?["quantity"] == 12 &&
             Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window) && File.ReadAllText(patterns) == emptyPatterns &&
-            File.ReadAllText(storage.LegacyText) == payload, "JSON wins over old text; subsequent edits persist only in JSON.");
+            File.ReadAllText(storage.LegacyText) == ignoredText && File.ReadAllText(storage.ConfigPath).Contains("item%3Astale-config"),
+            "JSON wins over old cfg and text; subsequent edits persist only in JSON.");
     }
 
     private static void StartsWithoutDataAndKeepsAnEmptyFile()
     {
         using var storage = new TestDirectory();
-        storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = "0:item%3Astale-config";
+        Directory.CreateDirectory(storage.Patterns);
+        const string ignoredText = "nei3|P:0:0|E:0::item%3Astale:1:0:::";
+        File.WriteAllText(storage.LegacyText, ignoredText);
         var window = Open(storage, storage.OpenConfig());
-        Check(!Directory.Exists(storage.Patterns) && Snapshot(window) == new BookmarkBook().Serialize(),
-            "Old config is ignored and a clean startup does not create a data directory.");
+        Check(!File.Exists(storage.Bookmarks) && Snapshot(window) == new BookmarkBook().Serialize(),
+            "A text file alone does not populate the book or create JSON.");
         Toggle(window, "item:temporary");
         Toggle(window, "item:temporary");
-        File.WriteAllText(storage.LegacyText, "nei3|P:0:0|E:0::item%3Astale:1:0:::");
+        storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = "0:item%3Astale-config";
         Check(((JArray)JObject.Parse(File.ReadAllText(storage.Bookmarks))["entries"]!).Count == 0 &&
-            Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window),
-            "Removing the final bookmark persists an authoritative empty JSON book, overriding stale text entries.");
+            Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window) && File.ReadAllText(storage.LegacyText) == ignoredText,
+            "Removing the final bookmark persists an empty JSON book and does not revive stale cfg or text entries.");
     }
 
-    private static void FailedMigrationPreservesTextFile()
+    private static void ReadsExistingFlatJson()
+    {
+        using var storage = new TestDirectory();
+        Directory.CreateDirectory(storage.Patterns);
+        const string flat = """
+            {"format":1,"pages":[{"name":"0","display":{}}],"groups":[{"page":"0","id":"stable","display":{"chain":true}}],
+             "entries":[{"page":"0","group":"stable","id":"item:a","quantity":2},{"page":"0","group":"stable","id":"item:b","quantity":3}],
+             "favorites":[],"favoriteRoutes":{},"savedItems":{}}
+            """;
+        File.WriteAllText(storage.Bookmarks, flat);
+        var window = Open(storage, storage.OpenConfig());
+        Check(Snapshot(window).Contains("|G:0:stable:2|") && File.ReadAllText(storage.Bookmarks) == flat,
+            "Existing JSON loads without being rewritten at startup.");
+        Toggle(window, "item:new");
+        var saved = JObject.Parse(File.ReadAllText(storage.Bookmarks));
+        Check((int?)saved["format"] == 2 && (string?)saved["entries"]?[0]?["uuid"] == "stable" &&
+            (int?)saved["entries"]?[0]?["group"]?[1]?["quantity"] == 3,
+            "A subsequent edit saves the existing group and UUID in the new layout.");
+    }
+
+    private static void FailedMigrationPreservesConfig()
     {
         using var storage = new TestDirectory();
         Directory.CreateDirectory(storage.Patterns);
         const string payload = "nei3|P:0:0|G:0:group:0|E:0:group:item%3Alegacy:4:4:::";
         const string damaged = payload + "|broken";
-        File.WriteAllText(storage.LegacyText, damaged);
+        storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = damaged;
         var window = Open(storage, storage.OpenConfig());
         Toggle(window, "item:new");
-        Check(!File.Exists(storage.Bookmarks) && File.ReadAllText(storage.LegacyText) == damaged,
-            "A failed conversion leaves the old data intact without creating a partial JSON file.");
-        File.WriteAllText(storage.LegacyText, payload);
+        Check(!File.Exists(storage.Bookmarks) && File.ReadAllText(storage.ConfigPath).Contains(damaged),
+            "A failed cfg conversion leaves the old data intact without creating a partial JSON file.");
+        storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = payload;
         var expected = new BookmarkBook();
         expected.Load(payload);
         Check(Snapshot(Open(storage, storage.OpenConfig())) == expected.Serialize() && File.Exists(storage.Bookmarks),
-            "A later startup can migrate the text file after it is repaired.");
+            "A later startup can migrate the cfg after it is repaired.");
     }
 
     private static void DamagedFileIsNotOverwritten()
@@ -126,15 +156,16 @@ internal static class BookmarkStorageTests
         Directory.CreateDirectory(storage.Patterns);
         const string text = "nei3|P:0:0|E:0::item%3Abackup:1:0:::";
         File.WriteAllText(storage.LegacyText, text);
+        storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = text;
         foreach (string invalid in new[] { "{", "{\"format\":99}", "{\"format\":1,\"format\":1}",
             new BookmarkBook().ToJson().Replace("\"pages\": []", "\"pages\": [false]") })
         {
             File.WriteAllText(storage.Bookmarks, invalid);
             var window = Open(storage, storage.OpenConfig());
-            Check(Snapshot(window) == new BookmarkBook().Serialize(), "Invalid JSON must not fall back to the old text file.");
+            Check(Snapshot(window) == new BookmarkBook().Serialize(), "Invalid JSON must not fall back to the old cfg or text file.");
             Toggle(window, "item:new");
-            Check(File.ReadAllText(storage.Bookmarks) == invalid && File.ReadAllText(storage.LegacyText) == text,
-                "Invalid active JSON and the old text file must not be overwritten.");
+            Check(File.ReadAllText(storage.Bookmarks) == invalid && File.ReadAllText(storage.LegacyText) == text &&
+                File.ReadAllText(storage.ConfigPath).Contains(text), "Invalid JSON and both sources of old data must remain intact.");
         }
     }
 

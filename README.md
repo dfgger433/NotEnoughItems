@@ -83,7 +83,7 @@ pwsh -File ./scripts/Release.ps1
 
 所有已编码配方共用 **DLL 旁 `Patterns/` 目录下的 `patterns.json`**，与游戏存档和发布包分开。首次迁移旧样板时会校验旧文件，成功写入单文件库后把旧文件移到 `Patterns/legacy-0.3.7/` 备份，不再读取这些备份。遇到损坏或未知格式时不会强行覆盖；修复后从终端重新载入即可。替换模组导致某份配方变化时，请重新编码该样板。
 
-书签单独保存在同目录的 **`Patterns/bookmarks.json`**。文件是带缩进的 UTF-8 JSON，可用文本编辑器直接查看页名、分组、数量和收藏。仅 0.3.49 在找不到 JSON 时会把同目录的 `bookmarks.txt` 转成 JSON，并原样保留旧文件；之后只读写 JSON，不再从 BepInEx 配置迁移。如果书签还只在旧配置里，先通过 0.3.48 生成文本文件，再升级到 0.3.49。
+书签单独保存在同目录的 **`Patterns/bookmarks.json`**。文件是带缩进的 UTF-8 JSON，每个分组或合成链的 `uuid`、显示设置和 `group` 条目数组放在同一个对象里。已有 JSON 可继续读取，下次保存时会写成新结构。没有 JSON 时，仅从旧 BepInEx 配置的 `[Bookmarks]` → `Entries` 迁移，JSON 写入成功后才清理旧条目；不读取或迁移 `bookmarks.txt`。
 
 ## 使用
 

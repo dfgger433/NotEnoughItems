@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
@@ -8,15 +9,13 @@ namespace NotEnoughItems;
 
 internal sealed partial class BookmarkBook
 {
-    private const int JsonFormat = 1;
+    private const int FlatJsonFormat = 1, JsonFormat = 2;
 
     internal string ToJson() => new JObject
     {
         ["format"] = JsonFormat,
         ["pages"] = new JArray(PageNames.Select(page => new JObject { ["name"] = page, ["display"] = WriteDisplay(GroupState(page, "")) })),
-        ["groups"] = new JArray(Entries.Where(e => e.Group.Length != 0).Select(e => (e.Page, e.Group)).Distinct().Select(key =>
-            new JObject { ["page"] = key.Page, ["id"] = key.Group, ["display"] = WriteDisplay(GroupState(key.Page, key.Group)) })),
-        ["entries"] = new JArray(Entries.Select(WriteJsonEntry)),
+        ["entries"] = new JArray(WriteJsonEntries()),
         ["favorites"] = new JArray(_favorites.OrderBy(id => id, StringComparer.Ordinal)),
         ["favoriteRoutes"] = new JObject(_favoriteRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new JProperty(pair.Key, pair.Value))),
         ["savedItems"] = new JObject(ItemIds(Entries).Distinct(StringComparer.OrdinalIgnoreCase).Where(id => SavedItem(id).HasValue).Select(id =>
@@ -26,6 +25,29 @@ internal sealed partial class BookmarkBook
         }))
     }.ToString(Formatting.Indented) + "\n";
 
+    private IEnumerable<JObject> WriteJsonEntries()
+    {
+        // Position each group at its first member, without separating it from surrounding loose bookmarks.
+        var groups = Entries.Where(entry => entry.Group.Length != 0).ToLookup(entry => (entry.Page, entry.Group));
+        var written = new HashSet<(string Page, string Group)>();
+        foreach (var entry in Entries)
+        {
+            var key = (entry.Page, entry.Group);
+            if (entry.Group.Length == 0)
+            {
+                var row = WriteJsonEntry(entry);
+                row.AddFirst(new JProperty("page", entry.Page));
+                yield return row;
+            }
+            else if (written.Add(key))
+                yield return new JObject
+                {
+                    ["page"] = entry.Page, ["uuid"] = entry.Group, ["display"] = WriteDisplay(GroupState(entry.Page, entry.Group)),
+                    ["group"] = new JArray(groups[key].Select(WriteJsonEntry))
+                };
+        }
+    }
+
     private static JObject WriteDisplay(DisplayState state) => new()
     {
         ["compact"] = state.Compact, ["chain"] = state.Chain, ["collapsed"] = state.Collapsed
@@ -33,8 +55,7 @@ internal sealed partial class BookmarkBook
 
     private static JObject WriteJsonEntry(Entry entry)
     {
-        var row = new JObject { ["page"] = entry.Page, ["id"] = entry.Id, ["quantity"] = entry.Quantity, ["showQuantity"] = entry.ShowQuantity };
-        if (entry.Group.Length != 0) row["group"] = entry.Group;
+        var row = new JObject { ["id"] = entry.Id, ["quantity"] = entry.Quantity, ["showQuantity"] = entry.ShowQuantity };
         if (entry.IsRecipe)
         {
             row["recipe"] = new JObject
@@ -59,7 +80,8 @@ internal sealed partial class BookmarkBook
         using var text = new StringReader(data);
         using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 16 };
         var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
-        if (reader.Read() || JsonInt(root["format"], 1, int.MaxValue) != JsonFormat)
+        int format = JsonInt(root["format"], 1, int.MaxValue);
+        if (reader.Read() || format is not (FlatJsonFormat or JsonFormat))
             throw new InvalidDataException("Unsupported bookmark JSON format.");
 
         var book = new BookmarkBook();
@@ -69,20 +91,8 @@ internal sealed partial class BookmarkBook
             string page = JsonText(row["name"], NameLimit);
             if (!book._pages.TryAdd(page, ReadDisplay(row["display"]))) throw BadJson("duplicate page");
         }
-        foreach (var token in JsonArray(root, "groups"))
-        {
-            var row = JsonObject(token);
-            string page = JsonText(row["page"], NameLimit), group = JsonText(row["id"], NameLimit);
-            if (!book._pages.ContainsKey(page) || !book._groups.TryAdd((page, group), ReadDisplay(row["display"])))
-                throw BadJson("invalid or duplicate group");
-        }
-        foreach (var token in JsonArray(root, "entries"))
-        {
-            var entry = ReadJsonEntry(JsonObject(token));
-            if (!book._pages.ContainsKey(entry.Page) || entry.Group.Length != 0 && !book._groups.ContainsKey((entry.Page, entry.Group)))
-                throw BadJson("entry refers to an unknown page or group");
-            book.Entries.Add(entry);
-        }
+        if (format == FlatJsonFormat) book.ReadFlatJsonEntries(root);
+        else book.ReadGroupedJsonEntries(root);
         foreach (var token in JsonArray(root, "favorites"))
         {
             string id = JsonText(token, IdLimit);
@@ -105,12 +115,58 @@ internal sealed partial class BookmarkBook
         return book;
     }
 
-    private static Entry ReadJsonEntry(JObject row)
+    private void ReadGroupedJsonEntries(JObject root)
+    {
+        foreach (var token in JsonArray(root, "entries"))
+        {
+            var row = JsonObject(token);
+            string page = JsonText(row["page"], NameLimit);
+            if (!_pages.ContainsKey(page)) throw BadJson("entry refers to an unknown page");
+            if (row["uuid"] == null && row["group"] == null)
+            {
+                if (Entries.Count >= Limit) throw BadJson("too many entries");
+                Entries.Add(ReadJsonEntry(row, page, ""));
+                continue;
+            }
+
+            string uuid = JsonText(row["uuid"], NameLimit);
+            var members = JsonArray(row, "group", Limit - Entries.Count);
+            if (row["id"] != null || members.Count == 0 || !_groups.TryAdd((page, uuid), ReadDisplay(row["display"])))
+                throw BadJson("invalid or duplicate group");
+            foreach (var member in members)
+            {
+                var entry = JsonObject(member);
+                if (entry["page"] != null || entry["group"] != null || entry["uuid"] != null) throw BadJson("invalid group member");
+                Entries.Add(ReadJsonEntry(entry, page, uuid));
+            }
+        }
+    }
+
+    // Existing JSON remains readable. It is rewritten in the grouped layout only on a normal save.
+    private void ReadFlatJsonEntries(JObject root)
+    {
+        foreach (var token in JsonArray(root, "groups"))
+        {
+            var row = JsonObject(token);
+            string page = JsonText(row["page"], NameLimit), group = JsonText(row["id"], NameLimit);
+            if (!_pages.ContainsKey(page) || !_groups.TryAdd((page, group), ReadDisplay(row["display"])))
+                throw BadJson("invalid or duplicate group");
+        }
+        foreach (var token in JsonArray(root, "entries"))
+        {
+            var row = JsonObject(token);
+            string page = JsonText(row["page"], NameLimit), group = row["group"] is { } field ? JsonText(field, NameLimit, empty: true) : "";
+            if (!_pages.ContainsKey(page) || group.Length != 0 && !_groups.ContainsKey((page, group)))
+                throw BadJson("entry refers to an unknown page or group");
+            Entries.Add(ReadJsonEntry(row, page, group));
+        }
+    }
+
+    private static Entry ReadJsonEntry(JObject row, string page, string group)
     {
         string id = JsonText(row["id"], IdLimit);
         if (!ValidId(id)) throw BadJson("invalid entry ID");
-        var entry = new Entry(JsonText(row["page"], NameLimit), row["group"] is { } group ? JsonText(group, NameLimit, empty: true) : "",
-            id, JsonInt(row["quantity"], 0, MaximumQuantity)) { ShowQuantity = JsonBool(row["showQuantity"]) };
+        var entry = new Entry(page, group, id, JsonInt(row["quantity"], 0, MaximumQuantity)) { ShowQuantity = JsonBool(row["showQuantity"]) };
         if (row["recipe"] is { } recipe)
         {
             if (!entry.IsRecipe) throw BadJson("recipe settings on a non-recipe entry");
