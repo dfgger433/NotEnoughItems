@@ -164,8 +164,10 @@ internal static class NeiActions
     internal static Vector2 SpawnPosition(Vector2 player, int index, bool vanilla) => vanilla
         ? player : player + new Vector2((index % 7 - 3) * .10f, .4f);
 
-    private static float GetTemporaryBottleCapacity() =>
-        Item.GlobalItems?.TryGetValue(TemporaryBottleId, out var info) == true && info is LiquidItemInfo bottle
+    private static float GetTemporaryBottleCapacity() => LiquidContainerCapacity(TemporaryBottleId);
+
+    private static float LiquidContainerCapacity(string id) =>
+        Item.GlobalItems?.TryGetValue(id, out var info) == true && info is LiquidItemInfo bottle
             ? bottle.capacity : 0f;
 
     private delegate string? PlanSpawn(Body body, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch);
@@ -400,16 +402,26 @@ internal static class NeiActions
             container.CurrentTotal == capacity;
     }
 
-    /// <summary>
-    /// Handles the Cheat-mode click contract used by the item grid without making ItemSlot know game APIs.
-    /// Left click uses the configured quantity, right click gives one. Shift deliberately returns false,
-    /// preserving the original lookup gesture instead of silently giving items.
-    /// </summary>
+    private static int ResolveSlotGiveAmount(int button, int configuredQuantity, double? bookmarkQuantity, bool liquid, bool offline)
+    {
+        if (button == 1 || bookmarkQuantity is not double units) return SlotGiveAmount(button, configuredQuantity);
+        if (!double.IsFinite(units) || units <= 0) return 0;
+        if (liquid)
+        {
+            // Bookmark volumes are mL, whereas a give request counts full containers.
+            float capacity = LiquidContainerCapacity(offline ? TemporaryBottleId : TogetherCheats.LiquidContainerId);
+            if (!float.IsFinite(capacity) || capacity <= 0) return 0;
+            units /= capacity;
+        }
+        return (int)Math.Min(MaxGiveAmount, Math.Ceiling(units));
+    }
+
+    /// <summary>Left-click prefers the bookmark quantity; right-click gives one. Shift keeps the lookup gesture.</summary>
     internal static bool TryHandleGiveFromSlot(CatalogItem entry, int button, bool shift, int configuredQuantity,
-        out string? error, out int dropped, out bool submitted, out bool ivBag)
+        double? bookmarkQuantity, out int amount, out string? error, out int dropped, out bool submitted, out bool ivBag)
     {
         error = null;
-        dropped = 0;
+        amount = dropped = 0;
         submitted = ivBag = false;
         if (button != 0 && button != 1) return false;
         if (shift) return false;
@@ -420,7 +432,8 @@ internal static class NeiActions
             return true;
         }
 
-        int amount = SlotGiveAmount(button, configuredQuantity);
+        amount = ResolveSlotGiveAmount(button, configuredQuantity, bookmarkQuantity, entry.IsLiquid, _enabledSession.Access == CheatAccess.Offline);
+        if (amount == 0) return false;
         error = Give(entry, amount, out dropped, out submitted, out ivBag);
         return true;
     }

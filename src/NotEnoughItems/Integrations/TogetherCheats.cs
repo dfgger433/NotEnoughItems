@@ -15,7 +15,7 @@ namespace NotEnoughItems;
 internal static class TogetherCheats
 {
     private const string AdminCommand = "neiadmin";
-    private const string LiquidContainerId = "saline"; // Vanilla IV bag (not the smaller Ringer's bag).
+    internal const string LiquidContainerId = "saline"; // Vanilla IV bag (not the smaller Ringer's bag).
     private const float QueryInterval = 5f, PermissionLifetime = 12f;
     private static readonly NeiCheatGrants<object> Grants = new();
     private static TogetherCheatApi? _api;
