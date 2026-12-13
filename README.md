@@ -10,7 +10,7 @@ NEI 的本地 BepInEx 移植版。书签与物品目录在原版背包和 Unknow
 
 1. 退出游戏，打开 `NotEnoughItems-<版本>.zip`。包内顶层只有一个 `NotEnoughItems` 文件夹。
 2. 将整个 `NotEnoughItems` 文件夹拖入游戏目录的 `BepInEx/plugins/`。安装好的 DLL 应位于 `BepInEx/plugins/NotEnoughItems/NotEnoughItems.dll`；不用自己建目录，也不要拖入已有的 `NotEnoughItems` 文件夹内。
-3. 升级时先备份配置、自定义语言、材质包和 DLL 旁的 `Patterns/` 样板目录。若手动合并目录，注意不要覆盖想保留的语言文件，也不要在 `plugins/` 的其他位置保留旧版 DLL。
+3. 升级时先备份配置、自定义语言、材质包和 DLL 旁的 `Patterns/` 目录（书签和样板）。若手动合并目录，注意不要覆盖想保留的语言文件，也不要在 `plugins/` 的其他位置保留旧版 DLL。
 
 ## 编译与部署
 
@@ -61,15 +61,15 @@ pwsh -File ./scripts/Release.ps1
 
 从 [Nexus 发布指引](<docs/release/nexus/README.md>)进入，或直接打开 [页面字段与发布前检查](<docs/release/nexus/NEXUS_METADATA.md>)。当前构建的 ZIP 将这套文案放在 `NotEnoughItems/docs/release/nexus/`；配图单独保留在源码树，不在安装 ZIP 中。公开上传前请先核对素材许可与署名。
 
-书签分组的交互以项目随附的 [GTNH 中文维基](https://gtnh.huijiwiki.com/wiki/Not_Enough_Items#分组与合成链) 和 [GTNH NEI 2.9.0 的书签面板](https://github.com/GTNewHorizons/NotEnoughItems/blob/8e1541eab1935a2a261afcabaeb822089a94d86b/src/main/java/codechicken/nei/BookmarkPanel.java) 为参照。书签仍使用本插件的 BepInEx 配置；不直接导入 Minecraft 的物品 ID 或 NBT。
+书签分组的交互以项目随附的 [GTNH 中文维基](https://gtnh.huijiwiki.com/wiki/Not_Enough_Items#分组与合成链) 和 [GTNH NEI 2.9.0 的书签面板](https://github.com/GTNewHorizons/NotEnoughItems/blob/8e1541eab1935a2a261afcabaeb822089a94d86b/src/main/java/codechicken/nei/BookmarkPanel.java) 为参照。不直接导入 Minecraft 的物品 ID 或 NBT。
 
 ## AI 使用与早期版本声明 / AI Use and Early Development Notice
 
 - **AI 使用：** 本模组在开发过程中使用了 AI 工具辅助。AI 辅助不改变第三方代码、素材或依赖的许可与署名要求，详见[第三方鸣谢与许可说明](<docs/THIRD_PARTY_NOTICES.md>)。
-- **早期版本：** 本模组仍处于早期开发阶段，可能存在缺陷或兼容性问题，功能和配置格式也可能随版本变化。建议在试用或升级前备份游戏存档和模组配置（含书签）。
+- **早期版本：** 本模组仍处于早期开发阶段，可能存在缺陷或兼容性问题，功能和配置格式也可能随版本变化。建议在试用或升级前备份游戏存档、模组配置和 `Patterns/` 目录。
 
 - **AI use:** AI tools have been used to assist development of this mod. AI assistance does not change the license or attribution requirements for third-party code, assets, or dependencies. See the [third-party notices](<docs/THIRD_PARTY_NOTICES.md>) for details.
-- **Early development:** This mod is still in early development. Bugs and compatibility issues may occur, and features or configuration formats may change between versions. Back up your game saves and mod configuration (including bookmarks) before trying or updating the mod.
+- **Early development:** This mod is still in early development. Bugs and compatibility issues may occur, and features or configuration formats may change between versions. Back up your game saves, mod configuration and `Patterns/` directory before trying or updating the mod.
 
 ## 样板下单
 
@@ -81,7 +81,9 @@ pwsh -File ./scripts/Release.ps1
 5. 点击计划底部的「取消」放弃这次下单，不改书签。如果要保留目标和缺料，按住 **Shift**，按钮会变为「添加书签」：点击后把要合成的产物作为书签组第一项，后面接当前仍缺的物品、液体和待选的性质／标签需求，只记缺口，不记已经满足或计划生产的数量。它就是普通书签组，可以照常拖动、折叠、启用合成链或删除；页面里已有的同名材料会被并入该组并沿用原书签数量，不会重复添加。待选需求不是实际库存，也不会被当作具体物品刷出。同一产物再次保存时更新原组，不会重复添加；更换数量也会更新原组。
 6. 预览不会消耗材料。确认可制作的计划后才走游戏原生制作流程；仍受游戏解锁、材料、人物状态和联机权限约束。书签合成链原有的 `T` 入口也可以切换清单和依赖树。
 
-所有已编码配方共用 **DLL 同级 `Patterns/` 目录下的 `patterns.json`**，与游戏存档、书签配置和发布包分开。备份或迁移时复制这个文件；从旧版升级前建议备份整个 `Patterns/` 文件夹。首次迁移会校验旧文件，成功写入单文件库后把旧文件移到 `Patterns/legacy-0.3.7/` 备份，不再读取这些备份。遇到损坏或未知格式时不会强行覆盖；修复后从终端重新载入即可。替换模组导致某份配方变化时，请重新编码该样板。
+所有已编码配方共用 **DLL 旁 `Patterns/` 目录下的 `patterns.json`**，与游戏存档和发布包分开。首次迁移旧样板时会校验旧文件，成功写入单文件库后把旧文件移到 `Patterns/legacy-0.3.7/` 备份，不再读取这些备份。遇到损坏或未知格式时不会强行覆盖；修复后从终端重新载入即可。替换模组导致某份配方变化时，请重新编码该样板。
+
+书签单独保存在同目录的 **`Patterns/bookmarks.txt`**。升级后首次启动时，若没有该文件，NEI 会从 BepInEx 配置的 `[Bookmarks]` → `Entries` 迁移书签；写入成功后才清理旧条目。只备份书签或样板时可分别备份对应文件；其他模组设置仍保存在 BepInEx 配置中。
 
 ## 使用
 

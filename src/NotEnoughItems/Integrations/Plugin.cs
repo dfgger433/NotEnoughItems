@@ -396,7 +396,7 @@ public sealed class Plugin : BaseUnityPlugin
             (_toggleBookmarks, "options.keys.toggle_bookmarks")
         };
         _surface = new GameSurface(Logger);
-        _window = new NeiWindow(this, Config);
+        _window = new NeiWindow(this, Config, RecipePatternLibrary.LocalDirectory);
         _tooltipOverlay = gameObject.AddComponent<NeiTooltipOverlay>();
         _tooltipOverlay.Attach(this);
         Instance = this;

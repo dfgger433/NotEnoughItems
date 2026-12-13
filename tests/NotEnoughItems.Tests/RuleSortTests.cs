@@ -239,7 +239,7 @@ internal static class RuleSortTests
     {
         var windowType = nei.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
         var plugin = RuntimeHelpers.GetUninitializedObject(nei.GetType("NotEnoughItems.Plugin", throwOnError: true)!);
-        var window = Activator.CreateInstance(windowType, Instance, null, [plugin, config], null)!;
+        var window = Activator.CreateInstance(windowType, Instance, null, [plugin, config, config.ConfigFilePath + ".data"], null)!;
         var sortMode = windowType.GetField("_catalogSort", Instance)!.GetValue(window)!;
         var value = sortMode.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)!;
         value.SetValue(sortMode, Enum.Parse(value.PropertyType, "Rules"));

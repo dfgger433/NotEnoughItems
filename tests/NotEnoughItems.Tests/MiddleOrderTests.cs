@@ -17,7 +17,7 @@ internal static class MiddleOrderTests
         pluginType.GetField("_active", flags)!.SetValue(plugin, Enum.Parse(pluginType.GetField("_active", flags)!.FieldType, "Inventory"));
         string root = Path.Combine(AppContext.BaseDirectory, "nei-middle-order-" + Guid.NewGuid().ToString("N"));
         var config = new BepInEx.Configuration.ConfigFile(Path.Combine(root, "test.cfg"), false) { SaveOnConfigSet = false };
-        var window = Activator.CreateInstance(type, flags, null, [plugin, config], null)!;
+        var window = Activator.CreateInstance(type, flags, null, [plugin, config, root], null)!;
         object? Call(string name, params object?[] args) => type.GetMethod(name, flags)!.Invoke(window, args);
         FieldInfo Field(string name) => type.GetField(name, flags)!;
         var setSink = assembly.GetType("NotEnoughItems.NeiDiagnostics", true)!

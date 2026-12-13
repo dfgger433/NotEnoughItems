@@ -62,7 +62,7 @@ internal static class PatternOrderTests
         Expect(plan, "Results", "item:gear", 5); Expect(plan, "Surplus", "item:gear", 1);
         Expect(plan, "Surplus", "item:ingot", 2); Expect(plan, "Surplus", "liquid:sludge", 2);
         Expect(plan, "Missing", "item:ore", 3); Expect(plan, "Inputs", "item:tool", 1);
-        VerifyOnlyShiftCancelPersistsShortages(catalog, lib, plan);
+        VerifyOnlyShiftCancelPersistsShortages(catalog, lib, plan, directory);
         Check(onHand["ingot"] == 2 && Rows(plan, "Missing").Length == 1 && Rows(plan, "Links").Any(link =>
             Prop<int?>(link, "ProducerEntryIndex") == Prop<int>(steps[0], "EntryIndex") && Prop<int?>(link, "ConsumerEntryIndex") == Prop<int>(steps[1], "EntryIndex") &&
             Prop<string>(link, "ItemId") == "item:ingot" && Prop<double>(link, "Quantity") == 4), "Shares exact planned allocations, reuses tools, and keeps stock snapshots read-only.");
@@ -129,14 +129,13 @@ internal static class PatternOrderTests
         Check(!Rows(Plan("item:cloth", stock: new() { ["fiber"] = 2 }), "Missing").Any(), "Healthy patterns remain usable after a partial reload.");
     }
 
-    // Use actual allocation results and the built window's normal bookmark config. No GUI event,
+    // Use actual allocation results and the built window's bookmark file. No GUI event,
     // network request or native crafting action is needed to exercise these transitions.
-    private static void VerifyOnlyShiftCancelPersistsShortages(Catalog catalog, object patterns, object oldSnapshot)
+    private static void VerifyOnlyShiftCancelPersistsShortages(Catalog catalog, object patterns, object oldSnapshot, string directory)
     {
-        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(AppContext.BaseDirectory, $"shortage-{Guid.NewGuid():N}.cfg"),
-            saveOnInit: false) { SaveOnConfigSet = false };
+        BepInEx.Configuration.ConfigFile OpenConfig() => new(Path.Combine(directory, "shortage.cfg"), saveOnInit: false) { SaveOnConfigSet = false };
         Type type = PluginType("NeiWindow");
-        object Window() => Activator.CreateInstance(type, Members, null, [null, config], null)!;
+        object Window() => Activator.CreateInstance(type, Members, null, [null, OpenConfig(), directory], null)!;
         var window = Window();
         FieldInfo Field(string name) => type.GetField(name, Members)!;
         object? Get(string name) => Field(name).GetValue(window);
@@ -204,7 +203,7 @@ internal static class PatternOrderTests
         Check(Cancel(true, 6) == "Unchanged" && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1 &&
             Equals(Call(book, "Serialize", new object?[] { null }), beforeFull), "Without an identifiable shortage, keep the existing target group untouched.");
         window = Window();
-        Check(Entries().Length == 2048, "The last successful save, including merged target updates, reloads through the normal bookmark configuration.");
+        Check(Entries().Length == 2048, "The last successful save, including merged target updates, reloads from the bookmark file.");
     }
 
     private static Type PluginType(string name) => typeof(Catalog).Assembly.GetType("NotEnoughItems." + name, true)!;

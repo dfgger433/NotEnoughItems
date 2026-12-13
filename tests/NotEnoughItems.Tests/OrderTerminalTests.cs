@@ -47,7 +47,7 @@ internal static class OrderTerminalTests
         object OpenWindow()
         {
             var config = new ConfigFile(file, saveOnInit: false);
-            var window = Activator.CreateInstance(Window, Instance, null, [null, config], null)!;
+            var window = Activator.CreateInstance(Window, Instance, null, [null, config, file + ".data"], null)!;
             Window.GetField("_ruleSortTried", Instance)!.SetValue(window, true); // No optional sorter in this fixture.
             return window;
         }

@@ -19,7 +19,7 @@ internal static class OrderDiagnosticsTests
         {
             const string target = "item:panel", privateText = "private-text-must-not-appear";
             var config = new BepInEx.Configuration.ConfigFile(Path.Combine(dir.FullName, "test.cfg"), false) { SaveOnConfigSet = false };
-            var window = Activator.CreateInstance(Model("NeiWindow"), Instance, null, [null, config], null)!;
+            var window = Activator.CreateInstance(Model("NeiWindow"), Instance, null, [null, config, dir.FullName], null)!;
             var patterns = Activator.CreateInstance(Model("RecipePatternLibrary"), Instance, null, [dir.FullName], null)!;
             var catalog = new Catalog();
             void Encode(Formula recipe)

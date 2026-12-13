@@ -109,14 +109,15 @@ internal sealed class RecipePatternLibrary
 
     internal RecipePatternLibrary(string directoryPath) => DirectoryPath = directoryPath;
     internal string DirectoryPath { get; }
+    internal static string LocalDirectory => Path.Combine(Path.GetDirectoryName(typeof(RecipePatternLibrary).Assembly.Location)
+        ?? AppContext.BaseDirectory, "Patterns");
     private string LibraryPath => Path.Combine(DirectoryPath, LibraryName);
     internal IReadOnlyList<RecipePattern> Patterns { get; private set; } = Array.Empty<RecipePattern>();
     internal IReadOnlyList<string> Issues { get; private set; } = Array.Empty<string>();
 
     internal static RecipePatternLibrary OpenLocal()
     {
-        var parent = Path.GetDirectoryName(typeof(RecipePatternLibrary).Assembly.Location);
-        var library = new RecipePatternLibrary(Path.Combine(parent ?? AppContext.BaseDirectory, "Patterns"));
+        var library = new RecipePatternLibrary(LocalDirectory);
         library.Reload();
         return library;
     }

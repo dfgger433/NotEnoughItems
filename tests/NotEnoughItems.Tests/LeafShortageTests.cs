@@ -28,7 +28,7 @@ internal static class LeafShortageTests
                 [new("sample"), new("starter", 30, isLiquid: true)]));
 
             var config = new ConfigFile(Path.Combine(directory.FullName, "test.cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-            var window = New("NeiWindow", null, config);
+            var window = New("NeiWindow", null, config, directory.FullName);
             SetField(window, "_catalog", catalog);
             SetField(window, "_orderPatterns", patterns);
             SetField(window, "_orderMode", true);
