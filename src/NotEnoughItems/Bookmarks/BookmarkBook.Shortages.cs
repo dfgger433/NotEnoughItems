@@ -128,7 +128,8 @@ internal sealed partial class BookmarkBook
 
         var leader = FindOrderGroupLeader(target);
         var legacyFirst = leader == null ? Entries.FirstOrDefault(entry => IsOwnedBy(entry, target, orderQuantity)) : null;
-        var ungroupedTarget = leader == null && legacyFirst == null
+        bool createsGroup = leader == null && legacyFirst == null;
+        var ungroupedTarget = createsGroup
             ? Entries.FirstOrDefault(entry => entry.Group.Length == 0 && IsTargetId(entry, target))
             : null;
 
@@ -292,6 +293,7 @@ internal sealed partial class BookmarkBook
         int position = predecessor != null ? Entries.IndexOf(predecessor) + 1 : 0;
         if (position < 0) position = Entries.Count;
         Entries.InsertRange(position, final);
+        if (createsGroup) SetGroupState(page, group, new DisplayState(compact: false, chain: false, collapsed: true));
         return ShortageSyncResult.Changed;
 
         int Quantities(Entry entry) => quantities.TryGetValue(entry, out int quantity) ? quantity : entry.Quantity;

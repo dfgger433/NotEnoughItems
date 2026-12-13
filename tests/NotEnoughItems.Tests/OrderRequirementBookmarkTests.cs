@@ -68,10 +68,11 @@ internal static class OrderRequirementBookmarkTests
                 "The saved group has one concrete shortage and three unresolved requirements, plus the target bookmark.");
             string savedGroup = Prop<string>(entries[0], "Group");
             Check(savedGroup.Length > 0 && Prop<string>(entries[0], "Id") == Target && Field<int>(entries[0], "Quantity") == Quantity &&
-                !(bool)Call(savedBook, "IsCollapsed", Page, savedGroup)! && entries.All(entry =>
+                entries.All(entry =>
                 Field<string>(entry, "Page") == Page && Prop<string>(entry, "Group") == savedGroup &&
                 Prop<bool>(entry, "ShowQuantity") && Equals(Prop<object>(entry, "ShortageOrder"), null)),
-                "The target leads one ordinary expanded group and every visible quantity belongs to it.");
+                "The target leads one ordinary group and every saved quantity belongs to it.");
+            Check((bool)Call(savedBook, "IsCollapsed", Page, savedGroup)!, "The group's collapsed state survives reloading.");
             var resin = entries.Single(entry => Prop<string>(entry, "Id") == "liquid:audit-resin");
             Check(Field<int>(resin, "Quantity") == 21,
                 "The concrete shortage is 20.5 mL rounded up to 21 mL, not a bottle count.");

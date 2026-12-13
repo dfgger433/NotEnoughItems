@@ -37,11 +37,12 @@ internal static class OrderShortageBookmarkTests
             "Only the missing material is added; the existing bookmark is reused in place.");
         Check(book.GetShortagePage(Target, 3) == "work" && book.GetShortageCounts(Target, 3) == (2, 0),
             "The group is found by its target bookmark, and counts exclude the target itself.");
-        Check(!book.IsCollapsed("work", group.Group), "An ordinary bookmark group keeps the normal expanded state.");
+        Check(book.IsCollapsed("work", group.Group) && !book.IsCollapsed("work"),
+            "A new shortage group starts collapsed without collapsing its bookmark page.");
 
-        var reloaded = new BookmarkBook();
-        Check(reloaded.Load(book.Serialize()) && reloaded.Entries[0].Id == Target &&
-            reloaded.GetShortageCounts(Target, 3) == (2, 0), "The target-first group survives a save and reload.");
+        var reloaded = BookmarkBook.FromJson(book.ToJson());
+        Check(reloaded.Entries[0].Id == Target && reloaded.GetShortageCounts(Target, 3) == (2, 0) &&
+            reloaded.IsCollapsed("work", group.Group), "The target-first group stays collapsed after saving and reloading.");
         Check(reloaded.SyncOrderShortages("other", Target, 3, [Item("item:resin", 5), Item("item:pin", 2)]) == Unchanged,
             "Re-running the same order is idempotent, regardless of the preferred page.");
     }
@@ -52,6 +53,7 @@ internal static class OrderShortageBookmarkTests
         Check(book.SyncOrderShortages("work", Target, 3, [Item("item:nut", 2), Item("item:pin", 5)]) == Changed,
             "Create the order group.");
         string group = book.Entries[0].Group;
+        Check(book.ToggleCollapsed("work", group) && !book.IsCollapsed("work", group), "The player can expand the order group.");
         string payload = book.Serialize();
         Check(book.SyncOrderShortages("work", Target, 3, [Item("item:pin", 5), Item("item:nut", 2)]) == Unchanged &&
             book.Serialize() == payload, "An unchanged bill does not reorder or duplicate the group.");
@@ -63,6 +65,7 @@ internal static class OrderShortageBookmarkTests
             "A different order quantity updates the same target group and its material amounts instead of adding another group.");
         Check(book.Entries.Count(entry => entry.Id == "item:pin") == 1,
             "A material that already exists in the group is merged, not duplicated.");
+        Check(!book.IsCollapsed("work", group), "Updating quantities does not re-collapse a group the player expanded.");
     }
 
     private static void ManualGroupLeaderIsUpdatedWithoutDuplicates()
@@ -79,6 +82,7 @@ internal static class OrderShortageBookmarkTests
             "Existing materials keep their bookmark and grow to the shortage amount; new materials append to the group.");
         Check(book.Entries.All(entry => entry.Group == "manual"),
             "The order never creates a second special group when a normal target-led group exists.");
+        Check(!book.IsCollapsed("mine", "manual"), "Reusing a manual group preserves its expanded state.");
     }
 
     private static void LegacyGroupsGainTheTargetBookmark()
@@ -95,6 +99,7 @@ internal static class OrderShortageBookmarkTests
             "The hidden shortage marker is no longer needed after conversion to an ordinary group.");
         Check(book.GetShortageCounts(Target, 3) == (1, 0),
             "The migrated group counts its material rows without counting the target.");
+        Check(!book.IsCollapsed("work", "mine"), "Migrating a legacy shortage group preserves its expanded state.");
     }
 
     private static void RequirementSelectionsSurviveRefresh()
