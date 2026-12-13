@@ -12,6 +12,7 @@ internal static class OrderPatternEncodingTests
         ExactShiftShortcut();
         ExplicitRecipeProduct();
         CatalogProductionChoice();
+        CompleteEncoding();
     }
 
     private static void ExactShiftShortcut()
@@ -70,6 +71,52 @@ internal static class OrderPatternEncodingTests
             "A catalog/history slot with a single producer resolves directly and preserves its typed output identity.");
         Check(Resolve("item:dust", bad) == (null, false) && Resolve("item:absent") == (null, false),
             "No candidate or only zero-yield candidates must never select a producer or open the picker.");
+    }
+
+    private static void CompleteEncoding()
+    {
+        const string product = "item:ingot";
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"nei-encode-{Guid.NewGuid():N}"));
+        try
+        {
+            var type = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
+            var config = new BepInEx.Configuration.ConfigFile(Path.Combine(dir.FullName, "test.cfg"), false) { SaveOnConfigSet = false };
+            var window = Activator.CreateInstance(type, flags, null, [null, config, dir.FullName], null)!;
+            FieldInfo Field(string name) => type.GetField(name, flags)!;
+            object? Call(string name, params object?[] args) => type.GetMethod(name, flags)!.Invoke(window, args);
+            void Finish(bool saved) => Call("FinishPatternEncoding", product, saved);
+            bool Open(string field) => (bool)Field(field).GetValue(window)!;
+            var catalog = new Catalog();
+            var recipe = new Formula("smelt", "test", [], [new RecipeOutput("ingot")]);
+            catalog.RegisterRecipe(recipe);
+            Field("_catalog").SetValue(window, catalog);
+            var libraryType = Field("_orderPatterns").FieldType;
+            var library = Activator.CreateInstance(libraryType, flags, null, [dir.FullName], null)!;
+            Field("_orderPatterns").SetValue(window, library);
+            Field("_orderMode").SetValue(window, true);
+
+            Call("Lookup", product, false, null);
+            Finish(false);
+            Check(Open("_open"), "An already saved pattern does not close an ordinary recipe lookup.");
+            Finish(true);
+            Check(!Open("_open") && type.GetProperty("OrderTerminalVisible", flags)!.GetValue(window) is true,
+                "Saving closes the recipe viewer without leaving order mode.");
+
+            Field("_treeOpen").SetValue(window, true);
+            Call("Lookup", product, false, null);
+            Finish(true);
+            Check(!Open("_open") && Open("_treeOpen"), "Saving from the tree returns to it, like closing the recipe viewer manually.");
+
+            Field("_treeOpen").SetValue(window, false);
+            Check(Call("BeginOrderDraft", product, "test")!.ToString() == "ChoosePattern", "An unencoded order opens the viewer.");
+            Check(libraryType.GetMethod("TrySave", flags)!.Invoke(library, [recipe, product, null]) is true, "Save the selected recipe.");
+            Finish(true);
+            Check(!Open("_open") && Field("_orderPage").GetValue(window)!.ToString() == "Amount" &&
+                (string?)Field("_orderProduct").GetValue(window) == product,
+                "Saving the requested pattern closes the viewer and continues to the correct order quantity page.");
+        }
+        finally { dir.Delete(true); }
     }
 
     private static void Check(bool condition, string message)

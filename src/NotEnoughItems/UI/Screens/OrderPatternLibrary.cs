@@ -65,11 +65,19 @@ internal sealed partial class NeiWindow
         _selectedPattern = id;
         TracePatternAction(phase, same ? "exists" : "saved", id, recipe.Id, recipe.Source);
         Status(L(same ? "order.pattern_exists" : "order.saved", Display(id)));
-        if (_open && !_usage && SameId(_awaitingOrderPattern, id) && SameId(_item, id))
+        FinishPatternEncoding(id, saved: !same);
+    }
+
+    private void FinishPatternEncoding(string id, bool saved)
+    {
+        if (!_open) return;
+        if (!_usage && SameId(_awaitingOrderPattern, id) && SameId(_item, id))
         {
             CloseRecipe();
             OpenOrderAmount(id, "encoded");
         }
+        else if (saved && CurrentCloseAction is CloseLayerAction.CloseRecipe or CloseLayerAction.CloseRecipeToTree)
+            CloseCurrentLayer();
     }
 
     private static void TracePatternAction(string phase, string result, string? id, string? recipe = null, string? provider = null)
