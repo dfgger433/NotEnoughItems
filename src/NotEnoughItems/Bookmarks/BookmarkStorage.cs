@@ -2,8 +2,8 @@ using System;
 using System.IO;
 using System.Security;
 using System.Text;
-using BepInEx.Configuration;
 using BepInEx.Logging;
+using Newtonsoft.Json;
 
 namespace NotEnoughItems;
 
@@ -11,50 +11,39 @@ internal sealed class BookmarkStorage(string directory)
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly ManualLogSource Log = Logger.CreateLogSource("NotEnoughItems.Bookmarks");
-    private readonly string _path = Path.Combine(directory, "bookmarks.txt");
+    private const int MaximumBytes = 64 * 1024 * 1024;
+    private readonly string _path = Path.Combine(directory, "bookmarks.json");
     private bool _hasFile, _blocked;
 
-    internal void Load(BookmarkBook book, ConfigFile config)
+    internal BookmarkBook Load()
     {
         try
         {
-            if (ReadFile() is { } data)
+            if (ReadFile(_path) is { } data)
             {
-                if (!book.LoadStored(data)) throw new InvalidDataException("Invalid bookmark data.");
+                var book = BookmarkBook.FromJson(data);
                 _hasFile = true;
+                return book;
             }
+            return MigrateTextFile() ?? new BookmarkBook();
         }
         catch (Exception ex) when (IsStorageError(ex))
         {
             _blocked = true; // An unreadable active file is never treated as absent or overwritten.
-            Log.LogWarning($"Could not load {_path}; bookmark saving is disabled: {ex.Message}");
-            return;
+            Log.LogWarning($"Could not load or migrate bookmarks in {directory}; bookmark saving is disabled: {ex.Message}");
+            return new BookmarkBook();
         }
+    }
 
-        bool autosave = config.SaveOnConfigSet;
-        config.SaveOnConfigSet = false; // Binding the legacy key must not write an empty entry on fresh installs.
-        try
-        {
-            var legacy = config.Bind("Bookmarks", "Entries", string.Empty);
-            if (!_hasFile && legacy.Value.Length != 0)
-            {
-                if (!book.LoadStored(legacy.Value))
-                {
-                    book.Load(legacy.Value); // Keep previously readable records visible without losing damaged ones on disk.
-                    _blocked = true;
-                    Log.LogWarning("Invalid legacy bookmark data in [Bookmarks] Entries; it was not migrated.");
-                    return;
-                }
-                if (!TrySave(book)) return;
-            }
-            config.Remove(legacy.Definition);
-            if (autosave && legacy.Value.Length != 0) config.Save();
-        }
-        catch (Exception ex) when (IsStorageError(ex))
-        {
-            Log.LogWarning($"Could not migrate or remove [Bookmarks] Entries in the config: {ex.Message}");
-        }
-        finally { config.SaveOnConfigSet = autosave; }
+    // 0.3.49 only: remove this migration in the next release. The old file is never used for normal reads or writes.
+    private BookmarkBook? MigrateTextFile()
+    {
+        if (ReadFile(Path.Combine(directory, "bookmarks.txt")) is not { } data) return null;
+        var book = new BookmarkBook();
+        if (!book.LoadStored(data)) throw new InvalidDataException("Invalid bookmarks.txt; the original file was left unchanged.");
+        if (TrySave(book)) return book;
+        _blocked = true; // Do not use the text book as a fallback or save an empty replacement after failure.
+        return null;
     }
 
     internal bool TrySave(BookmarkBook book)
@@ -64,8 +53,8 @@ internal sealed class BookmarkStorage(string directory)
         bool ownsTemp = false;
         try
         {
-            byte[] bytes = Utf8.GetBytes(book.Serialize());
-            if (bytes.Length > BookmarkBook.PayloadLimit) throw new InvalidDataException("Bookmark file is too large.");
+            byte[] bytes = Utf8.GetBytes(book.ToJson());
+            if (bytes.Length > MaximumBytes) throw new InvalidDataException("Bookmark file is too large.");
             Directory.CreateDirectory(directory);
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -91,20 +80,20 @@ internal sealed class BookmarkStorage(string directory)
         }
     }
 
-    private string? ReadFile()
+    private static string? ReadFile(string path)
     {
         FileStream stream;
-        try { stream = File.OpenRead(_path); }
+        try { stream = File.OpenRead(path); }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
         using (stream)
         {
-            if (stream.Length > BookmarkBook.PayloadLimit) throw new InvalidDataException("Bookmark file is too large.");
+            if (stream.Length > MaximumBytes) throw new InvalidDataException("Bookmark file is too large.");
             using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: false);
-            return reader.ReadToEnd();
+            return reader.ReadToEnd().TrimStart('\uFEFF');
         }
     }
 
     private static bool IsStorageError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException or
-        InvalidDataException or DecoderFallbackException or EncoderFallbackException;
+        InvalidDataException or DecoderFallbackException or EncoderFallbackException or JsonException;
 }
