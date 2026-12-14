@@ -1,2 +1,2 @@
-The recipe viewer now closes after successfully saving a pattern. If you chose the recipe for a pending order, the terminal opens the quantity page.
-将配方成功保存为样板后，自动关闭配方界面；如果正在为下单选择配方，则继续进入数量页。
+Bumped the version from 0.3.53 to 0.4.0 and updated the release metadata. No in-game changes.
+版本号从 0.3.53 升至 0.4.0，并同步发布资料；游戏内功能不变。
