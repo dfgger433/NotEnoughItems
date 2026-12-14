@@ -22,8 +22,9 @@ internal sealed class BookmarkStorage(string directory)
         {
             if (ReadFile(_path) is { } data)
             {
-                var book = BookmarkBook.FromJson(data);
+                var book = BookmarkBook.FromJson(data, out bool needsUpgrade);
                 _hasFile = true;
+                if (needsUpgrade) TrySave(book);
                 return book;
             }
             return MigrateConfig(config);

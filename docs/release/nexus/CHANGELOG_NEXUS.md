@@ -4,6 +4,162 @@
 
 ---
 
+## 0.3.53
+
+### English
+
+- The recipe viewer now closes after successfully saving a pattern. If you chose the recipe for a pending order, the terminal opens the quantity page.
+
+### 中文
+
+- 将配方成功保存为样板后，自动关闭配方界面；如果正在为下单选择配方，则继续进入数量页。
+
+## 0.3.52
+
+### English
+
+- New bookmark groups created when saving missing order materials start collapsed. Updating an existing group keeps its current expanded or collapsed state.
+
+### 中文
+
+- 下单时将缺失物品添加到书签，新建的缺料书签组默认收起；更新已有分组时保留其展开或收起状态。
+
+## 0.3.51
+
+### English
+
+- Older bookmark JSON now upgrades to the grouped layout at startup, without requiring a bookmark edit. A failed upgrade leaves the original file intact, and files already in the current format are not rewritten.
+
+### 中文
+
+- 插件启动时自动将旧结构的书签 JSON 转换为按组保存的格式，无需先编辑书签。转换失败时保留原文件，已使用新格式的文件不会重复改写。
+
+## 0.3.50
+
+### English
+
+- Bookmark JSON now keeps each group or crafting chain's UUID, settings, and members together, preserving bookmark order. When JSON is absent, only the old BepInEx config is migrated; `bookmarks.txt` is no longer read.
+
+### 中文
+
+- 书签 JSON 将每个分组或合成链的 UUID、设置和成员保存到同一个对象，保留组内及散项顺序。没有 JSON 时只迁移旧 BepInEx 配置，不再读取 `bookmarks.txt`。
+
+## 0.3.49
+
+### English
+
+- Bookmarks now use indented UTF-8 JSON in `Patterns/bookmarks.json`, with readable pages, quantities, groups, and favorites. This release converts `bookmarks.txt` only if the JSON file is absent, keeps the original text file, and is the last release with text migration.
+
+### 中文
+
+- 书签改用与样板同目录的 `Patterns/bookmarks.json`，以带缩进的 UTF-8 JSON 保存，页名、数量、分组和收藏可直接查看。本版仅在没有 JSON 时转换 `bookmarks.txt`，保留旧文件；下版移除文本迁移入口。
+
+## 0.3.48
+
+### English
+
+- Bookmarks now live in a separate `Patterns/bookmarks.txt` file next to the pattern library. Existing bookmarks migrate automatically from the BepInEx config, preserving pages, groups, and favorites.
+
+### 中文
+
+- 书签改为保存在与样板同目录的独立文件 `Patterns/bookmarks.txt`。升级后首次启动会自动迁移 BepInEx 配置中的既有书签，保留分页、分组和收藏。
+
+## 0.3.47
+
+### English
+
+- In Cheat mode, left-clicking an item bookmark or a crafting chain slot now gives its own quantity, including in pinned chain tooltips. Uncounted bookmarks still use the catalog count, and right-click still gives one. Liquid volumes round up to full bottles or bags. The limit remains 64 items per click.
+
+### 中文
+
+- 作弊模式下，左键点击带数量的物品书签或合成链中的具体物品，按所点格子的数量刷取，固定的合成链提示也适用。未设数量的书签仍用右栏数量，右键仍刷取 1 件。液体按容量向上取整为满瓶或满袋，每次最多刷取 64 件。
+
+## 0.3.46
+
+### English
+
+- Crafting chains now show repeated identical consumables in a step as one slot with the total quantity and shortage status. Independently selectable alternatives and different condition requirements remain separate.
+
+### 中文
+
+- 合成链会把同一步骤中重复的相同消耗材料合成一格，显示总需求量和缺料状态；可单独选择的替代材料和耐久要求不同的材料仍分开显示。
+
+## 0.3.45
+
+### English
+
+- Removing a mod leaves a placeholder in the original bookmark slot, with its quantity, group, and saved item information intact. The bookmark restores automatically when the original item ID is available again.
+- Unavailable encoded patterns stay as placeholders in pattern management and are hidden from the orderable list until they become available again.
+
+### 中文
+
+- 卸载模组后，物品书签会显示为占位符，保留原顺序、数量、分组和已保存的物品信息。重新安装模组且原物品 ID 可用时自动恢复。
+- 不可用的编码样板保留为样板管理中的占位符，不会出现在可下单的样板列表中；原样板重新可用后会自动回到列表。
+
+## 0.3.44
+
+### English
+
+- The recipe viewer now uses the order terminal's narrow track and fixed-height scrollbar thumb. The scrollbar appears only when the recipe content does not fit.
+
+### 中文
+
+- 配方页滚动条改用下单终端同款的窄轨道和固定高度滑块，只在配方内容超出显示区域时显示。
+
+## 0.3.43
+
+### English
+
+- Dropping a new chain's product onto a recipe row in another chain now merges it and its prerequisites at the drop point. Drop on the left bracket to reorder whole chains.
+- Recipes dropped into an existing chain now run only as needed, without adding extra product requests. Collapsed chains no longer show leftover intermediate materials as products.
+
+### 中文
+
+- 修复新建合成链的配方拖入已有合成链时无法合并的问题。拖到配方行会连同前置配方一起插入，拖到左侧括号仍可整组排序。
+- 拖入已有合成链的配方只按需制作，不再额外列为目标产物。折叠合成链时也不再把中间材料的余量当成产物显示。
+
+## 0.3.42
+
+### English
+
+- Fixed a duplicate thumb on the recipe scrollbar. The draggable thumb is centered in the track and keeps its pixel border as it stretches.
+- Fixed overlapping text in some item tooltips when moving the mouse. Item names and descriptions now wrap at the same points as their shadows, including in recipe candidate lists.
+
+### 中文
+
+- 修复配方页滚动条出现重复滑块的问题。可拖动的滑块在轨道中居中显示，拉伸时保留像素边框。
+- 修复部分物品悬浮提示在移动鼠标时文字重叠的问题。物品名和说明与各自的阴影现在同步换行，配方候选提示也一并修复。
+
+## 0.3.41
+
+### English
+
+- The order terminal now remembers the pattern library's sort mode and direction after restarting the game.
+
+### 中文
+
+- 下单终端会自动保存样板库的排序方式和升降序，重启游戏后恢复上次选择。
+
+## 0.3.40
+
+### English
+
+- Fixed vanilla patterns such as the bicycle helmet showing a question mark and reporting an unavailable recipe in the order terminal. Catalog changes no longer invalidate unchanged vanilla recipes, and the previously saved helmet pattern works without re-encoding.
+
+### 中文
+
+- 修复下单终端中自行车头盔等原版样板显示 `?`、提示配方不可用的问题。物品目录变化不再使未改动的原版配方失效，原先保存的头盔样板无需重新编码。
+
+## 0.3.39
+
+### English
+
+- The order terminal can now sort encoded patterns using the active profile from Inventory Rule Sorter when a compatible version is installed.
+
+### 中文
+
+- 下单终端的排序按钮新增 Inventory Rule Sorter 模式。安装兼容版本后，可以按当前规则配置排列已编码的样板。
+
 ## 0.3.38
 
 ### English

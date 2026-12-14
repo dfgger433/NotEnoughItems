@@ -18,6 +18,8 @@ internal sealed partial class NeiWindow
     private float _pageWidth, _pageHeight, _pageIconScale;
     private int _recipeIndex;
     private Vector2 _recipeScroll;
+    private bool _dragRecipeScroll;
+    private float _recipeScrollGrabOffset;
     private readonly RecipeMethodTabPager _methodTabs = new();
     private IReadOnlyList<Recipe> _pageRows = Array.Empty<Recipe>();
     private readonly List<(Rect Row, RecipeActionHits Actions, Recipe Recipe)> _recipeTargets = new();
@@ -121,9 +123,9 @@ internal sealed partial class NeiWindow
         }
         float height = PrepareRecipePage(panel.Content, page, jump >= 0 && delta == 0 && ingredientToExpand >= 0 ? jump : -1);
         // Candidate popups handle input before the inspector. Resolve the favorite
-        // button ahead of paging and Unity's scroll view using the same clipped rect as its tooltip.
+        // button ahead of paging and scrolling using the same clipped rect as its tooltip.
         if (e.type == EventType.ScrollWheel && e.delta.y != 0 && panel.Bounds.Contains(e.mousePosition) &&
-            GUI.enabled && GUIUtility.hotControl == 0 && !HandleRecipeFavoriteWheel(panel.Content, page, e))
+            GUI.enabled && GUIUtility.hotControl == 0 && !_dragRecipeScroll && !HandleRecipeFavoriteWheel(panel.Content, page, e))
         {
             delta = panel.PageWheelDirection(e.mousePosition, e.delta.y, _recipePages.Count, height);
             if (delta != 0)
@@ -132,9 +134,9 @@ internal sealed partial class NeiWindow
                 page = NavigateRecipePage(page, delta);
                 height = PrepareRecipePage(panel.Content, page, -1);
             }
-            else if (panel.OverflowWheelOutsideContent(e.mousePosition, height))
+            else if (panel.CanScrollPage(e.mousePosition, height))
             {
-                const float wheelScrollSpeed = 20f; // Match Unity's scroll view inside the viewport.
+                const float wheelScrollSpeed = 20f;
                 _recipeScroll.y = Mathf.Clamp(_recipeScroll.y + e.delta.y * wheelScrollSpeed, 0f, height - panel.Content.height);
                 e.Use();
             }
@@ -202,6 +204,7 @@ internal sealed partial class NeiWindow
         _recipeIndex = 0;
         _recipeTargets.Clear();
         _recipeScroll = Vector2.zero;
+        _dragRecipeScroll = false;
         CollapseRecipeRequirement();
         ClearSupportedItemsTip();
     }
@@ -359,9 +362,14 @@ internal sealed partial class NeiWindow
     private void DrawRecipePage(Rect viewport, int page, float height)
     {
         var (first, end) = _recipePages.Range(page);
-        float scrollWidth = viewport.width - RecipePanelLayout.ScrollbarAllowance;
-        _recipeScroll = NeiSkin.BeginScrollView(viewport, _recipeScroll, new Rect(0, 0, scrollWidth, height),
-            horizontal: false, vertical: height > viewport.height, recipe: true);
+        var bar = new TerminalScrollGeometry(viewport, height);
+        if (bar.Enabled)
+            _recipeScroll.y = DrawTerminalScrollbar(bar, _recipeScroll.y, ref _dragRecipeScroll, ref _recipeScrollGrabOffset);
+        else _dragRecipeScroll = false;
+
+        Rect clip = RecipePanelLayout.ScrollClip(viewport);
+        GUI.BeginGroup(clip);
+        GUI.BeginGroup(new Rect(0, -_recipeScroll.y, clip.width, Mathf.Max(clip.height, height)));
         try
         {
             Vector2 offset = viewport.position - _recipeScroll;
@@ -370,15 +378,15 @@ internal sealed partial class NeiWindow
                 var plan = _pagePlans[i - first];
                 Rect area = RecipePanelLayout.DiagramArea(viewport, plan.Grid.Plate.y);
                 var row = new Rect(area.x, area.y, area.width, _recipePages.Height(i) + plan.ExtraHeight);
-                if (RecipeListLayout.VisibleHit(row, viewport, offset).height <= 0) continue;
+                if (RecipeListLayout.VisibleHit(row, clip, offset).height <= 0) continue;
                 Recipe recipe = _pageRows[i];
-                DrawRecipeDiagram(area, plan, recipe, viewport, offset);
+                DrawRecipeDiagram(area, plan, recipe, clip, offset);
                 if (_pagedMethod == null) break; // A slot click can open a new lookup on MouseDown.
-                DrawRecipeActions(row, plan.Grid, recipe, viewport, offset);
+                DrawRecipeActions(row, plan.Grid, recipe, clip, offset);
                 if (_pagedMethod == null) break; // The native crafting button can close the inspector.
             }
         }
-        finally { GUI.EndScrollView(); }
+        finally { GUI.EndGroup(); GUI.EndGroup(); }
     }
 
     private void DrawRecipeActions(Rect row, RecipeGridLayout grid, Recipe recipe, Rect viewport, Vector2 offset)
@@ -435,6 +443,7 @@ internal sealed partial class NeiWindow
 
     private bool HandleRecipeFavoriteWheel(Rect viewport, int page, Event e)
     {
+        viewport = RecipePanelLayout.ScrollClip(viewport);
         if (!viewport.Contains(e.mousePosition)) return false;
         Vector2 offset = viewport.position - _recipeScroll;
         var (first, end) = _recipePages.Range(page);

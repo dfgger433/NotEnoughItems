@@ -2,9 +2,9 @@
 
 材质包位于 **插件 DLL 同级**的 `resourcepacks/`。默认亮色 `default` 与 `modernity_dark` 随插件提供。在 **NEI 扳手 → 显示 → UI 材质** 用下拉栏切换；存入 BepInEx 配置的 `[NotEnoughItems]` → `TexturePack`，值为目录 ID。
 
-## 示例：只换配方滚动条滑块
+## 示例：更换终端样式的滚动条滑块
 
-创建下列文件，PNG 为 12×18 像素：
+创建下列文件，PNG 为 12×15 像素。下单终端、配方页和计划物料清单共用此滑块：
 
 ```text
 resourcepacks/my_blue/
@@ -28,9 +28,9 @@ resourcepacks/my_blue/
 ```json
 {
   "images": {
-    "scroll_vertical_thumb": {
+    "order_scroll_thumb": {
       "texture": "notenoughitems:textures/gui/sprites/my_scroll.png",
-      "srcRect": [0, 0, 12, 18]
+      "srcRect": [0, 0, 12, 15]
     }
   }
 }
@@ -41,7 +41,7 @@ resourcepacks/my_blue/
 - `dark` 默认 `false`。设为 `true` 后，实际加载自该包的深色表面使用浅色文字；浅色悬停面仍使用深色文字。回退帧不继承暗色字色，`default` 不启用暗色规则。
 - `images` 的键与支持的帧尺寸以[默认屏幕描述](<../resourcepacks/default/assets/notenoughitems/screens/nei/nei_gui.json>)为准，区分大小写。`texture` 以 `notenoughitems:textures/gui/` 开头，以 `.png` 结尾，路径段用小写 ASCII 字母、数字、`_` 或 `-`。`srcRect` 自 PNG 左上角起算，格式为整数 `[x, y, 宽, 高]`。坐标非负、宽高须与默认帧相同，裁切不得越界。九宫格边框由 NEI 绘制代码固定，不在描述中另设 `border`。
 - 如只替换同路径图集并保持默认裁切，可省略屏幕描述。制作方式页签应和配方面板一起适配：两张 48×47 页签的第 45 行（从 1 起算）为顶边高光，第 46–47 行为面板填充色。
-- 配方滚动条的 `scroll_recipe_track` 默认使用 16×22 的空轨道，不要把滑块画进轨道。旧材质包显式声明的 26×42 轨道仍可读取；可单独用 `scroll_vertical_thumb` 更换可拖动的滑块。
+- 配方页与合成计划共用终端的 `order_scroll_groove_*` 和 `order_scroll_thumb`；旧的 `scroll_recipe_track` 和 `scroll_vertical_thumb` 不再控制配方页。
 
 ## 浏览图标
 

@@ -175,9 +175,11 @@ internal sealed partial class NeiWindow
         float textWidth = width - 2 * pad;
         bool expanded = ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions;
         var tip = items.Tooltip((expanded, _showTooltipId.Value, _showTooltipCategory.Value));
-        var title = NeiSkin.FormatItemText(tip.Name);
-        var body = NeiSkin.FormatItemBody(tip);
-        float nameHeight = Mathf.Min(2 * line, NeiSkin.ItemTextHeight(title.Rich, textWidth));
+        var name = NeiSkin.FormatItemText(tip.Name);
+        var detail = NeiSkin.FormatItemBody(tip);
+        var title = NeiSkin.LayoutItemText(name.Rich, name.Shadow, textWidth);
+        var body = NeiSkin.LayoutItemText(detail.Rich, detail.Shadow, textWidth, description: true);
+        float nameHeight = Mathf.Min(2 * line, title.Height);
         const float footerGap = 4f;
         float available = viewport.height - 2 * pad - 2 * line - 8 - cell;
         var (idHeight, categoryHeight, modHeight) = NeiSkin.ItemFooterHeights(tip, textWidth);
@@ -190,7 +192,7 @@ internal sealed partial class NeiWindow
             if (pinned) ClearSupportedItemsTip();
             return false;
         }
-        float bodyHeight = body.Rich.Length == 0 ? 0f : NeiSkin.ItemTextHeight(body.Rich, textWidth, description: true);
+        float bodyHeight = body.Height;
         float descriptionHeight = Mathf.Min(available - nameHeight - footerHeight, bodyHeight + (bodyHeight > 0f ? 3f : 0f));
         float header = pad + nameHeight + descriptionHeight + line + 4;
         float tail = line + footerHeight + pad + 4;

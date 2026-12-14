@@ -105,12 +105,10 @@ internal static class RecipeListLayoutTests
         Check(panel.PageWheelDirection(panel.Content.center, 3, 4, clipped) == 0 &&
             panel.PageWheelDirection(rim, 3, 4, clipped) == 0);
         Check(panel.PageWheelDirection(panel.Pages.center, 3, 4, clipped) == 1);
-        Check(panel.OverflowWheelOutsideContent(rim, clipped) &&
-            panel.OverflowWheelOutsideContent(gap, clipped) &&
-            !panel.OverflowWheelOutsideContent(panel.Content.center, clipped) &&
-            !panel.OverflowWheelOutsideContent(outside, clipped) &&
-            !panel.OverflowWheelOutsideContent(rim, fits),
-            "An overflowing page scrolls from the frame and gaps, with viewport scrolling handled by Unity.");
+        Check(panel.CanScrollPage(rim, clipped) && panel.CanScrollPage(gap, clipped) &&
+            panel.CanScrollPage(panel.Content.center, clipped) && !panel.CanScrollPage(outside, clipped) &&
+            !panel.CanScrollPage(panel.Close.center, clipped) && !panel.CanScrollPage(rim, fits),
+            "An overflowing page scrolls from the viewport, frame, and gaps, but not outside the panel or over Close.");
         Check(panel.MethodWheelDirection(panel.MethodTitle.center, -3f, 2) == -1 &&
             panel.MethodWheelDirection(panel.NextMethod.center, 3f, 2) == 1,
             "The method row switches one method per vertical wheel event.");

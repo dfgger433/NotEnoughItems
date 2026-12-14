@@ -14,12 +14,12 @@ internal sealed partial class NeiWindow
     internal const string GroupControl = "NEI.BookmarkGroup";
     private readonly Plugin _plugin;
     private readonly Catalog _catalog = Catalog.Shared;
-    private readonly ConfigEntry<string> _saved;
+    private readonly BookmarkStorage _bookmarkStorage;
     private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipCategory;
     private readonly ConfigEntry<bool> _showGrid;
     private readonly ConfigEntry<bool> _showInventoryGrid;
     private readonly ConfigEntry<CatalogSortMode> _catalogSort;
-    private readonly BookmarkBook _book = new();
+    private readonly BookmarkBook _book;
     private readonly List<string> _recent = new();
     private readonly Stack<(string? Item, bool Usage, string? Method, int Index, Vector2 Scroll, string[] Contents,
         RecipeIngredient? Property, int PropertyPage)> _back = new();
@@ -124,10 +124,10 @@ internal sealed partial class NeiWindow
         _skipFocusFrame = true;
     }
 
-    internal NeiWindow(Plugin plugin, ConfigFile config)
+    internal NeiWindow(Plugin plugin, ConfigFile config, string bookmarkDirectory)
     {
         _plugin = plugin;
-        _saved = config.Bind("Bookmarks", "Entries", string.Empty, "Bookmarked item ids and their page names. Managed by NEI.");
+        _bookmarkStorage = new BookmarkStorage(bookmarkDirectory);
         _showHistory = config.Bind("NotEnoughItems", "HistoryStrip", true, "Show recently inspected items in the catalog.");
         _showTooltipId = BindTooltipId(config);
         _showTooltipCategory = BindTooltipCategory(config);
@@ -147,7 +147,7 @@ internal sealed partial class NeiWindow
         _iconSize = LayoutOption("IconSize", 100, 70, 150, "Item icon grid size percentage, independent of UI zoom.");
         _bookmarkX = OffsetOption("BookmarkX"); _bookmarkY = OffsetOption("BookmarkY");
         _catalogX = OffsetOption("CatalogX"); _catalogY = OffsetOption("CatalogY");
-        _book.Load(_saved.Value);
+        _book = _bookmarkStorage.Load(config);
 
         ConfigEntry<int> OffsetOption(string key) => LayoutOption(key, 0, -1000, 1000, "Drag offset in thousandths of the viewport. Managed by NEI.");
 
@@ -370,7 +370,7 @@ internal sealed partial class NeiWindow
         Vector2 local = pointer / Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(local) || CandidatePopupHit(pointer)) return null;
         bool inspector = !_plugin.IsCrafting && ModalOpen && ActiveInspectorHit(local);
-        if (inspector && !OrderTerminalVisible) return null;
+        if (inspector && (!OrderTerminalVisible || PatternManagementVisible)) return null;
         if (inspector && _orderPage == OrderPage.Plan)
             foreach (var target in _planOrderTargets)
                 if (target.Rect.Contains(local)) return target.Id;
@@ -457,6 +457,8 @@ internal sealed partial class NeiWindow
             if (_seenRevision != revision)
             {
                 bool first = _seenRevision < 0;
+                // Enrich legacy saves while their items can still be resolved.
+                if (RefreshSavedBookmarkItems()) _bookmarkStorage.TrySave(_book);
                 _seenRevision = revision;
                 _preferredMaterials = null;
                 _catalogFilterDirty = true;
@@ -587,9 +589,14 @@ internal sealed partial class NeiWindow
         _productionContext++;
         _preferredMaterials = null;
         _favoriteCandidates.Clear();
-        _saved.Value = _book.Serialize();
+        RefreshSavedBookmarkItems();
+        _bookmarkStorage.TrySave(_book);
         InvalidateBookmarkView();
     }
+
+    private bool RefreshSavedBookmarkItems() => _book.UpdateSavedItems(id => _catalog.TryGetItem(id, out var item)
+        ? new BookmarkBook.ItemSnapshot(NativeTooltip.PlainGameText(item.DisplayName), NativeTooltip.SourceName(item.Source))
+        : null);
 
     private void RemoveBookmarkGroup(string group, string source)
     {
@@ -697,7 +704,7 @@ internal sealed partial class NeiWindow
         }
         var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
         if (cell == null) return false;
-        if (withRecipe && cell.Entry.IsRecipe) CopyBookmark(_book.CopyEntry(cell.Entry));
+        if (cell.IsMissingItem || (withRecipe && cell.Entry.IsRecipe)) CopyBookmark(_book.CopyEntry(cell.Entry));
         else
         {
             var single = new BookmarkBook();
@@ -908,6 +915,8 @@ internal sealed partial class NeiWindow
             _planOrderTargets.Clear();
             _itemTargets.Clear(); _recipeTargets.Clear(); ClearBookmarkHits();
             if ((_bookmarkDrag is { } drag && !Input.GetMouseButton(drag.Button)) || !ShowLeft || _plugin.NativePointerActive) _bookmarkDrag = null;
+            if (!Input.GetMouseButton(0) || !_open || _options || _helpOpen || _treeOpen || OrderTerminalVisible || _plugin.IsCrafting)
+                _dragRecipeScroll = false;
             EnsureDiagramRevision();
             AdvanceRecipeCandidates();
             if (_descriptionIndex.Pending && _descriptionIndex.Advance()) InvalidateDescriptionResults();
@@ -951,7 +960,7 @@ internal sealed partial class NeiWindow
             Vector2 pointer = e.mousePosition;
             var planSurface = OrderTerminalVisible && _orderPage == OrderPage.Plan ? _orderPreview :
                 _treeOpen && _treeView == TreeView.Steps ? _chainPreview : null;
-            bool cover = _bookmarkDrag == null && (_dragPatternScroll || OrderLibraryVisible && _sizePressButton >= 0 ||
+            bool cover = _bookmarkDrag == null && (_dragRecipeScroll || _dragPatternScroll || OrderLibraryVisible && _sizePressButton >= 0 ||
                 (OrderTerminalVisible || planSurface != null) && ActiveInspectorHit(pointer) || planSurface?.DragThumb == true);
             if (cover) e.mousePosition = new Vector2(-100000, -100000);
             try

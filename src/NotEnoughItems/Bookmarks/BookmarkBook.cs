@@ -27,7 +27,44 @@ internal sealed partial class BookmarkBook
     private readonly Dictionary<(string Page, string Group), DisplayState> _groups = new();
     private readonly HashSet<string> _favorites = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _favoriteRoutes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ItemSnapshot> _itemSnapshots = new(StringComparer.OrdinalIgnoreCase);
     internal readonly List<Entry> Entries = new();
+
+    internal readonly record struct ItemSnapshot
+    {
+        internal ItemSnapshot(string name, string source) => (Name, Source) = (name, source);
+        internal string Name { get; }
+        internal string Source { get; }
+    }
+
+    internal ItemSnapshot? SavedItem(string id) => _itemSnapshots.TryGetValue(id, out var item) ? item : null;
+
+    internal bool UpdateSavedItems(Func<string, ItemSnapshot?> resolve)
+    {
+        var ids = ItemIds(Entries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        foreach (string id in _itemSnapshots.Keys.Where(id => !ids.Contains(id)).ToArray())
+            changed |= _itemSnapshots.Remove(id);
+        foreach (string id in ids)
+        {
+            if (resolve(id) is not { } item) continue; // A missing item never overwrites its snapshot.
+            var snapshot = new ItemSnapshot(ValidText(item.Name, IdLimit) ? item.Name : id,
+                ValidText(item.Source, IdLimit) ? item.Source : "");
+            if (SavedItem(id) == snapshot) continue;
+            _itemSnapshots[id] = snapshot;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static IEnumerable<string> ItemIds(IEnumerable<Entry> entries)
+    {
+        foreach (var entry in entries)
+        {
+            if (entry.IsRecipe && entry.ProductId is { } product) yield return product;
+            else if (!entry.IsRecipe && !entry.IsRequirement) yield return entry.Id;
+        }
+    }
 
     private readonly struct DisplayState(bool compact, bool chain, bool collapsed)
     {
@@ -66,6 +103,8 @@ internal sealed partial class BookmarkBook
         internal bool ShowQuantity { get; set; } = quantity > 1;
         internal bool LegacyRecipeQuantity { get; set; }
         internal bool IsRecipeCollapsed { get; set; }
+        // A recipe dropped into an active chain supplies its inputs, not a new batch order.
+        internal bool SupplyOnly { get; set; }
         internal string? ProductId { get; set; }
         internal readonly Dictionary<int, string> VariantChoices = new();
         internal IReadOnlyDictionary<int, string> Variants => VariantChoices;
@@ -246,6 +285,7 @@ internal sealed partial class BookmarkBook
         int amount = Math.Clamp(quantity, 0, MaximumQuantity);
         if (!Entries.Contains(entry) || (entry.Quantity == amount && entry.ShowQuantity)) return false;
         entry.ShortageOrder = null; // A manually edited amount must survive future stock refreshes.
+        entry.SupplyOnly = false;
         entry.Quantity = amount;
         entry.ShowQuantity = true;
         return true;
@@ -380,6 +420,9 @@ internal sealed partial class BookmarkBook
     private bool CanChangeState(string page, string group) => group.Length == 0 ? _pages.ContainsKey(page) || EnsurePage(page) :
         Page(page).Any(entry => entry.Group == group);
 
+    private bool HasChainTarget(string page, string group) => IsChainEnabled(page, group) &&
+        Page(page).Any(entry => entry.Group == group && entry.IsRecipe && !entry.SupplyOnly);
+
     // A normal drop joins the target group (creating one if needed). A separate drop inserts outside its entire bracket.
     internal bool Move(Entry source, Entry target, bool reorderOnly, bool before = false, bool separate = false)
     {
@@ -389,9 +432,15 @@ internal sealed partial class BookmarkBook
         if (create)
         {
             target.Group = NewGroup();
+            target.SupplyOnly = false;
             _groups.Add((page, target.Group), GroupState(page, target.Group));
         }
-        source.Group = separate ? "" : target.Group;
+        string destination = separate ? "" : target.Group;
+        if (previousGroup != destination)
+        {
+            source.SupplyOnly = source.IsRecipe && !separate && HasChainTarget(page, destination);
+            source.Group = destination;
+        }
         int previousIndex = Entries.IndexOf(source);
         Entries.RemoveAt(previousIndex);
         int index = separate ? GroupAnchor(target, before) : Entries.IndexOf(target);
@@ -407,6 +456,7 @@ internal sealed partial class BookmarkBook
         string group = entry.Group;
         var remaining = Page(entry.Page).Where(item => item.Group == group && item != entry).ToArray();
         entry.Group = "";
+        entry.SupplyOnly = false;
         if (remaining.Length > 0 && Entries.IndexOf(entry) > Entries.IndexOf(remaining[0]))
         {
             Entries.Remove(entry);
@@ -427,6 +477,8 @@ internal sealed partial class BookmarkBook
         if (oldPage == page && (entireGroup || oldGroup.Length == 0) && Page(page).LastOrDefault() == moved[^1]) return false;
         var state = GroupState(oldPage, oldGroup);
         string group = entireGroup ? oldPage == page ? oldGroup : NewGroup() : "";
+        if (!entireGroup && (oldPage != page || oldGroup != group))
+            source.SupplyOnly = source.IsRecipe && HasChainTarget(page, group);
         foreach (var entry in moved)
         {
             Entries.Remove(entry);
@@ -438,6 +490,29 @@ internal sealed partial class BookmarkBook
         }
         if (entireGroup) SetGroupState(page, group, state);
         PruneGroup(oldPage, oldGroup);
+        return true;
+    }
+
+    // A product carries its prerequisites. Only a drop inside another chain joins
+    // the two brackets; the gutter and ordinary bookmarks are sorting targets.
+    internal bool DropChainProduct(Entry source, Entry target, bool before, bool gutter)
+    {
+        string page = source.Page, group = source.Group;
+        if (group.Length == 0 || source.Page != target.Page || group == target.Group ||
+            !Entries.Contains(source) || !Entries.Contains(target) || !IsChainEnabled(page, group)) return false;
+        if (gutter || target.Group.Length == 0 || !IsChainEnabled(page, target.Group))
+            return MoveGroup(page, group, target, before);
+
+        var moved = Page(page).Where(entry => entry.Group == group).ToArray();
+        bool hasTarget = HasChainTarget(page, target.Group);
+        Entries.RemoveAll(entry => entry.Page == page && entry.Group == group);
+        foreach (var entry in moved)
+        {
+            entry.Group = target.Group;
+            if (hasTarget && entry.IsRecipe) entry.SupplyOnly = true;
+        }
+        Entries.InsertRange(Entries.IndexOf(target) + (before ? 0 : 1), moved);
+        _groups.Remove((page, group));
         return true;
     }
 
@@ -467,6 +542,7 @@ internal sealed partial class BookmarkBook
         {
             if (entry.Group != group) continue;
             entry.Group = "";
+            entry.SupplyOnly = false;
             changed = true;
         }
         if (changed) _groups.Remove((page, group));
@@ -485,7 +561,11 @@ internal sealed partial class BookmarkBook
             entries.Count(entry => entry.Group == group) == end - start + 1) return false;
         group = NewGroup();
         _groups.Add((first.Page, group), GroupState(first.Page, group));
-        for (int i = start; i <= end; i++) entries[i].Group = group;
+        for (int i = start; i <= end; i++)
+        {
+            entries[i].Group = group;
+            entries[i].SupplyOnly = false;
+        }
         NormalizeRuns(first.Page);
         return true;
     }
@@ -502,12 +582,21 @@ internal sealed partial class BookmarkBook
         {
             if (fromStart ? index > end : index < start) return Ungroup(page, group);
             if (fromStart ? index <= start : index >= end) return false;
-            for (int i = fromStart ? start : index + 1; i <= (fromStart ? index - 1 : end); i++) entries[i].Group = "";
+            for (int i = fromStart ? start : index + 1; i <= (fromStart ? index - 1 : end); i++)
+            {
+                entries[i].Group = "";
+                entries[i].SupplyOnly = false;
+            }
         }
         else
         {
             if (fromStart ? index >= start : index <= end) return false;
-            for (int i = fromStart ? index : end + 1; i <= (fromStart ? start - 1 : index); i++) entries[i].Group = group;
+            bool hasTarget = HasChainTarget(page, group);
+            for (int i = fromStart ? index : end + 1; i <= (fromStart ? start - 1 : index); i++)
+            {
+                entries[i].Group = group;
+                entries[i].SupplyOnly = entries[i].IsRecipe && hasTarget;
+            }
         }
         NormalizeRuns(page);
         return true;
@@ -551,7 +640,7 @@ internal sealed partial class BookmarkBook
     }
     internal string CopyPage(string page) => PageNames.Contains(page) ? SerializeCore(Page(page), new[] { page }, false) : "";
 
-    // v3 records: P (page state), G (group state), E (entry), F (favorite); structural fields never contain unescaped delimiters.
+    // v3 records: P (page state), G (group state), E (entry), F (favorite), I (optional item snapshot).
     internal string Serialize(IEnumerable<Entry>? entries = null) => entries == null
         ? SerializeCore(Entries, PageNames, true)
         : SerializeCore(entries, null, false);
@@ -572,7 +661,7 @@ internal sealed partial class BookmarkBook
         foreach (var entry in selected)
         {
             int flags = (entry.ShowRecipe ? 1 : 0) | (entry.LegacyRecipeQuantity ? 2 : 0) | (entry.ShowQuantity ? 4 : 0) |
-                (entry.IsRecipeCollapsed ? 8 : 0) | (entry.IsRequirement ? 16 : 0);
+                (entry.IsRecipeCollapsed ? 8 : 0) | (entry.IsRequirement ? 16 : 0) | (entry.SupplyOnly ? 32 : 0);
             string serializedGroup = entry.Group.Length == 0 ? sharedDefaultGroup ?? "" : entry.Group;
             text.Append("|E:").Append(Escape(entry.Page)).Append(':').Append(Escape(serializedGroup)).Append(':').Append(Escape(entry.Id))
                 .Append(':').Append(Number(entry.Quantity)).Append(':').Append(Number(flags)).Append(':').Append(Escape(entry.ProductId ?? ""))
@@ -585,6 +674,9 @@ internal sealed partial class BookmarkBook
                     .Append(Number(entry.RequirementAmount)).Append(':').Append(Escape(entry.RequirementCondition ?? entry.Id)).Append(':')
                     .Append(entry.RequirementIsLiquid ? "1" : "0");
         }
+        foreach (string id in ItemIds(selected).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (SavedItem(id) is { } item)
+                text.Append("|I:").Append(Escape(id)).Append(':').Append(Escape(item.Name)).Append(':').Append(Escape(item.Source));
         if (fullSave)
         {
             foreach (string favorite in _favorites.OrderBy(id => id, StringComparer.Ordinal)) text.Append("|F:").Append(Escape(favorite));
@@ -597,18 +689,20 @@ internal sealed partial class BookmarkBook
     // Save loading tolerates damaged individual records. Clipboard imports are validated atomically and never merge group IDs.
     internal bool Load(string? data, string? importToPage = null) => importToPage != null ? Import(data, importToPage) : Read(data, null, false);
     internal bool Import(string? data, string? targetPage = null) => Read(data, targetPage, true);
+    internal bool LoadStored(string data) => data == Format || data == PreviousFormat || Read(data, null, false, validateRecords: true);
 
-    private bool Read(string? data, string? targetPage, bool import)
+    private bool Read(string? data, string? targetPage, bool import, bool validateRecords = false)
     {
         if (string.IsNullOrWhiteSpace(data) || data!.Length > PayloadLimit || (targetPage != null && !ValidText(targetPage, NameLimit))) return false;
-        string[] records = data.Split(new[] { '|' }, Limit * 5 + 2);
-        if (records.Length > Limit * 5 + 1) return false;
+        string[] records = data.Split(new[] { '|' }, Limit * 6 + 2);
+        if (records.Length > Limit * 6 + 1) return false;
         bool v3 = records[0] == Format, v2 = records[0] == PreviousFormat;
         if (import && !v3 && !v2) return false;
         var pages = new Dictionary<string, DisplayState>(StringComparer.Ordinal);
         var groups = new Dictionary<(string Page, string Group), DisplayState>();
         var favorites = new HashSet<string>(StringComparer.Ordinal);
         var routes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var snapshots = new Dictionary<string, ItemSnapshot>(StringComparer.OrdinalIgnoreCase);
         var entries = new List<Entry>();
         var legacyKeys = new HashSet<(string Page, string Group, string Id)>();
         for (int i = v3 || v2 ? 1 : 0; i < records.Length; i++)
@@ -642,6 +736,11 @@ internal sealed partial class BookmarkBook
                         valid = current != null;
                         if (current != null) entries.Add(current);
                         break;
+                    case "I":
+                        valid = fields.Length == 4 && Decode(fields[1], IdLimit, out var itemId) &&
+                            Decode(fields[2], IdLimit, out var itemName) && Decode(fields[3], IdLimit, out var itemSource, true) &&
+                            snapshots.Count < Limit && snapshots.TryAdd(itemId, new ItemSnapshot(itemName, itemSource));
+                        break;
                     default:
                         valid = false;
                         break;
@@ -653,12 +752,13 @@ internal sealed partial class BookmarkBook
                 valid = legacy != null && entries.Count < Limit;
                 if (legacy != null && valid && legacyKeys.Add((legacy.Page, legacy.Group, legacy.Id))) entries.Add(legacy);
             }
-            if (import && !valid) return false;
+            if ((import || validateRecords) && !valid) return false;
         }
 
         var liveGroups = entries.Where(entry => entry.Group.Length > 0).Select(entry => (entry.Page, entry.Group)).ToHashSet();
+        var itemIds = ItemIds(entries).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (import && (groups.Keys.Any(key => !liveGroups.Contains(key)) || Entries.Count + entries.Count > Limit ||
-            _favorites.Count + favorites.Count(key => !_favorites.Contains(key)) > Limit)) return false;
+            _favorites.Count + favorites.Count(key => !_favorites.Contains(key)) > Limit || snapshots.Keys.Any(id => !itemIds.Contains(id)))) return false;
         var sourcePages = pages.Keys.Concat(entries.Select(entry => entry.Page)).Distinct(StringComparer.Ordinal).ToArray();
         var targetPages = sourcePages.Select(page => targetPage ?? page).Distinct(StringComparer.Ordinal).ToArray();
         if (import && _pages.Count + targetPages.Count(page => !_pages.ContainsKey(page)) > Limit) return false;
@@ -704,6 +804,8 @@ internal sealed partial class BookmarkBook
             changed = true;
         }
         foreach (string page in touched) RestoreGroupOrder(page);
+        foreach (string id in ItemIds(Entries).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (itemIds.Contains(id) && snapshots.TryGetValue(id, out var item)) changed |= _itemSnapshots.TryAdd(id, item);
         return changed;
     }
 
@@ -723,9 +825,9 @@ internal sealed partial class BookmarkBook
 
     private static Entry? ReadEntry(string[] fields, bool import)
     {
-        if (!Decode(fields[1], NameLimit, out var page) || !Decode(fields[2], NameLimit, out var group, true) ||
+        if (fields.Length < 9 || !Decode(fields[1], NameLimit, out var page) || !Decode(fields[2], NameLimit, out var group, true) ||
             !Decode(fields[3], IdLimit, out var id) || !ValidId(id) || !TryNumber(fields[4], out int quantity) ||
-            quantity > MaximumQuantity || !TryNumber(fields[5], out int flags) || flags > 31 || !Decode(fields[6], IdLimit, out var product, true)) return null;
+            quantity > MaximumQuantity || !TryNumber(fields[5], out int flags) || flags > 63 || !Decode(fields[6], IdLimit, out var product, true)) return null;
         bool isRequirement = (flags & 16) != 0;
         int baseLength = 9 + (isRequirement ? 4 : 0);
         bool hasShortage = fields.Length == baseLength + 2;
@@ -736,11 +838,12 @@ internal sealed partial class BookmarkBook
             LegacyRecipeQuantity = (flags & 2) != 0,
             ShowQuantity = (flags & 4) != 0,
             IsRecipeCollapsed = (flags & 8) != 0,
+            SupplyOnly = (flags & 32) != 0,
             IsRequirement = isRequirement,
             ProductId = product.Length == 0 ? null : product
         };
         if (isRequirement && (entry.IsRecipe || !IsRequirementId(id))) return null;
-        if (!entry.IsRecipe && ((flags & 11) != 0 || product.Length != 0 || (!isRequirement && fields[7].Length != 0) || fields[8].Length != 0)) return null;
+        if (!entry.IsRecipe && ((flags & 11) != 0 || entry.SupplyOnly || product.Length != 0 || (!isRequirement && fields[7].Length != 0) || fields[8].Length != 0)) return null;
         if (fields[7].Length > VariantLimit || fields[8].Length > SlotLimit * 4) return null;
         if (fields[7].Length > 0)
             foreach (string choice in fields[7].Split(','))

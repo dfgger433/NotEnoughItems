@@ -13,7 +13,7 @@ internal sealed partial class NeiWindow
         bool interactive = true, Color? backing = null, string? corner = null, bool diagram = false,
         IReadOnlyList<CatalogItem>? candidates = null, string? candidateRequirement = null, bool iconOnly = false,
         RecipeIngredient? requirementIngredient = null, Action<CatalogItem>? selectCandidate = null,
-        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None)
+        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool missingBookmark = false)
     {
         _catalog.TryGetItem(id, out var item);
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
@@ -37,8 +37,10 @@ internal sealed partial class NeiWindow
         if (backing is { } tint) NeiSkin.BookmarkTint(rect, tint);
         if (alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(rect, alert);
         if (hover || bookmarked || expanded) NeiSkin.Slot(rect, hover, bookmarked || expanded);
-        DrawItemSprite(new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8), result?.BrowseId ?? id,
-            item, iconOnly ? null : title, requirementIngredient, overrideIcon, result?.IsLiquid == true);
+        var artwork = new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8);
+        if (missingBookmark) DrawSprite(artwork, null, Color.white, "?");
+        else DrawItemSprite(artwork, result?.BrowseId ?? id, item, iconOnly ? null : title,
+            requirementIngredient, overrideIcon, result?.IsLiquid == true);
         if (!iconOnly && !string.IsNullOrEmpty(corner)) NeiSkin.Label(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!);
         if (!iconOnly && requirement >= 0)
             NeiSkin.Label(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), expanded ? "−" : "+", TextAnchor.MiddleRight);
@@ -47,7 +49,7 @@ internal sealed partial class NeiWindow
         if (amount is { } quantity) NeiSkin.SlotAmount(rect, quantity);
         if (e.type == EventType.Repaint && absolute.width > 0 && absolute.height > 0)
         {
-            _itemTargets.Add((absolute, id, PropertyQuery(requirementIngredient)));
+            if (!missingBookmark) _itemTargets.Add((absolute, id, PropertyQuery(requirementIngredient)));
             if (hover)
             {
                 if (amount is { Liquid: true } volume)
@@ -141,15 +143,14 @@ internal sealed partial class NeiWindow
         item is { Kind: CatalogItemKind.Item or CatalogItemKind.Liquid, IsVirtual: false } &&
         !id.StartsWith("recipe/", StringComparison.Ordinal);
 
-    private void GiveSlot(CatalogItem item, int button, string source)
+    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null)
     {
         // Catalog, history and item bookmarks stay interactive beside the inspector.
         if (PlayerCamera.main && PlayerCamera.main.dragItem) return;
-        int amount = NeiActions.SlotGiveAmount(button, _spawnAmount.Value);
+        if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, bookmarkQuantity,
+                out int amount, out var error, out int dropped, out bool submitted, out bool ivBag)) return;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("item.action", $"phase=give source={NeiDiagnostics.Value(source)} id={NeiDiagnostics.Value(item.Id)} kind={item.Kind} liquid={item.IsLiquid} button={button} amount={amount}");
-        if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, out var error, out int dropped,
-                out bool submitted, out bool ivBag)) return;
         if (error != null)
         {
             if (NeiDiagnostics.Enabled)

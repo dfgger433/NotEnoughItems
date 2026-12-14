@@ -8,8 +8,7 @@ namespace NotEnoughItems;
 internal readonly struct RecipePanelLayout
 {
     internal const float DiagramInset = 23;
-    internal const int ScrollbarWidth = 16, ScrollbarGap = 1;
-    internal const float ScrollbarAllowance = ScrollbarWidth + ScrollbarGap;
+    internal const float ScrollbarAllowance = TerminalScrollGeometry.LaneWidth;
     internal readonly Rect Bounds, Frame, Back, Close, TabArea, Method, MethodTitle, PreviousMethod, NextMethod, Pages,
         PageTitle, PreviousPage, NextPage, Content, Catalyst;
     internal readonly int TabsPerPage;
@@ -78,6 +77,12 @@ internal readonly struct RecipePanelLayout
     // do not shift the recipe itself when they appear or disappear.
     internal static Rect DiagramArea(Rect viewport, float y) => new(DiagramInset, y, viewport.width - 2f * DiagramInset, 0);
 
+    internal static Rect ScrollClip(Rect viewport)
+    {
+        viewport.width -= ScrollbarAllowance;
+        return viewport;
+    }
+
     // The wheel covers all slots, including empty ones, and both paging arrows.
     internal Rect TabWheelBounds => new(TabArea.xMin - TabButtonWidth, TabArea.yMin,
         TabArea.width + 2 * TabButtonWidth, TabArea.height);
@@ -100,9 +105,8 @@ internal readonly struct RecipePanelLayout
         pageCount > 1 && Bounds.Contains(pointer) && !Back.Contains(pointer) && !Close.Contains(pointer) &&
         (Pages.Contains(pointer) || contentHeight <= Content.height) ? Math.Sign(deltaY) : 0;
 
-    // The scroll view already handles wheel input inside the viewport.
-    internal bool OverflowWheelOutsideContent(Vector2 pointer, float contentHeight) =>
-        contentHeight > Content.height && Bounds.Contains(pointer) && !Content.Contains(pointer) &&
+    internal bool CanScrollPage(Vector2 pointer, float contentHeight) =>
+        contentHeight > Content.height && Bounds.Contains(pointer) &&
         !Back.Contains(pointer) && !Close.Contains(pointer);
 }
 

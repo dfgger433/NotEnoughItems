@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -11,6 +12,8 @@ internal static class TooltipText
     private static readonly Regex Tags = new(@"<(?<tag>/?[a-z]+(?:-[a-z]+)*|#[0-9a-z]+)(?=[\s=/>])(?<args>[^<>]*)>",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Hex = new(@"\A[0-9a-f]+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Only the balanced tags emitted by Format, not literal angle text or TMP input.
+    private static readonly Regex PaintTags = new(@"</?[bi]>|<color=#[0-9A-F]{8}>|</color>", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> GameOnly = new(StringComparer.Ordinal)
     {
         "action", "align", "allcaps", "cspace", "font", "font-weight", "gradient", "indent", "line-height",
@@ -136,6 +139,105 @@ internal static class TooltipText
             if (IsTranslucent(emitted)) shadow.Append("</color>");
             emitted = null;
         }
+    }
+
+    // Decide line breaks once, before the popup is placed. The two IMGUI passes
+    // have different color markup, so their raw string offsets are not interchangeable.
+    internal static (string Rich, string Shadow) Wrap(string rich, string shadow, float width, Func<string, float> measure)
+    {
+        rich = rich.Replace("\r\n", "\n").Replace('\r', '\n');
+        shadow = shadow.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (rich.Length == 0 || measure(rich) <= width) return (rich, shadow);
+
+        string visible = PaintTags.Replace(rich, string.Empty);
+        var offsets = PaintOffsets(rich, visible.Length);
+        int[] elements = StringInfo.ParseCombiningCharacters(visible);
+        var breaks = new List<(int At, int Skip)>();
+        int start = 0;
+        while (start < elements.Length)
+        {
+            int end = start;
+            while (end < elements.Length && visible[elements[end]] != '\n') end++;
+            while (start < end)
+            {
+                // Fit at least one whole text element, even in a very narrow viewport.
+                // Probe locally so a long unbroken paragraph isn't measured all
+                // the way to its end again for every line.
+                int fit = start + 1, high = Math.Min(end, start + 32);
+                while (high < end && Fits(high))
+                {
+                    fit = high;
+                    high = Math.Min(end, high + (high - start));
+                }
+                while (fit < high)
+                {
+                    int mid = fit + (high - fit + 1) / 2;
+                    if (Fits(mid)) fit = mid;
+                    else high = mid - 1;
+                }
+                if (fit == end) break;
+                // Don't rewind across an entire CJK phrase to find a space.
+                int breakAt = fit;
+                while (breakAt > start && InWord(breakAt - 1) && InWord(breakAt)) breakAt--;
+                if (breakAt == start) breakAt = fit;
+                else if (breakAt > start + 1 && visible[elements[breakAt - 1]] is ' ' or '\t') breakAt--;
+                bool space = visible[elements[breakAt]] is ' ' or '\t';
+                breaks.Add((elements[breakAt], space ? 1 : 0));
+                start = space ? breakAt + 1 : breakAt;
+            }
+            start = end + 1;
+        }
+        if (breaks.Count == 0) return (rich, shadow);
+        return (Insert(rich, offsets), Insert(shadow, PaintOffsets(shadow, visible.Length)));
+
+        bool Fits(int until)
+        {
+            var left = offsets[elements[start]];
+            var right = offsets[until == elements.Length ? visible.Length : elements[until]];
+            return measure(left.Open + rich.Substring(left.Index, right.Index - left.Index) + right.Close) <= width;
+        }
+
+        bool InWord(int index)
+        {
+            char c = visible[elements[index]];
+            return c < '\u2e80' && char.IsLetterOrDigit(c);
+        }
+
+        string Insert(string value, (int Index, string Open, string Close)[] map)
+        {
+            var result = new StringBuilder(value.Length + breaks.Count);
+            int previous = 0;
+            foreach (var (at, skip) in breaks)
+            {
+                int next = map[at].Index;
+                result.Append(value, previous, next - previous).Append('\n');
+                previous = next + skip;
+            }
+            return result.Append(value, previous, value.Length - previous).ToString();
+        }
+    }
+
+    // Keep the active styles at each cut so CalcSize always receives balanced markup.
+    private static (int Index, string Open, string Close)[] PaintOffsets(string value, int length)
+    {
+        var map = new (int, string, string)[length + 1];
+        var stack = new Stack<(string, string)>();
+        string open = string.Empty, close = string.Empty;
+        int raw = 0, plain = 0;
+        foreach (Match tag in PaintTags.Matches(value))
+        {
+            while (raw < tag.Index) map[plain++] = (raw++, open, close);
+            if (value[tag.Index + 1] == '/') (open, close) = stack.Pop();
+            else
+            {
+                stack.Push((open, close));
+                open += tag.Value;
+                close = (value[tag.Index + 1] == 'c' ? "</color>" : "</" + value[tag.Index + 1] + ">") + close;
+            }
+            raw += tag.Length;
+        }
+        while (raw <= value.Length) map[plain++] = (raw++, open, close);
+        return map;
     }
 
     private static string? ParseColor(string value)

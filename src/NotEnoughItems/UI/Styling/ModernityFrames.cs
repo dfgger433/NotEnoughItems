@@ -93,8 +93,7 @@ internal static class ModernityFrames
         "checkbox_on" => Checkbox(0, 40),
         "checkbox_on_hover" => Checkbox(22, 40),
         "scroll_horizontal_track" => new Frame(NeiAssets.NeiSprites, 0, 194, 22, 16),
-        // The 26×42 cell next to this frame is a panel mockup with a thumb baked in.
-        "scroll_vertical_track" or "scroll_recipe_track" => new Frame(NeiAssets.NeiSprites, 58, 190, 16, 22),
+        "scroll_vertical_track" => new Frame(NeiAssets.NeiSprites, 58, 190, 16, 22),
         "scroll_horizontal_thumb" => new Frame(NeiAssets.NeiSprites, 24, 196, 18, 12),
         "scroll_vertical_thumb" => new Frame(NeiAssets.NeiSprites, 44, 192, 12, 18),
         // Only the first 36 rows have pixels. The light row at y=24 duplicates y=0.
@@ -191,7 +190,7 @@ internal static class ModernityFrames
         "recipe_tab_selected" => State(NeiAssets.RecipeTabX, NeiAssets.RecipeTabY, NeiAssets.RecipeTabWidth, NeiAssets.RecipeTabHeight),
         "recipe_tab_candidate" => State(NeiAssets.RecipeTabX + NeiAssets.RecipeTabWidth, NeiAssets.RecipeTabY, NeiAssets.RecipeTabWidth, NeiAssets.RecipeTabHeight),
         "scroll_horizontal_track" => State(161, 161, 22, 16),
-        "scroll_vertical_track" or "scroll_recipe_track" => State(192, 161, 16, 22),
+        "scroll_vertical_track" => State(192, 161, 16, 22),
         "scroll_horizontal_thumb" => State(161, 193, 18, 12),
         "scroll_vertical_thumb" => State(192, 192, 12, 18),
         _ => null
@@ -199,7 +198,6 @@ internal static class ModernityFrames
 
     internal static bool FitsFrameSize(string name, Frame baseline, int width, int height) =>
         (width, height) == (baseline.Width, baseline.Height) ||
-        name == "scroll_recipe_track" && (width, height) == (26, 42) || // Explicit overrides from older packs.
         LegacyBrowseGlyph(name) is { } legacy && (width, height) == (legacy.Width, legacy.Height) ||
         FromTabbed(name) is { } tabbed && (width, height) == (tabbed.Width, tabbed.Height);
 

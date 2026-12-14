@@ -23,8 +23,9 @@
     <Compile Include="RecipeListLayoutTests.cs;HistoryCatalogTests.cs;$(NeiSourceDir)UI/Layout/RecipeListLayout.cs;$(NeiSourceDir)UI/Screens/RecipeGridLayout.cs;$(NeiSourceDir)UI/Screens/RecipePageLayout.cs;$(NeiSourceDir)Input/TooltipPlacement.cs" />
     <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)Bookmarks/BookmarkChainDrag.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs;$(NeiSourceDir)Input/TextFocusHandoff.cs;$(NeiSourceDir)Input/CloseLayerPolicy.cs" />
     <Compile Include="ButtonVisualTests.cs;$(NeiSourceDir)UI/Styling/ButtonVisual.cs;$(NeiSourceDir)UI/Styling/ButtonSlicePixels.cs" />
-    <Compile Include="$(NeiSourceDir)UI/Layout/OrderTerminalLayout.cs;$(NeiSourceDir)UI/Layout/PlanScrollGeometry.cs;PlanScrollTests.cs" />
+    <Compile Include="$(NeiSourceDir)UI/Layout/OrderTerminalLayout.cs;$(NeiSourceDir)UI/Layout/TerminalScrollGeometry.cs;PlanScrollTests.cs" />
     <Compile Include="OrderShortageBookmarkTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Shortages.cs" />
+    <Compile Include="MissingBookmarkTests.cs" />
     <Compile Include="LocalizationTests.cs;$(NeiSourceDir)Localization/NeiText.cs" />
     <Compile Include="ResourcePackTests.cs;$(NeiSourceDir)UI/Styling/NeiResourcePacks.cs" />
     <Content Include="../../Lang/en_us.json;../../Lang/zh_cn.json" Link="Lang/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -58,6 +59,8 @@
     <Compile Include="$(NeiSourceDir)Catalog/DescriptionSearchIndex.cs;$(NeiSourceDir)Input/TooltipText.cs" />
     <Compile Include="RecipeMethodsTests.cs;$(NeiSourceDir)Catalog/RecipeMethods.cs;CatalogListingTests.cs;$(NeiSourceDir)Catalog/CatalogListing.cs;RuleSortTests.cs;$(NeiSourceDir)Integrations/RuleSort.cs" />
     <Compile Include="PatternOrderTests.cs;PlanPreviewTests.cs;OrderTerminalTests.cs;OrderToolTests.cs;NativeMissingToolTests.cs;PatternStorageTests.cs;MiddleOrderTests.cs;OrderDiagnosticsTests.cs;FavoriteOrderTests.cs;NativeCampfireFavoritesTests.cs;OrderRequirementBookmarkTests.cs;LeafShortageTests.cs;OrderPatternEncodingTests.cs;OrderPatternQueryTests.cs;$(NeiSourceDir)Patterns/OrderPatternQuery.cs;$(NeiSourceDir)Patterns/RecipePatternLibrary.cs" />
+    <Compile Include="PatternAvailabilityTests.cs" />
+    <Compile Include="BookmarkStorageTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Json.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(SkipRecipeTests)' != 'true'">
     <DefineConstants>$(DefineConstants);RECIPE_TESTS</DefineConstants>

@@ -2,17 +2,17 @@ using UnityEngine;
 
 namespace NotEnoughItems;
 
-/// <summary>Geometry and value mapping for the fixed-height terminal-style plan scrollbar.</summary>
-internal readonly struct PlanScrollGeometry
+/// <summary>Geometry and value mapping for the fixed-height terminal-style scrollbar.</summary>
+internal readonly struct TerminalScrollGeometry
 {
-    internal const float TrackWidth = 6f, HitWidth = 12f, ThumbWidth = 12f, ThumbHeight = 15f;
+    internal const float LaneWidth = 18f, TrackWidth = 6f, HitWidth = 12f, ThumbWidth = 12f, ThumbHeight = 15f;
 
     internal readonly Rect Track, Hit;
     internal readonly float MaxScroll, Scale, FixedThumbHeight;
 
     internal bool Enabled => MaxScroll > 0f;
 
-    internal PlanScrollGeometry(Rect viewport, float contentHeight, float scale = 1f)
+    internal TerminalScrollGeometry(Rect viewport, float contentHeight, float scale = 1f)
     {
         Scale = Mathf.Max(.01f, scale);
         float trackWidth = TrackWidth * Scale;

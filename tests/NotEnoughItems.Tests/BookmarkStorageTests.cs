@@ -13,7 +13,7 @@ internal static class BookmarkStorageTests
         CheckLocalDirectory();
         MigratesWholeBookWithoutChangingPatterns();
         StartsWithoutDataAndKeepsAnEmptyFile();
-        ReadsExistingFlatJson();
+        ConvertsExistingFlatJsonAtStartup();
         FailedMigrationPreservesConfig();
         DamagedFileIsNotOverwritten();
     }
@@ -112,7 +112,7 @@ internal static class BookmarkStorageTests
             "Removing the final bookmark persists an empty JSON book and does not revive stale cfg or text entries.");
     }
 
-    private static void ReadsExistingFlatJson()
+    private static void ConvertsExistingFlatJsonAtStartup()
     {
         using var storage = new TestDirectory();
         Directory.CreateDirectory(storage.Patterns);
@@ -122,14 +122,24 @@ internal static class BookmarkStorageTests
              "favorites":[],"favoriteRoutes":{},"savedItems":{}}
             """;
         File.WriteAllText(storage.Bookmarks, flat);
+        if (OperatingSystem.IsWindows())
+        {
+            using var locked = File.Open(storage.Bookmarks, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var loaded = Open(storage, storage.OpenConfig());
+            Check(Snapshot(loaded).Contains("|G:0:stable:2|") && File.ReadAllText(storage.Bookmarks) == flat &&
+                !Directory.EnumerateFiles(storage.Patterns, "*.tmp").Any(),
+                "A failed replacement keeps the old file and the loaded book intact and cleans up temporary files.");
+        }
         var window = Open(storage, storage.OpenConfig());
-        Check(Snapshot(window).Contains("|G:0:stable:2|") && File.ReadAllText(storage.Bookmarks) == flat,
-            "Existing JSON loads without being rewritten at startup.");
-        Toggle(window, "item:new");
         var saved = JObject.Parse(File.ReadAllText(storage.Bookmarks));
-        Check((int?)saved["format"] == 2 && (string?)saved["entries"]?[0]?["uuid"] == "stable" &&
-            (int?)saved["entries"]?[0]?["group"]?[1]?["quantity"] == 3,
-            "A subsequent edit saves the existing group and UUID in the new layout.");
+        Check(Snapshot(window).Contains("|G:0:stable:2|") && (int?)saved["format"] == 2 &&
+            (string?)saved["entries"]?[0]?["uuid"] == "stable" && (int?)saved["entries"]?[0]?["group"]?[1]?["quantity"] == 3,
+            "Startup converts existing JSON before any edit, preserving the group UUID, settings and members.");
+
+        string current = saved.ToString(Newtonsoft.Json.Formatting.None);
+        File.WriteAllText(storage.Bookmarks, current);
+        Check(Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window) && File.ReadAllText(storage.Bookmarks) == current,
+            "An already converted file is not rewritten on a subsequent startup.");
     }
 
     private static void FailedMigrationPreservesConfig()

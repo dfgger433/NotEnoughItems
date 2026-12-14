@@ -300,6 +300,41 @@ internal static class TooltipSmoke
         if (literal.Plain != "<i>literal</i> <5% <custom>" || literal.Rich != "<\u200Bi>literal<\u200B/i> <5% <custom>" || literal.Shadow != literal.Rich ||
             Format("<noparse><</noparse>i>").Rich != "<\u200Bi>")
             throw new InvalidOperationException("Literal angle text and noparse content must remain readable without starting IMGUI markup.");
+
+        SharedLineBreaks();
+    }
+
+    private static void SharedLineBreaks()
+    {
+        static string Visible(string text) => System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", "");
+        static float Measure(string text) => Visible(text).Split('\n').Max(line => new System.Globalization.StringInfo(line).LengthInTextElements);
+
+        void Expect(string input, int width, string expected)
+        {
+            var text = TooltipText.Format(input, "FFFFFF");
+            var wrapped = TooltipText.Wrap(text.Rich, text.Shadow, width, Measure);
+            if (Visible(wrapped.Rich) != expected || Visible(wrapped.Shadow) != expected)
+                throw new InvalidOperationException($"Tooltip foreground and shadow must wrap together: {wrapped}");
+        }
+
+        Expect("<color=red>甲乙<b>丙丁</b>戊</color><alpha=#88>己庚辛", 3, "甲乙丙\n丁戊己\n庚辛");
+        Expect("<i>abcd efgh</i>\r\n\r\n水<br>盐", 4, "abcd\nefgh\n\n水\n盐");
+        Expect("<color=green>red apple</color>", 6, "red\napple");
+        Expect("短句\n两行\n一二三四五六七八", 4, "短句\n两行\n一二三四\n五六七八");
+        Expect("one two three", 7, "one two\nthree");
+        Expect("<b>abcdefghi</b>", 4, "abcd\nefgh\ni");
+        string line = new string('水', 65);
+        Expect($"<color=red>{line}{line}盐</color>", 65, $"{line}\n{line}\n盐");
+        Expect("水e\u0301\U0001f4a7盐", 1, "水\ne\u0301\n\U0001f4a7\n盐");
+        Expect("<color=red>短</color>名", 2, "短名");
+        Expect("", 1, "");
+
+        var viewport = new Rect(4, 4, 640, 400);
+        var size = new Vector2(380, 120);
+        var first = TooltipPlacement.AtPointer(new Vector2(10.25f, 10.5f), size, viewport);
+        var flipped = TooltipPlacement.AtPointer(new Vector2(630.5f, 390.75f), size, viewport);
+        if (first.x == flipped.x || first.y == flipped.y || first.width != flipped.width || first.height != flipped.height)
+            throw new InvalidOperationException("Moving the pointer across the viewport must only reposition the measured tooltip.");
     }
 
     internal static void Run()

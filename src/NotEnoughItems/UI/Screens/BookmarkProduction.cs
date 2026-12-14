@@ -37,6 +37,7 @@ internal sealed partial class NeiWindow
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.Write("craft.entry", $"phase=click top_up={topUp} group={NeiDiagnostics.Value(group)} cell={(cell == null ? "none" : NeiDiagnostics.Value(cell.Id))} producing={_producing} frame={Time.frameCount}");
         if (group == null) return false;
+        if (cell is { IsMissingItem: true }) { Status(MissingBookmarkDetails(cell.Id)); return true; }
         if (_book.IsCollapsed(_group, group)) cell = null;
         var camera = PlayerCamera.main;
         if (!camera || !camera.body || !_plugin.OverlayActive) return false;
@@ -73,6 +74,7 @@ internal sealed partial class NeiWindow
                 if (target >= 0 && route[target.Value].Recipe is { } recipe && recipe.Outputs.Any(o => SameId(o.BrowseId, cell.Id)))
                 {
                     // For a co-product slot, top up the pointed-at product, not the first output.
+                    route = route.ToArray();
                     var selectedEntry = route[target.Value];
                     route[target.Value] = new BookmarkChainBalanceEntry(cell.Id, selectedEntry.Quantity, recipe,
                         selectedEntry.ShowRecipe, selectedEntry.PreferredIngredients, selectedEntry.PreferredRecipe);

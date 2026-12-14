@@ -44,6 +44,7 @@ static int RunTests()
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
         ("long supported-item lists page through every candidate without gaps", SupportedItemsPagination),
         ("legacy bookmarks migrate and grouped quantities round-trip", BookmarkMigration),
+        ("missing mod bookmarks keep their data through reload and clipboard import", MissingBookmarkTests.Run),
         ("reordering and clipboard import preserve independent groups", BookmarkGroups),
         ("dragging a bracket to a new page preserves its settings without merging IDs", () =>
         {
@@ -151,8 +152,10 @@ static int RunTests()
 #if RECIPE_TESTS
         ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),
         ("one local pattern library safely replaces per-output files", PatternStorageTests.Run),
+        ("bookmark JSON keeps groups together and migrates only the old cfg", BookmarkStorageTests.Run),
         ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
         ("order terminal searches and sorts encoded patterns", OrderPatternQueryTests.Run),
+        ("unavailable patterns stay in management and return to ordering when their provider is restored", PatternAvailabilityTests.Run),
         ("order terminal remembers sort mode and direction across config reloads", OrderTerminalTests.VerifySortSettings),
         ("retained tools are reused across slots, batches and dependent crafting steps", OrderToolTests.Run),
         ("a native lockpicking kit needs one cutting tool and nails remain a consumed material", NativeMissingToolTests.Run),
@@ -210,7 +213,7 @@ static int RunTests()
         ("offline craft transaction hooks match installed native calls", NativeCraftBatchSmoke.NativeHooks),
         ("item and liquid cheat clicks preserve lookup and drag modifiers", BookmarkCheatClicks),
         ("crafting-chain clicks give the exact concrete slot item without giving requirement previews", ChainCheatClicks),
-        ("catalog and bookmark giving share a 1–64 count and right click stays at one", SharedSlotGiveAmount),
+        ("bookmark counts override catalog defaults without changing right-click or container limits", SharedSlotGiveAmount),
         ("multi-digit quantities parse, clamp and survive config reload", CatalogQuantityTests.Run),
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
         ("missing-material spawning is opt-in and the setting persists", MissingSpawnOptIn),
@@ -935,19 +938,13 @@ static void TextureLocations()
     foreach (var (name, atlas, x, y, width, height) in new[]
     {
         ("scroll_horizontal_track", NeiAssets.NeiSprites, 0, 194, 22, 16),
-        ("scroll_vertical_track", NeiAssets.NeiSprites, 58, 190, 16, 22), ("scroll_recipe_track", NeiAssets.NeiSprites, 58, 190, 16, 22),
+        ("scroll_vertical_track", NeiAssets.NeiSprites, 58, 190, 16, 22),
         ("scroll_horizontal_thumb", NeiAssets.NeiSprites, 24, 196, 18, 12), ("scroll_vertical_thumb", NeiAssets.NeiSprites, 44, 192, 12, 18)
     })
     {
         Check(ModernityFrames.Find(name) is { } frame && frame.ResourcePath == atlas &&
             (frame.X, frame.Y, frame.Width, frame.Height) == (x, y, width, height), "Incorrect atlas frame: " + name);
     }
-    var recipeTrack = ModernityFrames.Find("scroll_recipe_track")!.Value;
-    Check(ModernityFrames.LegacyBrowseGlyph("scroll_recipe_track") is { X: 192, Y: 161, Width: 16, Height: 22 } &&
-        ModernityFrames.FitsFrameSize("scroll_recipe_track", recipeTrack, 26, 42) &&
-        !ModernityFrames.FitsFrameSize("scroll_recipe_track", recipeTrack, 26, 22) &&
-        NeiAssets.NeedsDarkPalette("scroll_recipe_track"),
-        "Use the empty track for implicit legacy atlas crops, but keep existing explicit overrides and dark recoloring.");
     Check(new[] { "add", "remove" }.All(name => BuiltInControlArt.IsQuantitySymbol(name) && ModernityFrames.Find(name) == null) &&
         !BuiltInControlArt.IsQuantitySymbol("back") && ModernityFrames.Find("small_button") == null &&
         new[] { "back", "previous", "next", "close" }.All(ModernityFrames.HasWidgetBackplate),
@@ -1408,7 +1405,7 @@ static void ChainCheatClicks()
         saveOnInit: false) { SaveOnConfigSet = false };
     var windowType = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiWindow", throwOnError: true)!;
     var window = Activator.CreateInstance(windowType, instance, null,
-        [System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plugin)), config], null)!;
+        [System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plugin)), config, config.ConfigFilePath + ".data"], null)!;
     windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
     var book = windowType.GetField("_book", instance)!.GetValue(window)!;
     var bookType = book.GetType();
@@ -1417,6 +1414,8 @@ static void ChainCheatClicks()
     var toggle = bookType.GetMethod("ToggleChain", instance)!;
     var cellsFor = windowType.GetMethod("CellsForBookmark", instance)!;
     var bookmark = windowType.GetMethod("BookmarkGiveItem", instance)!;
+    var tracked = windowType.GetMethod("TrackedBookmarkQuantity", instance)!;
+    double? Quantity(object cell) => (double?)tracked.Invoke(window, [cell]);
     var popup = windowType.GetMethod("ChainTipGiveItem", instance)!;
     object[] Cells() => ((System.Collections.IEnumerable)cellsFor.Invoke(window, [entry, false, true])!).Cast<object>().ToArray();
     CatalogItem? BookmarkItem(object cell, int button = 0, bool shift = false, bool canGive = true) =>
@@ -1427,6 +1426,8 @@ static void ChainCheatClicks()
     Check(BookmarkItem(Cells()[0]) == null, "A recipe bookmark outside an enabled chain still opens its recipe.");
     Check((bool)toggle.Invoke(book, ["0", group])!, "Enable the saved recipe's chain.");
     var chainCells = Cells();
+    Check(Quantity(chainCells[0]) == 1 && Quantity(chainCells[1]) == 2 && Quantity(chainCells[3]) == 25,
+        "A chain tracks each product and ingredient's own quantity, not the recipe's batch count.");
     foreach (var (cell, expected) in chainCells.Zip(new[] { output, byproduct, solid, liquid }))
     {
         Check(ReferenceEquals(BookmarkItem(cell), expected) && ReferenceEquals(BookmarkItem(cell, button: 1), expected),
@@ -1447,6 +1448,14 @@ static void ChainCheatClicks()
     var selected = Cells()[^1];
     Check(ReferenceEquals(BookmarkItem(selected), solid) && BookmarkItem(selected, shift: true) == null,
         "An explicitly selected alternative is a concrete item; Shift still reaches the candidate lookup.");
+
+    entry = bookType.GetMethod("Add", instance)!.Invoke(book, ["0", solid.BrowseId, 1, "", false, null, false])!;
+    Check(Quantity(Cells().Single()) == null, "An ordinary bookmark's implicit one must not override the catalog count.");
+    foreach (int count in new[] { 1, 12, 0, 99 })
+    {
+        bookType.GetMethod("SetQuantity", instance)!.Invoke(book, [entry, count]);
+        Check(Quantity(Cells().Single()) == count, $"The clicked bookmark tracks an explicit {count}.");
+    }
 }
 
 static void SharedSlotGiveAmount()
@@ -1457,6 +1466,28 @@ static void SharedSlotGiveAmount()
     for (int count = 1; count <= 64; count++)
         Check(Amount(0, count) == count && Amount(1, count) == 1, "Left gives the selected count; right gives one.");
     Check(Amount(0, 0) == 1 && Amount(0, 65) == 64, "Invalid counts cannot give outside the configured 1–64 range.");
+
+    var resolve = actions.GetMethod("ResolveSlotGiveAmount", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+    int Give(double? quantity, int button = 0, bool liquid = false, bool offline = true) =>
+        (int)resolve.Invoke(null, [button, 37, quantity, liquid, offline])!;
+    Check(Give(null) == 37 && Give(1) == 1 && Give(12) == 12 && Give(12, button: 1) == 1,
+        "Only uncounted left clicks use the catalog setting; right clicks always give one.");
+    Check(Give(0) == 0 && Give(double.NaN) == 0 && Give(1.5) == 2 && Give(double.MaxValue) == 64,
+        "Do not spawn for zero or invalid counts; round up and cap before converting to an integer.");
+    var previous = Item.GlobalItems;
+    try
+    {
+        Item.GlobalItems = new Dictionary<string, ItemInfo>
+        {
+            ["craftingbottle"] = new LiquidItemInfo { capacity = 750f },
+            ["saline"] = new LiquidItemInfo { capacity = 500f }
+        };
+        Check(Give(1500, liquid: true) == 2 && Give(1501, liquid: true) == 3 && Give(1500, liquid: true, offline: false) == 3,
+            "Bookmark mL round up to full native bottles or Together IV bags, not an item per mL.");
+        Check(Give(null, liquid: true) == 37 && Give(1500, button: 1, liquid: true) == 1,
+            "Uncounted and right-click liquid requests already specify container counts.");
+    }
+    finally { Item.GlobalItems = previous; }
 }
 
 static void SpawnModeConfig()
@@ -1870,10 +1901,10 @@ static void ChainShortageVisualsAndBottleneckSteps()
     catalog.RegisterItem(new CatalogItem("armor", "Plate Armor"));
 
     var smelt = new ProviderRecipe("test.chain.smelt", "test.work",
-        [new RecipeIngredient("ore", 2)],
+        [new RecipeIngredient("ore"), new RecipeIngredient("ORE")],
         [new RecipeOutput("ingot", 2)], name: "Smelt Ingot");
     var press = new ProviderRecipe("test.chain.press", "test.work",
-        [new RecipeIngredient("ingot", 2), new RecipeIngredient("oil", 50, isLiquid: true)],
+        [new RecipeIngredient("ingot"), new RecipeIngredient("oil", 50, isLiquid: true), new RecipeIngredient("ingot")],
         [new RecipeOutput("plate", 1)], name: "Press Plate");
     var forge = new ProviderRecipe("test.chain.forge", "test.work",
         [new RecipeIngredient("plate", 1), new RecipeIngredient("hammer", isCatalyst: true)],
@@ -1892,7 +1923,7 @@ static void ChainShortageVisualsAndBottleneckSteps()
         pluginType.GetField("_bookmark", instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "BookmarkKey", KeyCode.A));
 
         var windowType = TypeOf("NeiWindow");
-        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config], null)!;
+        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config, path + ".data"], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         // Stock covers Machine Oil (for step #2) and Forging Hammer (for step #3), but only 1 of 2 Iron Ore (for step #1).
         windowType.GetField("_bookmarkStock", instance)!.SetValue(window, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -1975,13 +2006,20 @@ static void ChainShortageVisualsAndBottleneckSteps()
         void AssertStepCells(object tip, object entry, object[] bookmarkCells)
         {
             var tipCells = TipCells(TipBlocks(tip).Single(b => ReferenceEquals(b[3], entry)));
-            Check(tipCells.Length == bookmarkCells.Length, "Expanded chain lists every recipe slot.");
+            Check(tipCells.Length == bookmarkCells.Length, "The expanded chain and sidebar agree on displayed slots.");
             for (int i = 0; i < tipCells.Length; i++)
+            {
+                Check(Equals(Prop(Field(tipCells[i], "Amount")!, "Quantity"), Prop(bookmarkCells[i], "Amount")),
+                    $"Expanded chain slot {i} must match the bookmark quantity.");
                 AssertTipStatus(tipCells[i], Prop(bookmarkCells[i], "Alert").ToString()!, (Color?)Prop(bookmarkCells[i], "Tint"),
                     $"Expanded chain slot {i} must match the bookmark slot status and tint.");
+            }
         }
 
         var smeltCells = Cells(smeltEntry);
+        Check(smeltCells.Length == 2 && (double)Prop(smeltCells[1], "Amount") == 2 &&
+            ((System.Collections.IEnumerable)Prop(Prop(steps[0], "Step"), "Inputs")).Cast<object>().Count() == 2,
+            "Repeated ore displays as one cell with two units without merging the underlying planner slots.");
         Check(Prop(smeltCells[0], "Alert").ToString() == "Missing" &&
             ((string)Prop(smeltCells[0], "Details")).Contains("#1") && ((string)Prop(smeltCells[0], "Details")).Contains("Iron Ore"),
             "Stuck step #1 output keeps its Missing diagnostic and names the missing input.");
@@ -1996,6 +2034,8 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStepHeading(shortTip, forgeEntry, canComplete: false);
 
         var pressCells = Cells(pressEntry);
+        Check(pressCells.Length == 3 && (double)Prop(pressCells[1], "Amount") == 2,
+            "Nonadjacent duplicate ingots display together in the first occurrence's position.");
         AssertStatus(pressCells[0], "BlockedUpstream", upstreamTint, "The press output is yellow because it needs a prerequisite craft.");
         AssertStatus(pressCells[1], "BlockedUpstream", upstreamTint, "The ingot slot is yellow because the recipe chain supplies it.");
         AssertStatus(pressCells[2], "None", null, "Stocked machine oil has no color or alert.");
@@ -2137,7 +2177,7 @@ static void ChainShortageVisualsAndBottleneckSteps()
             var billRows = ((System.Collections.IEnumerable)Field(window, "_treeRows")!).Cast<object>().ToArray();
             Check(billRows.Any(r => ((string)Field(r, "Title")!).Contains("#1  Smelt Ingot") &&
                     (int)Field(r, "Step")! == 2 && Field(r, "Alert")!.ToString() == "Missing") &&
-                billRows.Any(r => (string?)Field(r, "Item") == "item:ore" &&
+                billRows.Any(r => string.Equals((string?)Field(r, "Item"), "item:ore", StringComparison.OrdinalIgnoreCase) &&
                     ((string)Field(r, "Note")!).Contains("#1 Smelt Ingot") && Field(r, "Alert")!.ToString() == "Missing"),
                 $"Tree Balance tab must list clickable blocked steps and annotate missing items with step #1 in {lang}.");
 
@@ -2147,7 +2187,36 @@ static void ChainShortageVisualsAndBottleneckSteps()
             var linkRows = ((System.Collections.IEnumerable)Field(window, "_treeRows")!).Cast<object>().ToArray();
             Check(linkRows.Any(r => (int)Field(r, "Step")! == 2 && Field(r, "Alert")!.ToString() == "BlockedUpstream"),
                 $"Inspecting downstream step #3 in {lang} offers a direct jump row to bottleneck step #1 (entry 2).");
+
+            treeStepField.SetValue(window, 1); // Press Plate entry index
+            buildTree.Invoke(window, [plan]);
+            var ingotRows = ((System.Collections.IEnumerable)Field(window, "_treeRows")!).Cast<object>()
+                .Where(r => Equals(Field(r, "Item"), "item:ingot") &&
+                    (((string)Field(r, "Note")!).Contains("  ×  ") || ((string)Field(r, "Title")!).Contains("  ×  "))).ToArray();
+            Check(ingotRows.Length == 2 && ((string)Field(ingotRows[0], "Note")!).StartsWith("2  ×") &&
+                ((string)Field(ingotRows[1], "Title")!).StartsWith("2  ×"),
+                $"The tree shows one supply link and one combined input row for the two ingots in {lang}.");
         }
+
+        var reorder = windowType.GetMethod("ReorderBookmarkIngredients", instance)!;
+        Check((bool)reorder.Invoke(window, [pressCells[1], pressCells[2], false])! &&
+            ((IEnumerable<int>)Prop(pressEntry, "IngredientOrder")).SequenceEqual(new[] { 1, 0, 2 }) &&
+            Cells(pressEntry).Skip(1).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(new[] { "liquid:oil", "item:ingot" }),
+            "Reordering a merged cell moves its original slots together without losing an index.");
+
+        var mixedInputs = new ProviderRecipe("test.chain.mixed", "test.work",
+            [new RecipeIngredient("ore"), new RecipeIngredient("ore", 2), new RecipeIngredient("ore", minimumCondition: .5f),
+                new RecipeIngredient("ore", isCatalyst: true), new RecipeIngredient("ore", 15, isLiquid: true),
+                new RecipeIngredient("ore", 25, isLiquid: true), new RecipeIngredient("", requiredTag: "metal"),
+                new RecipeIngredient("", requiredTag: "metal")], [new RecipeOutput("mixed")]);
+        catalog.RegisterRecipe(mixedInputs);
+        var mixedEntry = addMethod.Invoke(book, ["0", Key(mixedInputs), 2, "mixed", true, "item:mixed", true])!;
+        Check(Cells(mixedEntry).Length == 9, "Ordinary bookmarks retain all original recipe slots.");
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "mixed"]);
+        var mixedCells = Cells(mixedEntry).Skip(1).ToArray();
+        Check(mixedCells.Select(cell => (int)Prop(cell, "Ingredient")).SequenceEqual(new[] { 0, 2, 3, 4, 6, 7 }) &&
+            mixedCells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(new[] { 6d, 2d, 1d, 80d, 2d, 2d }),
+            "Combine just identical consumables across both batches, preserving liquids, condition limits, tools and selectable slots.");
 
         // An invalid input is skipped by the allocator, but its recipe still can't supply its consumer.
         var invalidProducer = new ProviderRecipe("test.chain.invalid", "test.work",
@@ -2217,7 +2286,8 @@ static void WindowSidebarPassThroughAndHelpModal()
     }
 
     // 2. NeiWindow.Hit passes blank left/right sidebar space through while hitting controls and the Help modal.
-    string path = Path.Combine(Path.GetTempPath(), $"nei-window-hit-{Guid.NewGuid():N}.cfg");
+    using var storage = new BookmarkStorageTests.TestDirectory();
+    string path = storage.ConfigPath;
     try
     {
         var config = new BepInEx.Configuration.ConfigFile(path, saveOnInit: false) { SaveOnConfigSet = false };
@@ -2235,7 +2305,9 @@ static void WindowSidebarPassThroughAndHelpModal()
         var catalog = new Catalog();
         catalog.RegisterItem(new CatalogItem("bandage", "Bandage"));
         var windowType = TypeOf("NeiWindow");
-        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config], null)!;
+        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config, storage.Patterns], null)!;
+        var patternField = windowType.GetField("_orderPatterns", instance)!;
+        patternField.SetValue(window, Activator.CreateInstance(patternField.FieldType, instance, null, [storage.Patterns], null));
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         windowType.GetField("_scale", instance)!.SetValue(window, 1f);
         // Order-terminal bounds are derived from the cached physical viewport, so this fixture

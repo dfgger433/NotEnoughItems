@@ -55,7 +55,7 @@ internal sealed partial class NeiWindow
     private string BookmarkHelpPrompt => L("bookmark.help.prompt");
     private (string Title, string Rows)? _bookmarkHelp;
     private Rect _chainTipSource, _chainTipDrawnSource, _chainTipBox;
-    private readonly List<(Rect Rect, string Id, BookmarkBook.Entry? Entry, int Ingredient, RecipeIngredient? Property, bool IsRequirement)> _chainTipItems = new();
+    private readonly List<(Rect Rect, string Id, BookmarkBook.Entry? Entry, BookmarkChainBalanceAmount Amount)> _chainTipItems = new();
     private int _chainTipOffset, _chainTipMaxOffset;
     private Dictionary<string, int> _bookmarkStock = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, int> _bookmarkNearby = new(StringComparer.OrdinalIgnoreCase);
@@ -144,7 +144,10 @@ internal sealed partial class NeiWindow
                 ? Catalog.ItemKey(pin.Value, liquid: true) : pin.Value);
         return new BookmarkChainBalanceEntry(recipe == null ? entry.Id : BookmarkProduct(entry, recipe)?.BrowseId ?? entry.Id,
             recipe == null ? entry.Quantity : BookmarkBatches(entry, recipe), recipe, entry.IsRecipe, variants,
-            recipe != null && BookmarkProduct(entry, recipe) is { } product && ReferenceEquals(recipe, FavoriteForProduct(product.BrowseId)));
+            recipe != null && BookmarkProduct(entry, recipe) is { } product && ReferenceEquals(recipe, FavoriteForProduct(product.BrowseId)))
+        {
+            SupplyOnly = entry.SupplyOnly && _book.IsChainEnabled(entry.Page, entry.Group)
+        };
     }
 
     private (BookmarkChainBalanceResult Plan, BookmarkChainStatus Status, Dictionary<BookmarkBook.Entry, BookmarkChainBalanceStep> Steps) BookmarkBalance(string group)
@@ -263,6 +266,7 @@ internal sealed partial class NeiWindow
             var route = chain ? ChainEntries(entry.Group) : entries.Select(BalanceEntry).ToArray();
             int target = chain ? Array.IndexOf(entries, entry) : 0;
             if (target < 0) return DescribeUnavailableProduct(recipe.Name, L("chain.diag.target_not_bookmarked"));
+            if (chain) route = route.ToArray(); // A slot preview must not overwrite the cached group route.
             var selected = route[target];
             route[target] = new BookmarkChainBalanceEntry(output, selected.Quantity, recipe,
                 selected.ShowRecipe, selected.PreferredIngredients, selected.PreferredRecipe);
@@ -326,7 +330,18 @@ internal sealed partial class NeiWindow
     private IEnumerable<BookmarkCell> CellsForBookmark(BookmarkBook.Entry entry, bool compact, bool previewCarried = true)
     {
         bool chain = _book.IsChainEnabled(_group, entry.Group);
-        if (!entry.IsRecipe || BookmarkedRecipe(entry.Id) is not { } recipe)
+        var recipe = entry.IsRecipe ? BookmarkedRecipe(entry.Id) : null;
+        string? savedItemId = entry.IsRequirement ? null : entry.IsRecipe ? entry.ProductId : entry.Id;
+        // Some providers expose only a recipe and its output label, without a separate item registration.
+        if (savedItemId != null && (recipe == null || _book.SavedItem(savedItemId) != null) &&
+            !_catalog.TryGetItem(savedItemId, out _))
+        {
+            yield return new BookmarkCell(entry, savedItemId, -1, entry.Quantity, null,
+                tint: BookmarkShortageTint, details: () => MissingBookmarkDetails(savedItemId),
+                alert: BookmarkSlotAlert.Missing, isMissingItem: true);
+            yield break;
+        }
+        if (recipe == null)
         {
             var requirement = entry.IsRequirement ? OrderShortageBookmarks.ToIngredient(entry) : null;
             var selected = SelectedRequirementCandidate(entry, requirement);
@@ -362,7 +377,7 @@ internal sealed partial class NeiWindow
         foreach (var output in outputs)
         {
             var planned = step?.Outputs.FirstOrDefault(amount => SameId(amount.ItemId, output.BrowseId));
-            bool netProduct = planned?.NetQuantity > 0;
+            bool netProduct = step?.IsResult == true && planned?.NetQuantity > 0;
             var outputAlert = stepStatus?.OutputAlertFor(planned) ?? BookmarkSlotAlert.None;
             if (chain && planned == null && output.Amount <= 0) outputAlert = BookmarkSlotAlert.Missing;
             bool covered = chain && outputAlert == BookmarkSlotAlert.None;
@@ -372,10 +387,15 @@ internal sealed partial class NeiWindow
                 isNetProduct: netProduct, alert: outputAlert);
         }
         if (!expanded) yield break;
-        foreach (int index in OrderedIngredients(entry, recipe))
+        var ordered = OrderedIngredients(entry, recipe);
+        var groups = chain ? ChainInputGroups(ordered, index => recipe.Inputs[index], index => index) : ordered.Select(index => new[] { index });
+        var allocated = step?.Inputs.ToDictionary(input => input.IngredientIndex);
+        foreach (var group in groups)
         {
+            int index = group[0];
             var ingredient = recipe.Inputs[index];
-            var planned = step?.Inputs.FirstOrDefault(amount => amount.IngredientIndex == index);
+            var planned = group.Length == 1 ? allocated?.GetValueOrDefault(index) :
+                MergeChainInputs(group.Select(slot => allocated?.GetValueOrDefault(slot)).OfType<BookmarkChainBalanceAmount>());
             string id = planned?.ItemId ?? (ingredient.MatchesAny
                 ? SelectedBookmarkVariant(entry, index, ingredient, previewCarried && !chain) : ingredient.BrowseId);
             int copies = ingredient.IsCatalyst ? 1 : batches;
@@ -394,7 +414,7 @@ internal sealed partial class NeiWindow
                             .Select(candidate => (candidate.BrowseId, (LiquidInputVolume(ingredient, candidate) ?? unit) * copies)).ToArray());
                 }
             }
-            double amount = planned?.Quantity ?? unit * copies;
+            double amount = planned?.Quantity ?? (group.Length == 1 ? unit : group.Sum(slot => (double)recipe.Inputs[slot].Amount)) * copies;
             var inputAlert = BookmarkChainStatus.MaterialAlert(planned);
             bool shortInput = inputAlert == BookmarkSlotAlert.Missing;
             Func<string>? details = null;
@@ -417,6 +437,13 @@ internal sealed partial class NeiWindow
         }
     }
 
+    private string MissingBookmarkDetails(string id)
+    {
+        string details = L("bookmark.saved_item_unavailable", id);
+        return _book.SavedItem(id) is { Source.Length: > 0 } item
+            ? details + "\n" + L("bookmark.saved_item_source", item.Source) : details;
+    }
+
     private string BookmarkIngredientDetails(RecipeIngredient ingredient)
     {
         string details = ingredient.MatchesAny ? L("bookmark.choose_material_hint", RequirementTitle(ingredient)) : string.Empty;
@@ -425,6 +452,27 @@ internal sealed partial class NeiWindow
 
     private static IEnumerable<int> OrderedIngredients(BookmarkBook.Entry entry, Recipe recipe) =>
         entry.IngredientOrder.Where(slot => slot < recipe.Inputs.Count).Concat(Enumerable.Range(0, recipe.Inputs.Count)).Distinct();
+
+    // Display-only: keep individually selectable requirements, retained tools and
+    // different condition limits separate. The planner and native craft still get every slot.
+    private static IEnumerable<T[]> ChainInputGroups<T>(IEnumerable<T> slots, Func<T, RecipeIngredient?> ingredient, Func<T, int> index) =>
+        slots.GroupBy(slot => ingredient(slot) is { MatchesAny: false, IsCatalyst: false } input
+            ? (input.BrowseId.ToUpperInvariant(), input.IsLiquid ? 0f : input.MinimumCondition,
+                !input.IsLiquid && input.NoMaxCondition, input.IgnoredItemId.ToUpperInvariant(), -1)
+            : (string.Empty, 0f, false, string.Empty, index(slot))).Select(group => group.ToArray());
+
+    private static BookmarkChainBalanceAmount? MergeChainInputs(IEnumerable<BookmarkChainBalanceAmount> inputs)
+    {
+        var amounts = inputs as BookmarkChainBalanceAmount[] ?? inputs.ToArray();
+        if (amounts.Length < 2) return amounts.FirstOrDefault();
+        var first = amounts[0];
+        return new BookmarkChainBalanceAmount(first.ItemId, amounts.Sum(a => a.Quantity), amounts.Sum(a => a.NetQuantity),
+            amounts.Sum(a => a.AvailableQuantity), first.IsLiquid, first.IsRequirement, first.Ingredient, first.IngredientIndex,
+            amounts.Sum(a => a.PlannedSupply));
+    }
+
+    private static IEnumerable<BookmarkChainBalanceAmount> ChainDisplayInputs(BookmarkChainBalanceStep step) =>
+        ChainInputGroups(step.Inputs, input => input.Ingredient, input => input.IngredientIndex).Select(group => MergeChainInputs(group)!);
 
     private string SelectedBookmarkVariant(BookmarkBook.Entry entry, int index, RecipeIngredient ingredient, bool previewCarried)
     {
@@ -528,10 +576,17 @@ internal sealed partial class NeiWindow
     private bool ReorderBookmarkIngredients(BookmarkCell source, BookmarkCell target, bool before)
     {
         if (source.Ingredient < 0 || target.Ingredient < 0 || source.Ingredient == target.Ingredient || BookmarkedRecipe(source.Entry.Id) is not { } recipe) return false;
-        var slots = OrderedIngredients(source.Entry, recipe).ToList();
-        slots.Remove(source.Ingredient);
-        slots.Insert(slots.IndexOf(target.Ingredient) + (before ? 0 : 1), source.Ingredient);
-        return _book.SetIngredientOrder(source.Entry, slots);
+        var slots = OrderedIngredients(source.Entry, recipe);
+        var groups = (_book.IsChainEnabled(_group, source.Entry.Group)
+            ? ChainInputGroups(slots, index => recipe.Inputs[index], index => index)
+            : slots.Select(index => new[] { index })).ToList();
+        int from = groups.FindIndex(group => group[0] == source.Ingredient);
+        int to = groups.FindIndex(group => group[0] == target.Ingredient);
+        if (from < 0 || to < 0) return false;
+        var moved = groups[from];
+        groups.RemoveAt(from);
+        groups.Insert(to - (from < to ? 1 : 0) + (before ? 0 : 1), moved);
+        return _book.SetIngredientOrder(source.Entry, groups.SelectMany(group => group).ToArray());
     }
 
     private void ClickBookmark(BookmarkCell cell, int button, bool shift, bool alt)
@@ -543,6 +598,7 @@ internal sealed partial class NeiWindow
             if (_book.Split(entry)) SaveBookmarks();
             return;
         }
+        if (cell.IsMissingItem) return;
         if (_plugin.IsCrafting)
         {
             if (button == 0 && cell.Ingredient < 0 && BookmarkedRecipe(entry.Id)?.NativeRecipe is { } native)
@@ -551,7 +607,7 @@ internal sealed partial class NeiWindow
         }
         if (!_orderMode && BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
         {
-            GiveSlot(item, button, "bookmark");
+            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell));
             return;
         }
         if (entry.IsRecipe && button == 0)
@@ -752,7 +808,7 @@ internal sealed partial class NeiWindow
                             return new ChainTipCell(output, ChainSlotTint(alert), alert,
                                 DescribeOutputSlotStatus(laneStatus, stepStatus, alert));
                         })
-                        .Concat(step.Inputs.Select(input =>
+                        .Concat(ChainDisplayInputs(step).Select(input =>
                         {
                             var alert = BookmarkChainStatus.MaterialAlert(input);
                             string? note = alert == BookmarkSlotAlert.Missing ? DescribeInputShortageSlot(input, stepStatus, step.Recipe) :
@@ -799,7 +855,7 @@ internal sealed partial class NeiWindow
     private (string? Id, RecipeIngredient? Property) ChainTipItemAt(Vector2 pointer)
     {
         foreach (var item in _chainTipItems)
-            if (item.Rect.Contains(pointer)) return (item.Id, item.Property);
+            if (item.Rect.Contains(pointer)) return (item.Id, PropertyQuery(item.Amount.Ingredient));
         return default;
     }
 
@@ -834,9 +890,9 @@ internal sealed partial class NeiWindow
         {
             ClearChainTip();
             // Shift holds the popup open; it is not the sidebar's lookup modifier here.
-            if (ChainTipGiveItem(target.Id, target.IsRequirement, e.button, AltHeld(e), NeiActions.CanGive) is { } item)
-                GiveSlot(item, e.button, "chain.tooltip");
-            else if (e.button != 0 || target.Entry is not { } entry || !OpenBookmarkRequirement(entry, target.Ingredient))
+            if (ChainTipGiveItem(target.Id, target.Amount.IsRequirement, e.button, AltHeld(e), NeiActions.CanGive) is { } item)
+                GiveSlot(item, e.button, "chain.tooltip", target.Amount.Quantity);
+            else if (e.button != 0 || target.Entry is not { } entry || !OpenBookmarkRequirement(entry, target.Amount.IngredientIndex))
                 Lookup(target.Id, usage: e.button == 1);
             e.Use();
         }
@@ -923,7 +979,7 @@ internal sealed partial class NeiWindow
                     string id = item?.BrowseId ?? (a.IsRequirement ? a.Ingredient?.BrowseId ?? a.ItemId : a.ItemId);
                     // The preview is paint-only. Keep popup targets separate from underlying slots
                     // so releasing Shift immediately restores the underlying shortcut targets.
-                    if (pinned) _chainTipItems.Add((hit, id, block.Entry, a.IngredientIndex, PropertyQuery(a.Ingredient), a.IsRequirement));
+                    if (pinned) _chainTipItems.Add((hit, id, block.Entry, a));
                     if (pinned && hit.Contains(mouse))
                     {
                         NeiSkin.Slot(r, hovered: true, selected: true);

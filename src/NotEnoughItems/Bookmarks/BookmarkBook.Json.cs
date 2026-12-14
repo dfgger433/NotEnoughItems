@@ -75,7 +75,9 @@ internal sealed partial class BookmarkBook
         return row;
     }
 
-    internal static BookmarkBook FromJson(string data)
+    internal static BookmarkBook FromJson(string data) => FromJson(data, out _);
+
+    internal static BookmarkBook FromJson(string data, out bool needsUpgrade)
     {
         using var text = new StringReader(data);
         using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 16 };
@@ -112,6 +114,7 @@ internal sealed partial class BookmarkBook
                 new ItemSnapshot(JsonText(item["name"], IdLimit), JsonText(item["source"], IdLimit, empty: true))))
                 throw BadJson("invalid or duplicate saved item");
         }
+        needsUpgrade = format == FlatJsonFormat;
         return book;
     }
 
@@ -142,7 +145,7 @@ internal sealed partial class BookmarkBook
         }
     }
 
-    // Existing JSON remains readable. It is rewritten in the grouped layout only on a normal save.
+    // Read the old layout so the storage layer can upgrade it after the whole file has been validated.
     private void ReadFlatJsonEntries(JObject root)
     {
         foreach (var token in JsonArray(root, "groups"))

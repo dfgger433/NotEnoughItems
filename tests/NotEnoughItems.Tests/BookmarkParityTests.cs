@@ -17,6 +17,7 @@ internal static class BookmarkParityTests
         [
             GroupDropsRespectBrackets,
             ChainProductDropCarriesBracket,
+            ChainProductDropMergesAtTarget,
             ReturningToEarlierGridUsesItsLastSlot,
             ReturningToDefaultPageAppendsAndPersists,
             RangeAndResizePreserveBoundaries,
@@ -36,6 +37,8 @@ internal static class BookmarkParityTests
             ChainBalanceUsesOnlySavedRecipes,
             GroupBalanceStaysWithinSavedRecipes,
             ChainProductResultsMatchSavedOutput,
+            DroppedRecipesSupplyOnlyChainDemand,
+            CollapsedChainExcludesIntermediateSurplus,
             GroupBalanceReusesProductionAndTools,
             GroupBalanceUsesCarriedIntermediateStock,
             GroupBalanceKeepsConditionAndTypeBoundaries,
@@ -111,6 +114,33 @@ internal static class BookmarkParityTests
         Check(book.RemoveGroup("page", "first"), "Remove both members of one bracket.");
         PageOrder(book, "page", c, d, loose);
         PageOrder(book, "other", otherPage);
+    }
+
+    private static void ChainProductDropMergesAtTarget()
+    {
+        const string page = BookmarkBook.DefaultPage;
+        var book = new BookmarkBook();
+        var target = Add(book, page, "recipe/api/target", "existing");
+        var last = Add(book, page, "recipe/api/last", "existing");
+        var added = Add(book, page, "recipe/api/added", "new");
+        var upstream = Add(book, page, "recipe/api/upstream", "new");
+        Check(book.ToggleChain(page, "existing") && book.ToggleChain(page, "new") && book.ToggleCompact(page, "existing"),
+            "Enable two independent chain brackets.");
+        Check(book.DropChainProduct(added, last, before: true, gutter: true) && added.Group == "new" && !added.SupplyOnly,
+            "A gutter drop still sorts the intact source bracket outside the target.");
+        PageOrder(book, page, added, upstream, target, last);
+        Check(book.DropChainProduct(added, last, before: true, gutter: false), "Merge a product and its upstream recipes into another chain.");
+        PageOrder(book, page, target, added, upstream, last);
+        Check(book.Page(page).All(entry => entry.Group == "existing") && book.IsCompact(page, "existing") &&
+            book.IsChainEnabled(page, "existing") && !book.IsChainEnabled(page, "new") &&
+            !target.SupplyOnly && added.SupplyOnly && upstream.SupplyOnly, "Keep the destination bracket, settings and targets.");
+        var copy = new BookmarkBook();
+        Check(copy.Import(book.CopyGroup(page, "existing"), "copy") &&
+            copy.Page("copy").Select(entry => entry.SupplyOnly).SequenceEqual([false, true, true, false]),
+            "Copying the whole merged chain preserves which recipes only supply demand.");
+        Check(book.Move(added, last, true) && added.SupplyOnly, "Reordering a merged recipe does not make it a product.");
+        Check(book.StepQuantity(added, 1) && !added.SupplyOnly, "An explicit quantity adjustment can request extra production.");
+        Check(book.Split(upstream) && !upstream.SupplyOnly, "Detaching a recipe restores an independent bookmark.");
     }
 
     private static void ChainProductDropCarriesBracket()
@@ -466,20 +496,19 @@ internal static class BookmarkParityTests
             initial.SetFavoriteRoute(material.Outputs[0].BrowseId, Key(material)), "Set preferred routes for both inputs.");
         Check(initial.Add(page, Key(material), 1, "existing", showRecipe: true,
             productId: material.Outputs[0].BrowseId, showQuantity: true) != null, "Save an upstream material bookmark first.");
-        var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
-            "nei-order-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-        var saved = config.Bind("Bookmarks", "Entries", string.Empty);
-        saved.Value = initial.Serialize();
+        using var storage = new BookmarkStorageTests.TestDirectory();
+        var config = storage.OpenConfig(autosave: false);
+        storage.WriteBook(initial);
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         var windowType = PluginType("NeiWindow");
-        var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+        var window = Activator.CreateInstance(windowType, instance, null, [null, config, storage.Patterns], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
 
         // The inspect route exercises the real order save without a Unity status timer.
         windowType.GetMethod("BookmarkOrder", instance)!.Invoke(window, [target, 3, target.Outputs[0].BrowseId, true]);
 
-        var reloaded = new BookmarkBook();
-        Check(reloaded.Load(saved.Value) && reloaded.FavoriteRoute(tool.Outputs[0].BrowseId) == Key(tool) &&
+        var reloaded = BookmarkBook.FromJson(System.IO.File.ReadAllText(storage.Bookmarks));
+        Check(reloaded.FavoriteRoute(tool.Outputs[0].BrowseId) == Key(tool) &&
             reloaded.FavoriteRoute(material.Outputs[0].BrowseId) == Key(material),
             "Ordering must preserve both favorite routes.");
         var entries = reloaded.Page(page).ToArray();
@@ -508,11 +537,11 @@ internal static class BookmarkParityTests
         string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
         (object Window, object Plan) Plan(BookmarkBook book)
         {
-            var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
-                "nei-manual-chain-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-            config.Bind("Bookmarks", "Entries", string.Empty).Value = book.Serialize();
+            using var storage = new BookmarkStorageTests.TestDirectory();
+            var config = storage.OpenConfig(autosave: false);
+            storage.WriteBook(book);
             var windowType = PluginType("NeiWindow");
-            var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+            var window = Activator.CreateInstance(windowType, instance, null, [null, config, storage.Patterns], null)!;
             windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
             object balance = windowType.GetMethod("BookmarkBalance", instance)!.Invoke(window, ["chain"])!;
             object plan = balance.GetType().GetField("Item1", BindingFlags.Instance | BindingFlags.Public)!.GetValue(balance)!;
@@ -614,6 +643,71 @@ internal static class BookmarkParityTests
         var isProduct = windowType.GetMethod("IsChainProduct", instance)!;
         Check((bool)isProduct.Invoke(window, [productEntry])! && !(bool)isProduct.Invoke(window, [dependencyEntry])!,
             "The drag policy only carries the bracket when the dragged entry is the chain's saved result.");
+    }
+
+    private static void DroppedRecipesSupplyOnlyChainDemand()
+    {
+        const string page = BookmarkBook.DefaultPage;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var part = Recipe("drop-part", [new RecipeIngredient("ore")], [new RecipeOutput("part", 3)]);
+        var spare = Recipe("drop-spare", [new RecipeIngredient("other")], [new RecipeOutput("part")]);
+        var frame = Recipe("drop-frame", [new RecipeIngredient("part", 2)], [new RecipeOutput("frame")]);
+        var catalog = new Catalog();
+        foreach (var recipe in new[] { part, spare, frame }) catalog.RegisterRecipe(recipe);
+        string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
+        var book = new BookmarkBook();
+        var target = book.Add(page, Key(frame), 2, "chain")!;
+        var producer = book.Add(page, Key(part), 5, "added")!;
+        var alternative = book.Add(page, Key(spare), 1)!;
+        Check(book.ToggleChain(page, "chain") && book.ToggleChain(page, "added") &&
+            book.DropChainProduct(producer, target, before: true, gutter: false) &&
+            book.Move(alternative, target, true), "Drop both a multi-batch producer and a spare into the active chain.");
+
+        var (window, type, saved) = CreateLiquidTestWindow(catalog);
+        Check((bool)saved.GetType().GetMethod("Load", instance)!.Invoke(saved, [book.Serialize(), null])!, "Reload the dropped entries.");
+        var route = (Array)type.GetMethod("ChainEntries", instance)!.Invoke(window, ["chain"])!;
+        var stock = new Dictionary<string, int>();
+        foreach (var plan in new[] { Calculate(catalog, route), PlanCraft(catalog, route, null, false, stock) })
+        {
+            Check(Property<IEnumerable<int>>(plan, "ResultEntryIndices").SequenceEqual([1]) && Rows(plan, "Results").Length == 1,
+                "Dragging a recipe into an existing chain must not add a product or replace its original target.");
+            Amount(plan, "Results", "item:frame", 2);
+            Amount(plan, "Surplus", "item:part", 2);
+            Check(Rows(plan, "Steps").Length == 2 && Rows(plan, "Inputs").Length == 1,
+                "Unused alternatives must not generate batches or material demand.");
+            Amount(plan, "Inputs", "item:ore", 2);
+        }
+        Check(Property<int>(Rows(PlanCraft(catalog, route, 0, false, stock), "Steps").Single(), "Batches") == 5,
+            "Direct crafting still uses the dropped bookmark's own saved count.");
+        stock["item:frame"] = 2;
+        Check(Rows(PlanCraft(catalog, route, null, true, stock), "Steps").Length == 0,
+            "A covered target must not leave an independent order for any dropped recipe.");
+        var standalone = Entries(route.GetValue(0)!);
+        Amount(Calculate(catalog, standalone), "Results", "item:part", 15);
+    }
+
+    private static void CollapsedChainExcludesIntermediateSurplus()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var part = Recipe("fold-part", [], [new RecipeOutput("part", 3)]);
+        var frame = Recipe("fold-frame", [new RecipeIngredient("part", 2)], [new RecipeOutput("frame")]);
+        var catalog = new Catalog();
+        catalog.RegisterRecipe(part);
+        catalog.RegisterRecipe(frame);
+        var (window, type, book) = CreateLiquidTestWindow(catalog);
+        var add = book.GetType().GetMethod("Add", instance)!;
+        object AddRecipe(ProviderRecipe recipe, string group) => add.Invoke(book,
+            ["0", "recipe/" + recipe.Source + "/" + recipe.Id, 1, group, true, null, false])!;
+        var target = AddRecipe(frame, "chain");
+        var producer = AddRecipe(part, "");
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "chain"]);
+        book.GetType().GetMethod("Move", instance)!.Invoke(book, [producer, target, false, true, false]);
+        book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "chain"]);
+        var rows = (IEnumerable)type.GetMethod("BuildBookmarkRows", instance)!.Invoke(window, [8])!;
+        var row = rows.Cast<object>().Single();
+        var cells = (IEnumerable)row.GetType().GetField("Cells", instance)!.GetValue(row)!;
+        Check(cells.Cast<object>().Select(cell => Property<string>(cell, "Id")).SequenceEqual(["item:frame"]),
+            "A leftover part from a whole batch is surplus, not a product in the collapsed bracket.");
     }
 
     private static void GroupBalanceReusesProductionAndTools()
@@ -783,14 +877,12 @@ internal static class BookmarkParityTests
         original.ToggleCollapsed(retained, group);
         original.SetFavoriteRoute("item:filter", "recipe/game/filter");
 
-        string path = System.IO.Path.Combine(AppContext.BaseDirectory, $"nei-delete-page-{Guid.NewGuid():N}.cfg");
-        BepInEx.Configuration.ConfigFile OpenConfig() => new(path, saveOnInit: false);
-        try
+        using (var storage = new BookmarkStorageTests.TestDirectory())
         {
-            var config = OpenConfig();
-            config.Bind("Bookmarks", "Entries", "").Value = original.Serialize();
+            var config = storage.OpenConfig();
+            storage.WriteBook(original);
             var windowType = PluginType("NeiWindow");
-            object window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+            object window = Activator.CreateInstance(windowType, instance, null, [null, config, storage.Patterns], null)!;
             var select = windowType.GetMethod("SelectBookmarkGroup", instance)!;
             var delete = windowType.GetMethod("DeleteCurrentBookmarkPage", instance)!;
             var pages = windowType.GetMethod("BookmarkPages", instance)!;
@@ -800,11 +892,11 @@ internal static class BookmarkParityTests
             var canRemove = book.GetType().GetMethod("CanRemovePage", instance)!;
             bool CanRemove(string page) => (bool)canRemove.Invoke(book, [page])!;
             string[] VisiblePages() => (string[])pages.Invoke(window, null)!;
-            string ReadSaved() => OpenConfig().Bind("Bookmarks", "Entries", "").Value;
+            string ReadSaved() => System.IO.File.ReadAllText(storage.Bookmarks);
 
             select.Invoke(window, [populated]);
             delete.Invoke(window, null);
-            Check(VisiblePages().Contains(populated) && ReadSaved() == original.Serialize(),
+            Check(VisiblePages().Contains(populated) && ReadSaved() == original.ToJson(),
                 "An unconfirmed delete must not change the page list or save.");
             confirm.SetValue(window, true);
             select.Invoke(window, [empty]);
@@ -826,13 +918,12 @@ internal static class BookmarkParityTests
             Check(!(bool)book.GetType().GetMethod("IsCompact", instance)!.Invoke(book, [populated, ""])! &&
                 !(bool)book.GetType().GetMethod("IsChainEnabled", instance)!.Invoke(book, [populated, group])!,
                 "Deleted page and group flags are also cleared in memory.");
-            var reloaded = new BookmarkBook();
-            Check(reloaded.Load(ReadSaved()) && reloaded.PageNames.SequenceEqual(new[] { BookmarkBook.DefaultPage, retained }) &&
+            var reloaded = BookmarkBook.FromJson(ReadSaved());
+            Check(reloaded.PageNames.SequenceEqual(new[] { BookmarkBook.DefaultPage, retained }) &&
                 reloaded.Entries.Select(entry => entry.Id).SequenceEqual(new[] { "item:default", "item:keep" }) &&
                 reloaded.IsCollapsed(retained, group) && reloaded.FavoriteRoute("item:filter") == "recipe/game/filter",
                 "Reload preserves only the other pages, their entries and flags, and global recipe favorites.");
         }
-        finally { System.IO.File.Delete(path); }
     }
 
     internal static void ChainNotesFollowInterfaceLanguage()
@@ -851,7 +942,7 @@ internal static class BookmarkParityTests
         var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(pluginType);
         pluginType.GetField("_language", instance)!.SetValue(plugin, language);
         var windowType = PluginType("NeiWindow");
-        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config], null)!;
+        var window = Activator.CreateInstance(windowType, instance, null, [plugin, config, config.ConfigFilePath + ".data"], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         var book = windowType.GetField("_book", instance)!.GetValue(window)!;
         book.GetType().GetMethod("Add", instance)!.Invoke(book,
@@ -906,7 +997,7 @@ internal static class BookmarkParityTests
         var windowType = PluginType("NeiWindow");
         var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
             "nei-candidate-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-        var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+        var window = Activator.CreateInstance(windowType, instance, null, [null, config, config.ConfigFilePath + ".data"], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         var book = windowType.GetField("_book", instance)!.GetValue(window)!;
         var add = book.GetType().GetMethod("Add", instance)!;
@@ -1034,7 +1125,7 @@ internal static class BookmarkParityTests
         var catalog = new Catalog();
         var strong = new CatalogItem("rinse-a", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality(quality, 2)]);
         var weak = new CatalogItem("rinse-b", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality(quality, .5f)]);
-        foreach (var item in new[] { strong, weak, new CatalogItem(weak.Id, qualities: [new CraftingQuality(quality, 1)]) })
+        foreach (var item in new[] { strong, weak, new CatalogItem(weak.Id, qualities: [new CraftingQuality(quality, 1)]), new CatalogItem("clean") })
             catalog.RegisterItem(item);
         var recipe = Recipe("rinse-preview", [new RecipeIngredient("", 100, isLiquid: true, qualityId: quality)], [new RecipeOutput("clean")]);
         catalog.RegisterRecipe(recipe);
@@ -1139,7 +1230,7 @@ internal static class BookmarkParityTests
         var windowType = PluginType("NeiWindow");
         var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
             "nei-liquid-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-        var window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+        var window = Activator.CreateInstance(windowType, instance, null, [null, config, config.ConfigFilePath + ".data"], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         return (window, windowType, windowType.GetField("_book", instance)!.GetValue(window)!);
     }
@@ -1481,7 +1572,7 @@ internal static class BookmarkParityTests
         var windowType = PluginType("NeiWindow");
         var config = new BepInEx.Configuration.ConfigFile(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
             "nei-bookmark-test-" + Guid.NewGuid() + ".cfg"), saveOnInit: false) { SaveOnConfigSet = false };
-        object window = Activator.CreateInstance(windowType, instance, null, [null, config], null)!;
+        object window = Activator.CreateInstance(windowType, instance, null, [null, config, config.ConfigFilePath + ".data"], null)!;
         windowType.GetField("_catalog", instance)!.SetValue(window, catalog);
         var book = windowType.GetField("_book", instance)!.GetValue(window)!;
         var add = book.GetType().GetMethod("Add", instance)!;

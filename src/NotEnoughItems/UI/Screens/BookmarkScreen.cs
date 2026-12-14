@@ -10,7 +10,7 @@ internal sealed partial class NeiWindow
 {
     private sealed class BookmarkCell(BookmarkBook.Entry entry, string id, int ingredient, double amount, string? multiplier,
         Color? tint = null, Func<string>? details = null, BookmarkLiquidPreview? liquidPreview = null,
-        bool isNetProduct = false, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool isRequirement = false)
+        bool isNetProduct = false, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool isRequirement = false, bool isMissingItem = false)
     {
         internal BookmarkBook.Entry Entry { get; } = entry;
         internal string Id { get; private set; } = id;
@@ -21,6 +21,7 @@ internal sealed partial class NeiWindow
         internal bool IsNetProduct { get; } = isNetProduct;
         internal BookmarkSlotAlert Alert { get; } = alert;
         internal bool IsRequirement { get; } = isRequirement;
+        internal bool IsMissingItem { get; } = isMissingItem;
         internal string? Details => details?.Invoke();
 
         internal void UpdatePreview(int phase)
@@ -29,6 +30,10 @@ internal sealed partial class NeiWindow
             (Id, Amount) = liquidPreview.At(phase);
         }
     }
+
+    // Plain bookmarks store an implicit one. Only an explicit count or a chain tracks a quantity.
+    private double? TrackedBookmarkQuantity(BookmarkCell cell) =>
+        cell.Entry.ShowQuantity || _book.IsChainEnabled(_group, cell.Entry.Group) ? cell.Amount : null;
 
     private sealed class BookmarkLiquidPreview((string Id, double Amount)[] candidates)
     {
@@ -182,7 +187,7 @@ internal sealed partial class NeiWindow
                     .SelectMany(entry => CellsForBookmark(entry, compact: false))
                     .Where(cell => cell.Ingredient < 0);
                 if (_book.IsChainEnabled(_group, group))
-                    row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.IsNetProduct).Take(columns));
+                    row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.IsNetProduct || cell.IsMissingItem).Take(columns));
                 else
                     row.Cells.AddRange(products.Take(columns));
                 // Keep a handle available for a fully balanced cycle, a zero target, or a missing recipe.
@@ -346,19 +351,20 @@ internal sealed partial class NeiWindow
                     OrderShortageBookmarks.ToIngredient(current.Entry);
                 bool liquid = current.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
                     current.Entry.RequirementIsLiquid || ingredient?.IsLiquid == true;
-                bool tracked = liquid || current.Entry.ShowQuantity || _book.IsChainEnabled(_group, current.Entry.Group);
+                bool tracked = liquid || TrackedBookmarkQuantity(current).HasValue;
                 bool unresolvedProperty = current.Ingredient >= 0 && PropertyQuery(ingredient) != null && !liquid;
                 SlotQuantity? amount = tracked && !unresolvedProperty ? new SlotQuantity(current.Amount, liquid) : null;
                 var candidates = repaint && hovered == current && ingredient?.MatchesAny == true ? _catalog.GetMatchingItems(ingredient) : null;
                 string? fallback = current.IsRequirement && ingredient is { IsCatalyst: true, IsLiquid: false } &&
                     ingredient.QualityId.Length > 0 && ingredient.RequiredTag.Length == 0
                     ? $"{RequirementTitle(ingredient)} ≥ {ingredient.Amount:G}" : null;
+                if (current.IsMissingItem) fallback = _book.SavedItem(current.Id)?.Name ?? current.Id;
                 ItemSlot(slot, current.Id, amount: amount, fallback: fallback, details: details, interactive: false, backing: current.Tint,
                     corner: current.Multiplier, requirementIngredient: ingredient, candidates: candidates,
                     candidateRequirement: candidates != null ? RequirementTitle(ingredient!) : null,
                     selectCandidate: candidates != null && (current.Ingredient >= 0 || current.Entry.IsRequirement)
                         ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
-                    candidateSource: CandidateSource.Bookmark, alert: current.Alert);
+                    candidateSource: CandidateSource.Bookmark, alert: current.Alert, missingBookmark: current.IsMissingItem);
             }
         }
         BookmarkCell? gridTail = null;
@@ -420,7 +426,7 @@ internal sealed partial class NeiWindow
                 var targetEntry = target.Entry;
                 bool changed;
                 if (BookmarkChainDrag.CarriesBracket(active.Gesture, chainProduct, source, targetEntry))
-                    changed = _book.MoveGroup(_group, source.Group, targetEntry, before);
+                    changed = _book.DropChainProduct(source, targetEntry, before, gutterHit);
                 else if (chainProduct && source != targetEntry)
                     // Reordering inside the chain never separates the product from its bracket.
                     changed = _book.Move(source, targetEntry, reorderOnly: true, before, separate: false);
@@ -491,8 +497,8 @@ internal sealed partial class NeiWindow
         bool collapsed = _book.IsCollapsed(_group, cell.Entry.Group);
         var recipe = cell.Entry.IsRecipe ? BookmarkedRecipe(cell.Entry.Id) : null;
         bool canOpenNative = recipe?.NativeRecipe is { } native && _plugin.CanOpenCrafting(native);
-        bool canCraft = collapsed ? chain : cell.Ingredient < 0 && cell.Entry.IsRecipe ? recipe != null :
-            HasBookmarkProducer(cell, recipe);
+        bool canCraft = !cell.IsMissingItem && (collapsed ? chain : cell.Ingredient < 0 && cell.Entry.IsRecipe ? recipe != null :
+            HasBookmarkProducer(cell, recipe));
         bool canGiveCraftHint = canCraft && BookmarkCraftInputAvailable;
         if (BookmarkHelpHeld(e))
             Add(BookmarkHelp.SlotRows(_plugin.IsCrafting, canGiveCraftHint && BookmarkCraftSurfaceAvailable,

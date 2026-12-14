@@ -45,6 +45,8 @@ internal sealed class BookmarkChainBalanceEntry
     internal IReadOnlyDictionary<int, string>? PreferredIngredients { get; }
     /// <summary>Whether this recipe is the user's favorite producer route for its outputs.</summary>
     internal bool PreferredRecipe { get; }
+    /// <summary>Available to meet demand, but never an independent group request.</summary>
+    internal bool SupplyOnly { get; set; }
 }
 
 /// <summary>A typed material amount in the summary or one recipe step.</summary>
@@ -472,9 +474,17 @@ internal static class BookmarkChainBalance
 
         private IEnumerable<(Node Node, int Batches, bool ReservePrimary)> GroupRoots()
         {
-            var dependencies = new HashSet<Node>(_nodes.SelectMany(node => PreferredDependencies(node)));
+            // An unused dropped recipe must neither become a target nor demote an existing
+            // target by consuming it. Follow only paths starting from ordinary bookmarks.
+            var candidates = _nodes.Where(node => !node.Entry.SupplyOnly).ToArray();
+            // Removing the last target or copying a prerequisite on its own leaves a
+            // standalone group. Infer its products normally until it has a target again.
+            if (candidates.Length == 0) candidates = _nodes.ToArray();
+            var dependencies = new HashSet<Node>();
+            foreach (var dependency in candidates.SelectMany(PreferredDependencies))
+                MarkReached(dependency, dependencies);
             var reached = new HashSet<Node>();
-            foreach (var node in _nodes)
+            foreach (var node in candidates)
             {
                 // Only the portion above the default upstream multiplier is an extra request.
                 bool isDependency = dependencies.Contains(node);
@@ -484,12 +494,13 @@ internal static class BookmarkChainBalance
                 if (batches > 0) MarkReached(node, reached);
             }
 
-            while (reached.Count < _nodes.Count)
+            while (true)
             {
                 // A closed component has no ordinary root; keep the display's existing anchor
                 // policy, preferring an exported product over reserving circulating material.
-                var seed = _nodes.Where(node => !reached.Contains(node))
-                    .OrderByDescending(node => node.Outputs.Any(output => !output.IsLinked)).First();
+                var seed = candidates.Where(node => !reached.Contains(node))
+                    .OrderByDescending(node => node.Outputs.Any(output => !output.IsLinked)).FirstOrDefault();
+                if (seed == null) yield break;
                 yield return (seed, seed.Entry.Quantity, !seed.Primary.IsLinked);
                 MarkReached(seed, reached);
             }

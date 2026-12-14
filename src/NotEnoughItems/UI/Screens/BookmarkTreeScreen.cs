@@ -298,7 +298,7 @@ internal sealed partial class NeiWindow
             TreeHeading(L("chain.tree.inputs", TreeBatches(step)));
             var entries = BookmarkGroupEntries(_treeGroup);
             BookmarkBook.Entry? bookmark = step.EntryIndex >= 0 && step.EntryIndex < entries.Length ? entries[step.EntryIndex] : null;
-            foreach (var input in step.Inputs)
+            foreach (var input in ChainDisplayInputs(step))
             {
                 var alert = BookmarkChainStatus.MaterialAlert(input);
                 string note = L("chain.tree.input_breakdown", TreeQty(input, input.PlannedSupply),
@@ -344,8 +344,10 @@ internal sealed partial class NeiWindow
         void AddEdges(IEnumerable<BookmarkChainBalanceLink> edges, bool incoming)
         {
             bool first = true;
-            foreach (var edge in edges)
+            foreach (var allocation in edges.GroupBy(edge => (edge.ProducerEntryIndex, edge.ConsumerEntryIndex,
+                edge.ItemId.ToUpperInvariant(), edge.FromCarried, edge.IsCatalyst)))
             {
+                var edge = allocation.First();
                 if (first) { TreeHeading(incoming ? L("chain.tree.supplied_by") : L("chain.tree.supplies")); first = false; }
                 int? other = incoming ? edge.ProducerEntryIndex : edge.ConsumerEntryIndex;
                 int target = -1;
@@ -365,7 +367,7 @@ internal sealed partial class NeiWindow
                     }
                 }
                 else label = !incoming ? L("chain.tree.final_reservation") : edge.FromCarried ? L("chain.tree.carried_stock") : L("chain.tree.bookmarked_stock");
-                string amount = BookmarkAmount(edge.ItemId, edge.Quantity) + "  ×  " + Display(edge.ItemId) + statusSuffix;
+                string amount = BookmarkAmount(edge.ItemId, allocation.Sum(link => link.Quantity)) + "  ×  " + Display(edge.ItemId) + statusSuffix;
                 _treeRows.Add(new TreeRow(label, amount, edge.ItemId, target, alert: linkAlert));
             }
         }

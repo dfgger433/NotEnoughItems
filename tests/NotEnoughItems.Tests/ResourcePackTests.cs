@@ -41,7 +41,7 @@ internal static class ResourcePackTests
               "button_hover":{"texture":"notenoughitems:textures/gui/../escape.png","srcRect":[0,0,200,20]},
               "button_disabled":{"texture":"notenoughitems:textures/gui/safe.png","srcRect":[2147483647,0,200,20]},
               "search_field":{"texture":"notenoughitems:textures/gui/safe.png","srcRect":[0,0,128,12.0]},
-              "scroll_recipe_track":{"texture":"notenoughitems:textures/gui/test/track.png","srcRect":[0,0,26,42]},
+              "order_scroll_thumb":{"texture":"notenoughitems:textures/gui/test/track.png","srcRect":[0,0,12,15]},
               "invented":{"texture":"notenoughitems:textures/gui/safe.png","srcRect":[0,0,1,1]}
             }}
             """);
@@ -58,10 +58,10 @@ internal static class ResourcePackTests
             sources[^1].Embedded && sources[^1].Frame is { ResourcePath: NeiAssets.WidgetsAtlas, X: 0, Y: 66 },
             "After a bad PNG or crop, use the default pack's own image/crop, then the embedded baseline pair.");
         Check(!Sources("button_hover", layout).Any(s => s.Dark), "An invalid explicit entry skips the selected pack entirely for that frame.");
-        var track = Sources("scroll_recipe_track", layout);
-        Check(track[0].Frame is { ResourcePath: "gui/test/track.png", Width: 26, Height: 42 } &&
-            track[^1].Embedded && track[^1].Frame is { ResourcePath: NeiAssets.NeiSprites, X: 58, Y: 190, Width: 16, Height: 22 },
-            "An older explicit recipe track stays usable, with the empty track as its fallback.");
+        var thumb = Sources("order_scroll_thumb", layout);
+        Check(thumb[0].Frame is { ResourcePath: "gui/test/track.png", Width: 12, Height: 15 } &&
+            thumb[^1].Embedded && thumb[^1].Frame is { ResourcePath: NeiAssets.OrderTerminal, X: 144, Y: 0, Width: 12, Height: 15 },
+            "All terminal-style scrollbars use the same overridable thumb frame, falling back to the terminal atlas.");
 
         PackFile("my_blue", path, "{invalid");
         var malformed = NeiResourcePacks.ReadLayout(selected, warnings.Add);

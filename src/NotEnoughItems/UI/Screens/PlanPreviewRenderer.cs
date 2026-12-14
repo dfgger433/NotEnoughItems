@@ -189,10 +189,10 @@ internal sealed partial class NeiWindow
 
         // The plan uses its own panel scale; leave space for the terminal thumb, not a Unity skin scrollbar.
         float unit = Mathf.Min(2f, viewport.width / 40f, viewport.height / 22f);
-        float width = viewport.width - 18 * unit, slot = Mathf.Clamp(29 * IconScale, 23, 44);
+        float width = viewport.width - TerminalScrollGeometry.LaneWidth * unit, slot = Mathf.Clamp(29 * IconScale, 23, 44);
         int cols = Math.Max(1, Math.Min(3, (int)(width / (107 + slot))));
         float cellWidth = width / cols, pitch = Math.Max(66, slot + 9);
-        var scroll = new PlanScrollGeometry(viewport, ((state.VisibleMaterials.Length + cols - 1) / cols) * pitch, unit);
+        var scroll = new TerminalScrollGeometry(viewport, ((state.VisibleMaterials.Length + cols - 1) / cols) * pitch, unit);
         var visible = new Rect(viewport.x, viewport.y, width, viewport.height);
         var e = Event.current;
         if (e.type == EventType.MouseDown && e.button == 2 && visible.Contains(e.mousePosition))
@@ -246,38 +246,47 @@ internal sealed partial class NeiWindow
         if (lookup != null) Lookup(lookup, usage);
     }
 
-    private static void DrawPlanScrollbar(Rect viewport, PlanScrollGeometry bar, float step, PlanPreviewState state)
+    private static void DrawPlanScrollbar(Rect viewport, TerminalScrollGeometry bar, float step, PlanPreviewState state)
     {
         var e = Event.current;
         float scroll = bar.Clamp(state.Scroll.y);
-        var thumb = bar.Thumb(scroll);
-        if (!bar.Enabled || !GUI.enabled || e.type == EventType.Repaint && !Input.GetMouseButton(0)) state.DragThumb = false;
-        if (bar.Enabled && GUI.enabled && GUIUtility.hotControl == 0)
+        if (bar.Enabled && GUI.enabled && GUIUtility.hotControl == 0 &&
+            e.type == EventType.ScrollWheel && viewport.Contains(e.mousePosition) && e.delta.y != 0)
         {
-            if (e.type == EventType.ScrollWheel && viewport.Contains(e.mousePosition) && e.delta.y != 0)
+            scroll = bar.Wheel(scroll, e.delta.y, step);
+            e.Use();
+        }
+        state.Scroll = new Vector2(0, DrawTerminalScrollbar(bar, scroll, ref state.DragThumb, ref state.GrabOffset));
+    }
+
+    private static float DrawTerminalScrollbar(TerminalScrollGeometry bar, float scroll, ref bool dragging, ref float grabOffset)
+    {
+        var e = Event.current;
+        scroll = bar.Clamp(scroll);
+        if (!bar.Enabled || !GUI.enabled || GUIUtility.hotControl != 0 ||
+            e.type == EventType.Repaint && !Input.GetMouseButton(0)) dragging = false;
+        else if (e.button == 0)
+        {
+            if (e.type == EventType.MouseDown && bar.Hit.Contains(e.mousePosition))
             {
-                scroll = bar.Wheel(scroll, e.delta.y, step);
-                e.Use();
+                var thumb = bar.Thumb(scroll);
+                dragging = true;
+                grabOffset = thumb.Contains(e.mousePosition) ? e.mousePosition.y - thumb.y : thumb.height / 2;
             }
-            if (e.type == EventType.MouseDown && e.button == 0 && bar.Hit.Contains(e.mousePosition))
+            if (dragging && e.type is EventType.MouseDown or EventType.MouseDrag or EventType.MouseUp)
             {
-                state.DragThumb = true;
-                state.GrabOffset = thumb.Contains(e.mousePosition) ? e.mousePosition.y - thumb.y : thumb.height / 2;
-            }
-            if (state.DragThumb && e.button == 0 && e.type is EventType.MouseDown or EventType.MouseDrag or EventType.MouseUp)
-            {
-                scroll = bar.ScrollAt(e.mousePosition.y - state.GrabOffset);
-                if (e.type == EventType.MouseUp) state.DragThumb = false;
+                scroll = bar.ScrollAt(e.mousePosition.y - grabOffset);
+                if (e.type == EventType.MouseUp) dragging = false;
                 e.Use();
             }
         }
-        state.Scroll = new Vector2(0, scroll);
-        if (e.type != EventType.Repaint) return;
+        if (e.type != EventType.Repaint) return scroll;
         var track = bar.Track;
         float top = 3 * bar.Scale, bottom = bar.Scale;
         NeiSkin.OrderTerminalFrame(new Rect(track.x, track.y, track.width, top), "order_scroll_groove_top");
         NeiSkin.OrderTerminalFrame(new Rect(track.x, track.y + top, track.width, track.height - top - bottom), "order_scroll_groove_body");
         NeiSkin.OrderTerminalFrame(new Rect(track.x, track.yMax - bottom, track.width, bottom), "order_scroll_groove_bottom");
         NeiSkin.OrderTerminalFrame(bar.Thumb(scroll), bar.Enabled ? "order_scroll_thumb" : "order_scroll_thumb_disabled");
+        return scroll;
     }
 }

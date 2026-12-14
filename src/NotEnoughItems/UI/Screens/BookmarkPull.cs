@@ -28,6 +28,7 @@ internal sealed partial class NeiWindow
         string? group = cell?.Entry.Group ?? _bookmarkHeaders.Find(hit => hit.Rect.Contains(pointer)).Group;
         if (group == null && _bookmarkNavigation.Contains(pointer)) group = string.Empty;
         if (group == null) return false;
+        if (cell is { IsMissingItem: true }) { Status(MissingBookmarkDetails(cell.Id)); return true; }
         try { PullFromBookmark(cell, group, shift); }
         catch (Exception error)
         {
@@ -188,6 +189,7 @@ internal sealed partial class NeiWindow
 
         void AddCell(BookmarkCell part, double amount)
         {
+            if (part.IsMissingItem) return;
             var input = part.Ingredient >= 0 ? BookmarkedRecipe(part.Entry.Id)?.Inputs[part.Ingredient] :
                 part.Entry.IsRequirement ? OrderShortageBookmarks.ToIngredient(part.Entry) : null;
             Add(part.Id, amount, input, input?.IsCatalyst == true);

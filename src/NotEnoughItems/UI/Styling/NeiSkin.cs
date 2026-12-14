@@ -26,7 +26,7 @@ internal static class NeiSkin
     private static SkinStyles? _styles;
     private static readonly Dictionary<(string Path, bool Embedded, bool Readable), Texture2D?> Sources = new();
     private static readonly Dictionary<string, (Texture2D? Texture, bool Dark)> Frames = new(StringComparer.Ordinal);
-    private static readonly Dictionary<(GUISkin, bool), GUISkin> ScrollSkins = new();
+    private static readonly Dictionary<GUISkin, GUISkin> ScrollSkins = new();
     private static GUIStyle? _recipePanelStyle;
     private static GUIStyle? _tooltipBackgroundStyle;
     private static string? _pluginDirectory;
@@ -576,18 +576,18 @@ internal static class NeiSkin
 
     // Use the native scrolling/clipping logic, but swap the track and thumb art
     // for this call only. The game's shared skin and its styles stay untouched.
-    internal static Vector2 BeginScrollView(Rect viewport, Vector2 scroll, Rect content, bool horizontal, bool vertical, bool recipe = false)
+    internal static Vector2 BeginScrollView(Rect viewport, Vector2 scroll, Rect content, bool horizontal, bool vertical)
     {
         var original = GUI.skin;
-        if (!ScrollSkins.TryGetValue((original, recipe), out var skin))
+        if (!ScrollSkins.TryGetValue(original, out var skin))
         {
             skin = UnityEngine.Object.Instantiate(original);
             skin.hideFlags = HideFlags.HideAndDontSave;
             skin.horizontalScrollbar = ScrollFace(original.horizontalScrollbar, "scroll_horizontal_track", 2, 3);
             skin.horizontalScrollbarThumb = ScrollFace(original.horizontalScrollbarThumb, "scroll_horizontal_thumb", 2, 2);
-            skin.verticalScrollbar = ScrollFace(original.verticalScrollbar, recipe ? "scroll_recipe_track" : "scroll_vertical_track", 4, 3);
+            skin.verticalScrollbar = ScrollFace(original.verticalScrollbar, "scroll_vertical_track", 4, 3);
             skin.verticalScrollbarThumb = ScrollFace(original.verticalScrollbarThumb, "scroll_vertical_thumb", 2, 2);
-            ScrollSkins.Add((original, recipe), skin);
+            ScrollSkins.Add(original, skin);
         }
 
         try
@@ -771,8 +771,35 @@ internal static class NeiSkin
     internal static (string Rich, string Shadow, string Plain) FormatItemText(string text, bool description = false) =>
         TooltipText.Format(text, description ? "BDB4E1" : "F4F2FB");
 
-    internal static float ItemTextHeight(string rich, float width, bool description = false) =>
-        Mathf.Ceil((description ? Styles.ItemDetail : Styles.ItemTitle).CalcHeight(new GUIContent(rich), Mathf.Max(1f, width)));
+    internal static (string Rich, string Shadow, float Height) LayoutItemText(string rich, string shadow, float width, bool description = false) =>
+        (description ? Styles.DetailLayout : Styles.TitleLayout).Get(rich, shadow, Mathf.Max(1f, Mathf.Floor(width)));
+
+    // Keep only the last layout per style. Moving the pointer changes the box's
+    // position, not the text metrics; expanding the description changes the key.
+    private sealed class ItemTextLayout(GUIStyle style)
+    {
+        private readonly GUIContent _content = new();
+        private (string Rich, string Shadow, float Width, GUISkin Skin, float Scale) _key;
+        private (string Rich, string Shadow, float Height) _result;
+
+        internal (string Rich, string Shadow, float Height) Get(string rich, string shadow, float width)
+        {
+            if (rich.Length == 0) return (rich, shadow, 0f);
+            var key = (rich, shadow, width, GUI.skin, GUI.matrix.m00);
+            if (_key == key) return _result;
+            (rich, shadow) = TooltipText.Wrap(rich, shadow, width, Measure);
+            _content.text = rich;
+            _result = (rich, shadow, Mathf.Ceil(style.CalcSize(_content).y));
+            _key = key;
+            return _result;
+        }
+
+        private float Measure(string sample)
+        {
+            _content.text = sample;
+            return style.CalcSize(_content).x;
+        }
+    }
 
     internal static void ItemText(Rect rect, string rich, string shadow, bool description = false)
     {
@@ -870,8 +897,17 @@ internal static class NeiSkin
 
         float width = Mathf.Min(Mathf.Clamp(Mathf.Ceil(wanted) + 2 * pad, 58f, 380f), viewport.width);
         float textWidth = width - 2 * pad;
-        float titleHeight = Mathf.Ceil(titleStyle.CalcHeight(title, textWidth));
-        float detailHeight = hasDetail ? Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
+        float titleHeight, detailHeight;
+        if (titleShadow != null && bodyShadow != null)
+        {
+            (title.text, titleShadow, titleHeight) = LayoutItemText(title.text, titleShadow, textWidth);
+            (detail.text, bodyShadow, detailHeight) = LayoutItemText(detail.text, bodyShadow, textWidth, description: true);
+        }
+        else
+        {
+            titleHeight = Mathf.Ceil(titleStyle.CalcHeight(title, textWidth));
+            detailHeight = hasDetail ? Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
+        }
         var (idHeight, categoryHeight, modHeight) = ItemFooterHeights(item, textWidth);
         const float footerGap = 6f;
         categoryHeight = Mathf.Min(categoryHeight, Mathf.Max(0f, viewport.height - 2 * pad - footerGap - titleHeight - idHeight - modHeight));
@@ -1204,6 +1240,7 @@ internal static class NeiSkin
         internal readonly GUIStyle TooltipDetail;
         internal readonly GUIStyle TooltipDetailShadow;
         internal readonly GUIStyle ItemTitle, ItemTitleShadow, ItemDetail, ItemDetailShadow, TooltipFooter, TooltipMod;
+        internal readonly ItemTextLayout TitleLayout, DetailLayout;
         internal readonly GUIContent LabelContent = new();
         internal readonly GUIContent TooltipTitleContent = new();
         internal readonly GUIContent TooltipDetailContent = new();
@@ -1253,10 +1290,13 @@ internal static class NeiSkin
             TooltipTitle = TextStyle(TextAnchor.UpperLeft, TooltipInk, 13, wrap: true);
             TooltipDetail = TextStyle(TextAnchor.UpperLeft, TooltipAccent, 12, wrap: true);
             TooltipDetailShadow = TextStyle(TextAnchor.UpperLeft, Shadow, 12, wrap: true);
-            ItemTitle = new GUIStyle(TooltipTitle) { richText = true };
-            ItemTitleShadow = new GUIStyle(WrappedShadow) { richText = true };
-            ItemDetail = new GUIStyle(TooltipDetail) { richText = true };
-            ItemDetailShadow = new GUIStyle(TooltipDetailShadow) { richText = true };
+            // LayoutItemText supplies identical explicit breaks to both paint passes.
+            ItemTitle = new GUIStyle(TooltipTitle) { richText = true, wordWrap = false };
+            ItemTitleShadow = new GUIStyle(WrappedShadow) { richText = true, wordWrap = false };
+            ItemDetail = new GUIStyle(TooltipDetail) { richText = true, wordWrap = false };
+            ItemDetailShadow = new GUIStyle(TooltipDetailShadow) { richText = true, wordWrap = false };
+            TitleLayout = new ItemTextLayout(ItemTitle);
+            DetailLayout = new ItemTextLayout(ItemDetail);
             TooltipFooter = TextStyle(TextAnchor.UpperLeft, OverlayMuted, 12, wrap: true);
             TooltipMod = TextStyle(TextAnchor.UpperLeft, new Color32(76, 145, 255, 255), 12, wrap: true);
         }

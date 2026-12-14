@@ -507,6 +507,7 @@ internal static class BookmarkCrafting
         if (offline || !route.Any(entry => entry.PreferredIngredients?.Count > 0)) return route;
         return route.Select(entry => entry.PreferredIngredients?.Count > 0
             ? new BookmarkChainBalanceEntry(entry.Id, entry.Quantity, entry.Recipe, entry.ShowRecipe, null, entry.PreferredRecipe)
+                { SupplyOnly = entry.SupplyOnly }
             : entry).ToArray();
     }
 
