@@ -44,36 +44,115 @@ internal static class TogetherCraftCapabilitySmoke
     internal static void Run()
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags statics = BindingFlags.Static | BindingFlags.NonPublic;
         var nei = typeof(Catalog).Assembly;
         var capability = nei.GetType("NotEnoughItems.TogetherCraftCapability", throwOnError: true)!;
         var sessionType = nei.GetType("NotEnoughItems.NativePlaySession", throwOnError: true)!;
-        var probeType = capability.GetNestedType("HostProbe", BindingFlags.NonPublic)!;
-        var transport = new object();
-        object Session(object connection) => Activator.CreateInstance(sessionType, [false, nei, connection, null])!;
-        object Probe(object session) => Activator.CreateInstance(probeType, [session])!;
-        var session = Session(transport);
-        var probe = Probe(session);
-        var payload = probeType.GetProperty("Payload", instance)!;
-        var confirmed = probeType.GetProperty("Confirmed", instance)!;
-        var confirm = probeType.GetMethod("Confirm", instance)!;
-        var nonce = (byte[])payload.GetValue(probe)!;
+        var fake = typeof(Together.Net).Assembly;
+        object Api(Assembly assembly) => Activator.CreateInstance(capability, instance, binder: null, [assembly], culture: null)!;
+        (Delegate Join, Delegate Receive) Bind(object api) =>
+            ((Delegate, Delegate))capability.GetMethod("BindCallbacks", instance)!.Invoke(api, null)!;
+        void Update() => capability.GetMethod("Update", statics)!.Invoke(null, [null]);
+        void Suspend() => capability.GetMethod("Suspend", statics)!.Invoke(null, null);
+        bool NeedsPanel()
+        {
+            var session = Activator.CreateInstance(sessionType, [false, fake, Together.Net.Transport, null]);
+            return (bool)capability.GetMethod("NeedsPanel", statics)!.Invoke(null, [session])!;
+        }
 
-        confirm.Invoke(probe, [session, nonce[..15]]);
-        confirm.Invoke(probe, [Session(new object()), nonce]);
-        confirm.Invoke(probe, [session, payload.GetValue(Probe(session))]);
-        if ((bool)confirmed.GetValue(probe)!)
-            throw new InvalidOperationException("An invalid, old or different-session reply must not permit backpack crafting.");
-        confirm.Invoke(probe, [Session(transport), nonce]);
-        if (!(bool)confirmed.GetValue(probe)!)
-            throw new InvalidOperationException("The current session's matching reply should permit backpack crafting.");
+        var bridge = Api(fake);
+        var callbacks = Bind(bridge);
+        var apiField = capability.GetField("_api", statics)!;
+        apiField.SetValue(null, bridge);
+        try
+        {
+            Together.Net.IsHost = true;
+            Update();
+            Check(!NeedsPanel(), "A host needs no join notice.");
+            callbacks.Join.DynamicInvoke(new Together.ScavPlayer(true));
+            Check(Together.Net.Sent == null, "Never send a notice to the host itself.");
+            var guest = new Together.ScavPlayer(false);
+            callbacks.Join.DynamicInvoke(guest);
+            Check(Together.Net.Target == guest && Together.Net.Sent?.Name == "nei.backpackcraft.join.v1",
+                "Only the joining guest receives the NEI notice.");
+            var payload = Together.Net.Sent!.Payload;
+            void Receive(params byte[] data) => callbacks.Receive.DynamicInvoke(new Together.Reader(data));
+            Receive(payload);
+            Together.Net.IsHost = false;
+            callbacks.Join.DynamicInvoke(new Together.ScavPlayer(false));
+            Check(Together.Net.Target == guest && NeedsPanel(), "A guest cannot advertise, and no notice means immediate fallback.");
+            Receive();
+            Receive(99);
+            Receive(payload, 0);
+            Check(NeedsPanel(), "Truncated, unknown and oversized notices cannot enable backpack crafting.");
+            Receive(payload);
+            Update();
+            Check(!NeedsPanel() && !NeedsPanel(), "A lobby notice survives until multiple orders without a camera or body.");
+            var first = Together.Net.Transport;
+            Together.Net.Transport = new object();
+            Check(NeedsPanel(), "A new connection must not inherit host support even before the next frame.");
+            Update();
+            Together.Net.Transport = first;
+            Check(NeedsPanel(), "Discard the old notice on disconnect.");
+            Receive(payload);
+            Suspend();
+            Receive(payload);
+            Update();
+            Check(NeedsPanel(), "Suspending clears support and ignores incoming notices.");
+        }
+        finally
+        {
+            Suspend();
+            apiField.SetValue(null, null);
+        }
 
         var dir = Path.Combine(AppContext.BaseDirectory, "Together");
         var path = Path.Combine(dir, "CasualtiesMP.dll");
         if (!File.Exists(path)) return;
         AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(dir, "LiteNetLib.dll"));
         var together = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-        var api = Activator.CreateInstance(capability, instance, binder: null, [together], culture: null)!;
-        if (capability.GetMethod("BindCallbacks", instance)!.Invoke(api, null) is not ValueTuple<Delegate, Delegate>)
-            throw new InvalidOperationException("Together's directional callbacks for backpack crafting must bind.");
+        Bind(Api(together));
     }
 }
+
+// Narrow stand-ins for the optional reflection API, so both callbacks run without a Unity world.
+namespace Together
+{
+    internal sealed class ScavPlayer(bool local)
+    {
+        public bool IsLocal { get; } = local;
+        public static event Action<ScavPlayer> OnPlayerJoined { add { } remove { } }
+    }
+
+    internal sealed class Reader(byte[] bytes)
+    {
+        public int AvailableBytes => bytes.Length;
+        public byte GetByte() => bytes[0];
+    }
+
+    internal sealed class Writer(string name)
+    {
+        internal string Name => name;
+        internal byte Payload;
+        public void Put(byte value) => Payload = value;
+    }
+
+    internal static class Multiplayer
+    {
+        public static uint RegisterCustomClientReceiver(string name, Action<Reader> receive) => 0;
+        public static Writer CreateNamedWriter(string name) => new(name);
+    }
+
+    internal static class Net
+    {
+        public static bool IsHost { get; set; }
+        public static bool IsClient => !IsHost;
+        public static object Transport { get; set; } = new();
+        internal static ScavPlayer? Target;
+        internal static Writer? Sent;
+        public static void Server_SendTo(in LiteNetLib.DeliveryMethod delivery, in Writer writer, in ScavPlayer player)
+            => (Target, Sent) = (player, writer);
+    }
+}
+
+namespace LiteNetLib { internal enum DeliveryMethod { ReliableOrdered } }

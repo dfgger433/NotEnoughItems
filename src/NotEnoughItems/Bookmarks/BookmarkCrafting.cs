@@ -13,7 +13,6 @@ internal static class BookmarkCrafting
 {
     internal const int OrderLimit = 10000;
     private const float ReceiptWaitSeconds = 20f;
-    private const float HostProbeWaitSeconds = 4f;
     private const float IngredientSyncWaitSeconds = 5f;
     private const float TogetherPollInterval = .2f;
     private static int _orderSequence;
@@ -122,39 +121,11 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.session_unverified"));
             yield break;
         }
-        // Only the backpack route needs NEI on the host. Choose the surface before
-        // submitting any request so fallback can never replay an in-flight craft.
-        bool openFallback = false;
-        if (backpack && together != null && !TogetherCraftCapability.IsHost(session))
+        // Snapshot the join notice once. A late notice only affects the next order;
+        // never switch surfaces or replay an in-flight request.
+        bool openFallback = backpack && together != null && TogetherCraftCapability.NeedsPanel(session);
+        if (backpack && together != null)
         {
-            Log("phase=host_probe start=client");
-            var probe = TogetherCraftCapability.Begin(session);
-            bool confirmed = false;
-            if (probe != null)
-            {
-                try
-                {
-                    completed(L("bookmark.craft.backpack_checking_host"));
-                    var deadline = Time.realtimeSinceStartup + HostProbeWaitSeconds;
-                    while (!probe.Confirmed && Time.realtimeSinceStartup < deadline)
-                    {
-                        yield return null;
-                        if (!ValidSession())
-                        {
-                            summary.StopEarly("context_changed_host_probe");
-                            Log("phase=stop reason=context_changed stage=host_probe");
-                            DumpInventory("craft.order.inventory.context_changed_host_probe");
-                            completed(ContextChanged());
-                            yield break;
-                        }
-                    }
-                    confirmed = probe.Confirmed;
-                    Log($"phase=host_probe complete confirmed={confirmed} elapsed={HostProbeWaitSeconds - Math.Max(0f, deadline - Time.realtimeSinceStartup):R}");
-                }
-                finally { TogetherCraftCapability.End(probe); }
-            }
-            else Log("phase=host_probe unavailable=true");
-            openFallback = !confirmed;
             if (openFallback) summary.SetRoute("fallback");
             Log($"phase=surface_select fallback={openFallback}");
         }

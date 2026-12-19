@@ -172,7 +172,7 @@ static int RunTests()
         ("Together guest spawns stay on the ground, publish after filling and discard failed deliveries", TogetherCheatSmoke.GuestDelivery),
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
-        ("backpack crafting requires a matching current-session host reply and binds Together callbacks", TogetherCraftCapabilitySmoke.Run),
+        ("backpack crafting uses only the current connection's targeted Together join notice", TogetherCraftCapabilitySmoke.Run),
         ("Together request results survive scoped crafting UI refresh deferral", TogetherCraftCapabilitySmoke.RecipeRefreshScope),
         ("crafting orders emit exactly one summary on completion, cancellation or failure", CraftSummarySmoke.Lifecycle),
         ("the installed JUC dictionary provides catalog pinyin", () =>
