@@ -18,7 +18,7 @@ internal static class BookmarkCrafting
     private static int _orderSequence;
 
     internal static IEnumerator Execute(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
-        Func<bool> contextValid, Func<global::Recipe, bool> openPanel, IReadOnlyList<BookmarkChainBalanceEntry> route,
+        Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
         bool backpack, bool topUp, IReadOnlyCollection<string> favorites, BookmarkChainBalanceAmount? patternRequest = null)
     {
         int order = Interlocked.Increment(ref _orderSequence);
@@ -28,7 +28,7 @@ internal static class BookmarkCrafting
             NeiDiagnostics.CaptureAction("order.execute", () => FormattableString.Invariant(
                 $"phase=queued order={order} target={NeiDiagnostics.Value(patternRequest.ItemId)} quantity={patternRequest.Quantity:R} unit={(patternRequest.IsLiquid ? "ml" : "items")} surface={(backpack ? "backpack" : "craft_panel")}"));
         var summary = new CraftSummary(order, backpack);
-        var core = ExecuteCore(planOrder, completed, contextValid, openPanel, route, backpack, topUp, favorites, summary);
+        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary);
         return CaptureSummary(core, summary);
     }
 
@@ -86,7 +86,7 @@ internal static class BookmarkCrafting
     }
 
     private static IEnumerator ExecuteCore(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
-        Func<bool> contextValid, Func<global::Recipe, bool> openPanel, IReadOnlyList<BookmarkChainBalanceEntry> route,
+        Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
         bool backpack, bool topUp, IReadOnlyCollection<string> favorites, CraftSummary summary)
     {
         string L(string key, params object[] args) => NeiText.Get(key, Plugin.Instance?.Chinese == true, args);
@@ -121,14 +121,10 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.session_unverified"));
             yield break;
         }
-        // Snapshot the join notice once. A late notice only affects the next order;
-        // never switch surfaces or replay an in-flight request.
-        bool openFallback = backpack && together != null && TogetherCraftCapability.NeedsPanel(session);
-        if (backpack && together != null)
-        {
-            if (openFallback) summary.SetRoute("fallback");
-            Log($"phase=surface_select fallback={openFallback}");
-        }
+        // Together accepts ordinary requests with the inventory open, even without host NEI.
+        // Record the fallback once; both modes keep the original surface and receipt flow.
+        bool fallback = backpack && together != null && TogetherCraftCapability.UsesFallback(session);
+        if (fallback) summary.SetRoute("backpack_fallback");
         if (!ValidSession())
         {
             summary.StopEarly("context_changed_before_plan");
@@ -137,8 +133,7 @@ internal static class BookmarkCrafting
             completed(ContextChanged());
             yield break;
         }
-        // Together selects from synchronized materials. Keep a session-local route so
-        // fallback to the native panel cannot accidentally apply saved offline pins.
+        // Together selects from synchronized materials; saved pins are offline-only.
         var executionRoute = RouteForSession(route, session.Offline);
         Log($"phase=plan_start offline={session.Offline} execution_route={executionRoute.Count}");
         var plan = planOrder(session.Offline);
@@ -168,25 +163,9 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.recipe_unavailable_or_locked"));
             yield break;
         }
-        if (openFallback)
-        {
-            Log($"phase=surface_open recipe={plan.Steps[0].Recipe.NativeRecipe!.index}");
-            if (!openPanel(plan.Steps[0].Recipe.NativeRecipe!))
-            {
-                summary.StopEarly("native_menu_unavailable");
-                Log("phase=stop reason=native_menu_unavailable");
-                completed(L("bookmark.craft.native_menu_unavailable"));
-                yield break;
-            }
-            backpack = false;
-            summary.SetRoute("panel_fallback");
-            Log("phase=surface_open complete=true backpack=false");
-        }
-        string automaticMaterials = together != null && plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0)
-            ? " " + L("bookmark.craft.together_auto_materials") : "";
-        if (openFallback) completed(L("bookmark.craft.backpack_using_panel") + automaticMaterials);
-        else if (automaticMaterials.Length > 0) completed(automaticMaterials.TrimStart());
-        Log($"phase=execute_start together={together != null} backpack={backpack} steps={plan.Steps.Count} fallback={openFallback}");
+        if (together != null && plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0))
+            completed(L("bookmark.craft.together_auto_materials"));
+        Log($"phase=execute_start together={together != null} backpack={backpack} steps={plan.Steps.Count} fallback={fallback}");
         int made = 0, attempts = 0;
         string reason = "";
         foreach (var step in plan.Steps)

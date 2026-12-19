@@ -78,7 +78,7 @@ internal sealed class TogetherCraftCapability
         typeof(TogetherCraftCapability).GetMethod(nameof(PlayerJoined), Callback)!.CreateDelegate(_joined.EventHandlerType!),
         typeof(TogetherCraftCapability).GetMethod(nameof(ReceiveNotice), Callback)!.CreateDelegate(_registerClient.GetParameters()[1].ParameterType));
 
-    internal static bool NeedsPanel(NativePlaySession session) =>
+    internal static bool UsesFallback(NativePlaySession session) =>
         NativePlaySession.ReadBool(session.Together?.GetType("Together.Net"), "IsHost") != true &&
         (!_active || _api is not { } api || !ReferenceEquals(api._assembly, session.Together) ||
          session.Transport == null || !ReferenceEquals(_verifiedTransport, session.Transport));

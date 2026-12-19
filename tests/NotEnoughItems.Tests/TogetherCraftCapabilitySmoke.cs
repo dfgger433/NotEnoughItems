@@ -54,10 +54,10 @@ internal static class TogetherCraftCapabilitySmoke
             ((Delegate, Delegate))capability.GetMethod("BindCallbacks", instance)!.Invoke(api, null)!;
         void Update() => capability.GetMethod("Update", statics)!.Invoke(null, [null]);
         void Suspend() => capability.GetMethod("Suspend", statics)!.Invoke(null, null);
-        bool NeedsPanel()
+        bool UsesFallback()
         {
             var session = Activator.CreateInstance(sessionType, [false, fake, Together.Net.Transport, null]);
-            return (bool)capability.GetMethod("NeedsPanel", statics)!.Invoke(null, [session])!;
+            return (bool)capability.GetMethod("UsesFallback", statics)!.Invoke(null, [session])!;
         }
 
         var bridge = Api(fake);
@@ -68,7 +68,7 @@ internal static class TogetherCraftCapabilitySmoke
         {
             Together.Net.IsHost = true;
             Update();
-            Check(!NeedsPanel(), "A host needs no join notice.");
+            Check(!UsesFallback(), "A host needs no join notice.");
             callbacks.Join.DynamicInvoke(new Together.ScavPlayer(true));
             Check(Together.Net.Sent == null, "Never send a notice to the host itself.");
             var guest = new Together.ScavPlayer(false);
@@ -80,25 +80,25 @@ internal static class TogetherCraftCapabilitySmoke
             Receive(payload);
             Together.Net.IsHost = false;
             callbacks.Join.DynamicInvoke(new Together.ScavPlayer(false));
-            Check(Together.Net.Target == guest && NeedsPanel(), "A guest cannot advertise, and no notice means immediate fallback.");
+            Check(Together.Net.Target == guest && UsesFallback(), "A guest cannot advertise, and no notice means immediate backpack fallback.");
             Receive();
             Receive(99);
             Receive(payload, 0);
-            Check(NeedsPanel(), "Truncated, unknown and oversized notices cannot enable backpack crafting.");
+            Check(UsesFallback(), "Truncated, unknown and oversized notices keep the guest in backpack fallback.");
             Receive(payload);
             Update();
-            Check(!NeedsPanel() && !NeedsPanel(), "A lobby notice survives until multiple orders without a camera or body.");
+            Check(!UsesFallback() && !UsesFallback(), "A lobby notice survives until multiple orders without a camera or body.");
             var first = Together.Net.Transport;
             Together.Net.Transport = new object();
-            Check(NeedsPanel(), "A new connection must not inherit host support even before the next frame.");
+            Check(UsesFallback(), "A new connection must not inherit host support even before the next frame.");
             Update();
             Together.Net.Transport = first;
-            Check(NeedsPanel(), "Discard the old notice on disconnect.");
+            Check(UsesFallback(), "Discard the old notice on disconnect.");
             Receive(payload);
             Suspend();
             Receive(payload);
             Update();
-            Check(NeedsPanel(), "Suspending clears support and ignores incoming notices.");
+            Check(UsesFallback(), "Suspending clears support and ignores incoming notices.");
         }
         finally
         {

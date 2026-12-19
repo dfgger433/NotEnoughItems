@@ -111,7 +111,6 @@
   "bookmark.choose_material_hint": "{0} · Shift＋滚轮：切换材料",
   "bookmark.clipboard_empty": "剪贴板中没有新的兼容书签",
   "bookmark.copied": "书签已复制",
-  "bookmark.craft.backpack_using_panel": "未收到房主的 NEI 验证信息，已切换到原版制作菜单。",
   "bookmark.craft.context_changed": "背包、制作面板、角色状态或联机连接已改变。",
   "bookmark.craft.context_changed_pending": "背包、制作面板、角色状态或联机连接已改变。已提交的批次仍可能完成。",
   "bookmark.craft.enable_chain_first": "请先右键启用这条合成链。",

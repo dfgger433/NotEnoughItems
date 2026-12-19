@@ -200,29 +200,10 @@ internal sealed partial class NeiWindow
             return valid;
         }
 
-        bool OpenPanel(global::Recipe recipe)
-        {
-            bool context = ContextValid();
-            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.context", $"phase=open_panel_enter recipe={recipe.index} valid={context}");
-            if (!context || !_plugin.OpenCraftingForOrder(recipe))
-            {
-                if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.context", $"phase=open_panel_stop recipe={recipe.index}");
-                return false;
-            }
-            // The intentional surface switch resets the view. Bind the same order
-            // to that panel so later user-initiated changes still cancel it.
-            generation = _productionContext;
-            surface = camera.craftingPanel;
-            backpack = false;
-            bool valid = ContextValid();
-            if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.context", $"phase=open_panel_exit recipe={recipe.index} valid={valid} generation={generation} surface={(surface ? surface.GetInstanceID() : 0)}");
-            return valid;
-        }
-
         IEnumerator Run()
         {
             if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=coroutine_start from_bookmarks={fromBookmarks} page={NeiDiagnostics.Value(page)} route_count={route.Count}");
-            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, OpenPanel, route, backpack, topUp, favorites, patternRequest);
+            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, route, backpack, topUp, favorites, patternRequest);
             try
             {
                 while (true)

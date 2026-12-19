@@ -87,7 +87,7 @@ internal static class CraftSummarySmoke
             var request = Activator.CreateInstance(requestType, instanceFlags, null,
                 ["liquid:water", 120d, 120d, 0d, true, false, null, -1, 0d], null)!;
             var execute = crafting.GetMethod("Execute", staticFlags)!;
-            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, null, true, false, null, target])!).Dispose();
+            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, true, false, null, target])!).Dispose();
             Queue(request); Queue(request); Queue(null);
             var links = logs.Where(s => s.Contains("[order.execute] phase=queued ")).ToArray();
             Check(links.Length == 2 && links.All(s => s.Contains("target=\"liquid:water\" quantity=120 unit=ml surface=backpack")) &&
