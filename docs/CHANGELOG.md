@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.4.4
+
+- 将下拉栏四套 PNG 贴图移入 NeoForge 资源路径 `assets/notenoughitems/textures/gui/sprites/`，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留工程文件及切片、按钮间距说明，并刷新 Modernity 暗色下拉栏的箭头与深色调色板。
+
+## 0.4.2
+
+- Together 客机未收到房主的 NEI 验证时，合成链也会在背包中自动继续，不再打开原版制作菜单或显示降级提示。合成结果和失败原因仍会显示。
+
+## 0.4.1
+
+- 修复 Together 客机从背包执行合成链时停在房主检测提示的问题。房主的 NEI 在玩家加入时向该玩家发送验证信息；收到后可直接在背包合成，未收到则立即切换到原版制作菜单。重连后重新验证。
+
 ## 0.4.0
 
 - 版本号从 0.3.53 升至 0.4.0，并同步发布资料；游戏内功能不变。

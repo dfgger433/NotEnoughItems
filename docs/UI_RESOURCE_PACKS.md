@@ -62,10 +62,14 @@ resourcepacks/my_blue/
 
 ## 下拉栏贴图的命名与存储
 
-下拉栏贴图的运行时副本放在默认材质包的 NeoForge 资源路径
+下拉栏贴图的标准化绘图源放在默认材质包的 NeoForge 资源路径
 `assets/notenoughitems/textures/gui/sprites/` 下。文件名只使用小写 ASCII
 字母、数字和下划线；绘图工程文件不是游戏资源，留在源码树的 `贴图/dropdown/`
 目录，不放进 `assets/`。
+
+当前运行时继续读取同目录的 `language_dropdown.png` 兼容图集，以保持既有九宫格
+帧坐标和旧材质包覆盖路径稳定；四张拆分 PNG 记录新的绘图源、状态切片和间距，供
+后续完整切换或外部材质包制作使用。
 
 | 用途 | 标准 PNG | 工程文件 | 识别用裁切／说明 |
 |---|---|---|---|

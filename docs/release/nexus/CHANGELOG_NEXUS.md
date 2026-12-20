@@ -4,6 +4,36 @@
 
 ---
 
+## 0.4.4
+
+### English
+
+- Standardized the four dropdown PNGs under the NeoForge-style `assets/notenoughitems/textures/gui/sprites/` path as `dropdown_button.png`, `dropdown_indicator_collapsed.png`, `dropdown_indicator_expanded.png`, and `dropdown_menu_background.png`. The drawing sources and crop/spacing notes are retained, and the Modernity dark dropdown atlas now uses a reproducible dark palette with readable graphite-blue chevrons.
+
+### 中文
+
+- 将下拉栏四套 PNG 贴图移入 NeoForge 风格的 `assets/notenoughitems/textures/gui/sprites/` 路径，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留绘图工程文件及切片、按钮间距说明，并刷新 Modernity 暗色下拉栏的箭头与深色调色板。
+
+## 0.4.2
+
+### English
+
+- Together guests can now finish crafting chains in their inventory even without an NEI notice from the host. The game no longer opens the crafting menu or shows a fallback message. Crafting results and errors still appear.
+
+### 中文
+
+- Together 客机未收到房主的 NEI 验证时，合成链也会在背包中自动继续，不再打开原版制作菜单或显示降级提示。合成结果和失败原因仍会显示。
+
+## 0.4.1
+
+### English
+
+- Fixed Together guests getting stuck checking host support when starting a crafting chain. NEI on the host now notifies each guest on join. Guests with a notice craft from the inventory; others immediately use the game's crafting menu. Reconnecting clears the previous notice.
+
+### 中文
+
+- 修复 Together 客机从背包执行合成链时停在房主检测提示的问题。房主的 NEI 在玩家加入时向该玩家发送验证信息；收到后可直接在背包合成，未收到则立即切换到原版制作菜单。重连后重新验证。
+
 ## 0.4.0
 
 ### English
