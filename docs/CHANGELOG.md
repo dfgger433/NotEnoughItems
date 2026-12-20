@@ -4,6 +4,10 @@
 
 - 将下拉栏四套 PNG 贴图移入 NeoForge 资源路径 `assets/notenoughitems/textures/gui/sprites/`，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留工程文件及切片、按钮间距说明，并刷新 Modernity 暗色下拉栏的箭头与深色调色板。
 
+## 0.4.3
+
+- 将下拉栏四套 PNG 贴图移入 NeoForge 资源路径 `assets/notenoughitems/textures/gui/sprites/`，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留工程文件及切片、按钮间距说明。
+
 ## 0.4.2
 
 - Together 客机未收到房主的 NEI 验证时，合成链也会在背包中自动继续，不再打开原版制作菜单或显示降级提示。合成结果和失败原因仍会显示。

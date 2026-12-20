@@ -14,6 +14,16 @@
 
 - 将下拉栏四套 PNG 贴图移入 NeoForge 风格的 `assets/notenoughitems/textures/gui/sprites/` 路径，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留绘图工程文件及切片、按钮间距说明，并刷新 Modernity 暗色下拉栏的箭头与深色调色板。
 
+## 0.4.3
+
+### English
+
+- Standardized the four dropdown PNGs under the NeoForge-style `assets/notenoughitems/textures/gui/sprites/` path as `dropdown_button.png`, `dropdown_indicator_collapsed.png`, `dropdown_indicator_expanded.png`, and `dropdown_menu_background.png`. The drawing sources and crop/spacing notes are retained for the next artwork update.
+
+### 中文
+
+- 将下拉栏四套 PNG 贴图移入 NeoForge 风格的 `assets/notenoughitems/textures/gui/sprites/` 路径，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留绘图工程文件及切片、按钮间距说明，供后续贴图更新使用。
+
 ## 0.4.2
 
 ### English
