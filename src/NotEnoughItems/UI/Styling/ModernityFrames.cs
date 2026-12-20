@@ -225,13 +225,19 @@ internal static class ModernityFrames
 
     internal const int DropDownArrowRight = 21, DropDownArrowTop = 6, DropDownArrowBottom = 11;
 
+    // The hit row is 26px high; the source button face is centered inside it.
+    // List choices keep the 4px panel inset and their native 18px face height.
+    internal static Rect DropDownFrameRect(Rect hit, bool arrow, int textureHeight) => arrow ?
+        new Rect(hit.x, hit.y + (hit.height - textureHeight) / 2f, hit.width, textureHeight) :
+        new Rect(hit.x + 4f, hit.y + 4f, Math.Max(1f, hit.width - 8f), textureHeight);
+
     // Option rows keep the trigger's full border but omit its right-hand arrow band.
     internal static (int Left, int Right, int Top, int Bottom) DropDownBorders(bool arrow, int height) =>
         (2, 2, 2, height - 15);
 
-    // Hover changes only the artwork. The trigger and list rows keep their idle bounds.
+    // Hover changes only the artwork. Every face stays anchored to its hit row.
     internal static (string Suffix, int Offset) DropDownState(ButtonVisual visual) =>
-        !visual.Enabled ? ("_disabled", 2) : (visual.Hovered ? "_hover" : string.Empty, 0);
+        !visual.Enabled ? ("_disabled", 0) : (visual.Hovered ? "_hover" : string.Empty, 0);
 
     // The full-size 22×12 switch cells retain their source transparent margin.
     private static Frame Checkbox(int x, int y) => new(NeiAssets.CheckboxAtlas, x, y, 22, 12);

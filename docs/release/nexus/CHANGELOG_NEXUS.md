@@ -4,6 +4,16 @@
 
 ---
 
+## 0.4.7
+
+### English
+
+- Fixed dropdown button binding: trigger artwork is centered inside the 26-pixel hit row, while list options keep their panel inset and native height so captions, arrows and click targets stay aligned.
+
+### 中文
+
+- 修正下拉栏按钮绑定：触发器贴图在 26 像素点击行内居中，列表选项保留面板内缩和原生高度，文字、箭头与可点击区域不再错位。
+
 ## 0.4.6
 
 ### English

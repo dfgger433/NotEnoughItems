@@ -988,9 +988,18 @@ static void TextureLocations()
         "No dropdown row stays highlighted when the pointer leaves, including the current choice.");
     Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(true, true)) == ("_hover", 0),
         "Hover swaps the dropdown face without lowering or shortening the button or option.");
-    Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(false, false)) == ("_disabled", 2) &&
-        ModernityFrames.DropDownState(ButtonVisual.Resolve(false, true)) == ("_disabled", 2),
-        "Disabled dropdowns keep their disabled face and position even under the pointer.");
+    Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(false, false)) == ("_disabled", 0) &&
+        ModernityFrames.DropDownState(ButtonVisual.Resolve(false, true)) == ("_disabled", 0),
+        "Disabled dropdowns keep their disabled face anchored to the hit row.");
+    var dropdownHit = new Rect(48, 120, 360, 26);
+    Check(ModernityFrames.DropDownFrameRect(dropdownHit, arrow: true, textureHeight: 18) ==
+        new Rect(48, 124, 360, 18) &&
+        ModernityFrames.DropDownFrameRect(dropdownHit, arrow: true, textureHeight: 19) ==
+        new Rect(48, 123.5f, 360, 19),
+        "Trigger artwork, text and arrow bind to the centered face inside the exact clickable row.");
+    Check(ModernityFrames.DropDownFrameRect(dropdownHit, arrow: false, textureHeight: 18) ==
+        new Rect(52, 124, 352, 18),
+        "List choices stay inset and use their fixed native artwork height.");
 
     CheckDropDownFrame("dropdown_closed", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
     CheckDropDownFrame("dropdown_open", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);

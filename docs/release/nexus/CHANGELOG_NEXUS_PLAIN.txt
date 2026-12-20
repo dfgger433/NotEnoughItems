@@ -1,2 +1,2 @@
-The language, UI pack and catalog sort dropdowns now highlight only the option under the pointer. Buttons and list items no longer shift down on hover, keeping thick borders aligned.
-语言、UI 材质和目录排序下拉栏只在鼠标悬停时高亮，移开后当前选项也恢复常态。悬停时按钮和列表项不再下移，避免厚边框错位。
+Fixed dropdown button binding: trigger artwork is centered inside the 26-pixel hit row, while list options keep their panel inset and native height so captions, arrows and click targets stay aligned.
+修正下拉栏按钮绑定：触发器贴图在 26 像素点击行内居中，列表选项保留面板内缩和原生高度，文字、箭头与可点击区域不再错位。
