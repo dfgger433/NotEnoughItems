@@ -980,8 +980,11 @@ static void TextureLocations()
         "Search and tooltip surfaces use individual rows of the supplied atlas, not the transparent 128×128 canvas.");
     Check(ModernityFrames.Find("recipe_method_title") == null,
         "The method title is a label, not a beveled atlas button.");
-    Check(NeiAssets.ExpectedSize(NeiAssets.DropDownAtlas) == (256, 256), "Keep the supplied dropdown atlas canvas.");
-    foreach (var (inside, enabled, triggerY, triggerHeight, optionY, optionHeight, offset) in new[]
+    Check(NeiAssets.ExpectedSize(NeiAssets.DropDownButtonAtlas) == (256, 256) &&
+        NeiAssets.ExpectedSize(NeiAssets.DropDownMenuAtlas) == (256, 256) &&
+        NeiAssets.ExpectedSize(NeiAssets.DropDownIndicatorCollapsed) == (9, 5) &&
+        NeiAssets.ExpectedSize(NeiAssets.DropDownIndicatorExpanded) == (9, 5), "Keep the split dropdown canvases and native indicators.");
+    foreach (var (inside, enabled, _, _, _, _, offset) in new[]
     {
         (false, true,   0, 20, 128, 20, 0),
         (true,  true,  64, 19, 192, 19, 1),
@@ -990,17 +993,23 @@ static void TextureLocations()
     {
         var state = ModernityFrames.DropDownState(ButtonVisual.Resolve(enabled, inside));
         Check(state.Offset == offset, "Shorter dropdown faces move the face without moving the row's hit target.");
-        CheckDropDownFrame("dropdown_closed" + state.Suffix, 0, triggerY, triggerHeight);
-        CheckDropDownFrame("dropdown_open" + state.Suffix, 112, triggerY, triggerHeight);
-        CheckDropDownFrame("dropdown_option" + state.Suffix, 0, optionY, optionHeight);
+        Check(state.Suffix is "" or "_hover" or "_disabled", "Dropdown states keep the supported suffixes.");
     }
     Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(true, false), selected: true) == ("_hover", 0) &&
         ModernityFrames.DropDownState(ButtonVisual.Resolve(true, true), selected: true) == ("_hover", 1),
         "A selected option keeps its highlight at rest and the normal hover geometry under the pointer.");
 
-    static void CheckDropDownFrame(string name, int x, int y, int height) =>
-        Check(ModernityFrames.Find(name) is { ResourcePath: NeiAssets.DropDownAtlas, Width: 112 } frame &&
-            (frame.X, frame.Y, frame.Height) == (x, y, height), "Incorrect dropdown atlas crop: " + name);
+    CheckDropDownFrame("dropdown_closed", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
+    CheckDropDownFrame("dropdown_open", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
+    CheckDropDownFrame("dropdown_closed_disabled", NeiAssets.DropDownButtonAtlas, 0, 0, 112, 18);
+    CheckDropDownFrame("dropdown_closed_hover", NeiAssets.DropDownButtonAtlas, 0, 37, 112, 18);
+    CheckDropDownFrame("dropdown_option", NeiAssets.DropDownMenuAtlas, 4, 82, 104, 18);
+    CheckDropDownFrame("dropdown_option_disabled", NeiAssets.DropDownMenuAtlas, 4, 64, 104, 18);
+    CheckDropDownFrame("dropdown_option_hover", NeiAssets.DropDownMenuAtlas, 4, 100, 104, 18);
+
+    static void CheckDropDownFrame(string name, string resource, int x, int y, int width, int height) =>
+        Check(ModernityFrames.Find(name) is { } frame && frame.ResourcePath == resource &&
+            (frame.X, frame.Y, frame.Width, frame.Height) == (x, y, width, height), "Incorrect dropdown split crop: " + name);
     Check(NeiAssets.ExpectedSize(NeiAssets.CheckboxAtlas) == (64, 64) &&
         NeiAssets.TextureSources(NeiAssets.CheckboxAtlas, true).Last() == (NeiAssets.ResourceName(NeiAssets.CheckboxAtlas), true),
         "Checkbox replacements require the original atlas dimensions and have an embedded fallback.");
@@ -1037,7 +1046,6 @@ static void TextureLocations()
         (NeiAssets.RecipeBackgroundTexture, ["guis/recipebg.png", "gui/modernity/recipebg.png"]),
         (NeiAssets.WidgetsAtlas, ["gui/sprites/widgets.png", "gui/modernity/widgets.png"]),
         (NeiAssets.TextFieldAtlas, ["gui/sprites/text_field.png", "gui/controls/text_field.png"]),
-        (NeiAssets.DropDownAtlas, ["gui/sprites/drop_down_list.png", "gui/controls/drop_down_list.png"]),
         (NeiAssets.CheckboxAtlas, ["gui/sprites/checkbox.png", "gui/controls/checkbox.png"])
     })
     {
@@ -1350,7 +1358,8 @@ static void EmbeddedGuiTextures()
     var assembly = typeof(Catalog).Assembly;
     Span<byte> header = stackalloc byte[24];
     foreach (string path in new[] { NeiAssets.NeiSprites, NeiAssets.NeiTabbedSprites, NeiAssets.Ae2States, NeiAssets.ModernityStates, NeiAssets.WidgetsAtlas, NeiAssets.TextFieldAtlas,
-        NeiAssets.DropDownAtlas, NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas, NeiAssets.RecipeSlotTexture, NeiAssets.OrderRail, NeiAssets.OrderTerminal,
+        NeiAssets.DropDownButtonAtlas, NeiAssets.DropDownMenuAtlas, NeiAssets.DropDownIndicatorCollapsed, NeiAssets.DropDownIndicatorExpanded,
+        NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas, NeiAssets.RecipeSlotTexture, NeiAssets.OrderRail, NeiAssets.OrderTerminal,
         NeiAssets.CraftingTree,
         ModernityFrames.Find("order_pattern")!.Value.ResourcePath, ModernityFrames.Find("order_pattern_encoded")!.Value.ResourcePath })
     {

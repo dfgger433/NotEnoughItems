@@ -4,6 +4,16 @@
 
 ---
 
+## 0.4.5
+
+### English
+
+- Dropdown controls now load the split `dropdown_button.png`, `dropdown_menu_background.png`, and two `dropdown_indicator_*.png` assets directly at runtime. The old `language_dropdown.png` and `dark_language_dropdown.png` atlases were removed so the new dark artwork replaces the in-game dropdown.
+
+### 中文
+
+- 下拉栏运行时现在直接读取 `dropdown_button.png`、`dropdown_menu_background.png` 和两个 `dropdown_indicator_*.png` 拆分资源；删除旧的 `language_dropdown.png` 与 `dark_language_dropdown.png` 图集，使新的暗色贴图真正替换游戏中的下拉栏。
+
 ## 0.4.4
 
 ### English

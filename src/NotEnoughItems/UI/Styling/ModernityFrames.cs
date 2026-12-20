@@ -99,15 +99,15 @@ internal static class ModernityFrames
         // Only the first 36 rows have pixels. The light row at y=24 duplicates y=0.
         "search_field" => new Frame(NeiAssets.TextFieldAtlas, 0, 12, 128, 12),
         "search_field_focused" or "tooltip_background" => new Frame(NeiAssets.TextFieldAtlas, 0, 0, 128, 12),
-        "dropdown_closed" => DropDown(0, 0, 20),
-        "dropdown_open" => DropDown(112, 0, 20),
-        "dropdown_closed_disabled" => DropDown(0, 32, 18),
-        "dropdown_open_disabled" => DropDown(112, 32, 18),
-        "dropdown_closed_hover" => DropDown(0, 64, 19),
-        "dropdown_open_hover" => DropDown(112, 64, 19),
-        "dropdown_option" => DropDown(0, 128, 20),
-        "dropdown_option_disabled" => DropDown(0, 160, 18),
-        "dropdown_option_hover" => DropDown(0, 192, 19),
+        "dropdown_menu_background" => new Frame(NeiAssets.DropDownMenuAtlas, 0, 0, 112, 56),
+        "dropdown_closed" or "dropdown_open" => DropDownButton(0, 18, 19),
+        "dropdown_closed_disabled" or "dropdown_open_disabled" => DropDownButton(0, 0, 18),
+        "dropdown_closed_hover" or "dropdown_open_hover" => DropDownButton(0, 37, 18),
+        "dropdown_option" => DropDownOption(4, 82),
+        "dropdown_option_disabled" => DropDownOption(4, 64),
+        "dropdown_option_hover" => DropDownOption(4, 100),
+        "dropdown_indicator_collapsed" => new Frame(NeiAssets.DropDownIndicatorCollapsed, 0, 0, 9, 5),
+        "dropdown_indicator_expanded" => new Frame(NeiAssets.DropDownIndicatorExpanded, 0, 0, 9, 5),
         "square_checkbox_off" => SquareCheckbox(29, 1),
         "square_checkbox_off_hover" => SquareCheckbox(43, 1),
         "square_checkbox_on" => SquareCheckbox(29, 15),
@@ -220,13 +220,14 @@ internal static class ModernityFrames
         return right < left ? (0, 0, width, height) : (left, bottom, right - left + 1, top - bottom + 1);
     }
 
-    private static Frame DropDown(int x, int y, int height) => new(NeiAssets.DropDownAtlas, x, y, 112, height);
+    private static Frame DropDownButton(int x, int y, int height) => new(NeiAssets.DropDownButtonAtlas, x, y, 112, height);
+    private static Frame DropDownOption(int x, int y) => new(NeiAssets.DropDownMenuAtlas, x, y, 104, 18);
 
     internal const int DropDownArrowRight = 21, DropDownArrowTop = 6, DropDownArrowBottom = 11;
 
     // Option rows keep the trigger's full border but omit its right-hand arrow band.
     internal static (int Left, int Right, int Top, int Bottom) DropDownBorders(bool arrow, int height) =>
-        (2, arrow ? DropDownArrowRight : 2, 2, height - 15);
+        (2, 2, 2, height - 15);
 
     // Shorter faces sink without moving the hit target. A selected option keeps its highlight at rest.
     internal static (string Suffix, int Offset) DropDownState(ButtonVisual visual, bool selected = false) =>

@@ -67,9 +67,10 @@ resourcepacks/my_blue/
 字母、数字和下划线；绘图工程文件不是游戏资源，留在源码树的 `贴图/dropdown/`
 目录，不放进 `assets/`。
 
-当前运行时继续读取同目录的 `language_dropdown.png` 兼容图集，以保持既有九宫格
-帧坐标和旧材质包覆盖路径稳定；四张拆分 PNG 记录新的绘图源、状态切片和间距，供
-后续完整切换或外部材质包制作使用。
+运行时直接读取这四张拆分 PNG：按钮状态使用 `dropdown_button.png`，展开列表
+背景和选项状态使用 `dropdown_menu_background.png`，闭合／展开箭头分别使用两个
+`dropdown_indicator_*.png`。旧的 `language_dropdown.png` 图集已删除，不再作为
+隐式回退资源。
 
 | 用途 | 标准 PNG | 工程文件 | 识别用裁切／说明 |
 |---|---|---|---|

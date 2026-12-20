@@ -23,7 +23,10 @@ internal static class NeiAssets
     internal const string OrderRail = SpritesDirectory + "order_terminal_rail.png";
     internal const string WidgetsAtlas = SpritesDirectory + "button_backgrounds.png";
     internal const string TextFieldAtlas = SpritesDirectory + "search_and_tooltip.png";
-    internal const string DropDownAtlas = SpritesDirectory + "language_dropdown.png";
+    internal const string DropDownButtonAtlas = SpritesDirectory + "dropdown_button.png";
+    internal const string DropDownMenuAtlas = SpritesDirectory + "dropdown_menu_background.png";
+    internal const string DropDownIndicatorCollapsed = SpritesDirectory + "dropdown_indicator_collapsed.png";
+    internal const string DropDownIndicatorExpanded = SpritesDirectory + "dropdown_indicator_expanded.png";
     internal const string CheckboxAtlas = SpritesDirectory + "toggle_and_radio.png";
     internal const string RecipeTabSelected = "recipe_tab_selected";
     internal const string RecipeTabCandidate = "recipe_tab_candidate";
@@ -168,7 +171,6 @@ internal static class NeiAssets
         RecipeBackgroundTexture => ["guis/recipebg.png", "gui/modernity/recipebg.png"],
         WidgetsAtlas => ["gui/sprites/widgets.png", "gui/modernity/widgets.png"],
         TextFieldAtlas => ["gui/sprites/text_field.png", "gui/controls/text_field.png"],
-        DropDownAtlas => ["gui/sprites/drop_down_list.png", "gui/controls/drop_down_list.png"],
         CheckboxAtlas => ["gui/sprites/checkbox.png", "gui/controls/checkbox.png"],
         _ => []
     };
@@ -193,7 +195,9 @@ internal static class NeiAssets
     internal static (int Width, int Height)? ExpectedSize(string path) => path switch
     {
         NeiSprites => (512, 512),
-        NeiTabbedSprites or StatesAtlas or Ae2States or ModernityStates or WidgetsAtlas or RecipeBackgroundTexture or DropDownAtlas => (256, 256),
+        NeiTabbedSprites or StatesAtlas or Ae2States or ModernityStates or WidgetsAtlas or RecipeBackgroundTexture or
+            DropDownButtonAtlas or DropDownMenuAtlas => (256, 256),
+        DropDownIndicatorCollapsed or DropDownIndicatorExpanded => (9, 5),
         RecipeSlotTexture => (RecipeSlotSize, RecipeSlotSize),
         TextFieldAtlas => (128, 128),
         CheckboxAtlas => (64, 64),

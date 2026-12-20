@@ -257,50 +257,39 @@ internal static class GuiArtworkTests
 
     internal static void LanguageDropDown()
     {
-        var pixel = ReadRgba(NeiAssets.DropDownAtlas);
-        foreach (var (suffix, highlight) in new[] { ("", 0xADB0C4FFu), ("_hover", 0xDAFFFFFFu), ("_disabled", 0x878FA5FFu) })
+        foreach (string name in new[] { "dropdown_closed", "dropdown_open", "dropdown_closed_disabled", "dropdown_open_disabled",
+            "dropdown_closed_hover", "dropdown_open_hover" })
         {
-            foreach (string name in new[] { "dropdown_closed", "dropdown_open", "dropdown_option" })
-            {
-                var frame = ModernityFrames.Find(name + suffix)!.Value;
-                bool arrow = name != "dropdown_option";
-                var (left, right, top, bottom) = ModernityFrames.DropDownBorders(arrow, frame.Height);
-                uint At(int x, int y) => pixel(frame.X + x, frame.Y + y);
+            var frame = ModernityFrames.Find(name)!.Value;
+            Check(frame.ResourcePath == NeiAssets.DropDownButtonAtlas && frame.Width == 112 && frame.Height is 18 or 19,
+                "Dropdown triggers use the split button atlas at the canonical width.");
+            CheckAllOpaque(frame, "A dropdown trigger crop must be opaque.");
+        }
+        foreach (string name in new[] { "dropdown_option", "dropdown_option_disabled", "dropdown_option_hover" })
+        {
+            var frame = ModernityFrames.Find(name)!.Value;
+            Check(frame.ResourcePath == NeiAssets.DropDownMenuAtlas && frame.X == 4 && frame.Width == 104 && frame.Height == 18,
+                "Dropdown options use the split menu atlas rows.");
+            CheckAllOpaque(frame, "A dropdown option crop must be opaque.");
+        }
+        foreach (string name in new[] { "dropdown_indicator_collapsed", "dropdown_indicator_expanded" })
+        {
+            var frame = ModernityFrames.Find(name)!.Value;
+            Check(frame.Width == 9 && frame.Height == 5, "Dropdown indicators keep their native 9x5 pixels.");
+            var pixel = ReadRgba(frame.ResourcePath);
+            int ink = 0;
+            for (int y = frame.Y; y < frame.Y + frame.Height; y++)
+                for (int x = frame.X; x < frame.X + frame.Width; x++)
+                    if ((pixel(x, y) & 255u) == 255u) ink++;
+            Check(ink == 9, "A dropdown indicator keeps its nine-pixel chevron and transparent gutter.");
+        }
 
-                Check(frame.ResourcePath == NeiAssets.DropDownAtlas && frame.Width == 112,
-                    "Both trigger directions and every option state use the language atlas.");
-                for (int x = 0; x < frame.Width; x++)
-                {
-                    for (int y = 0; y < frame.Height; y++)
-                        Check((At(x, y) & 255u) == 255u, "A dropdown crop must not include the transparent gutter.");
-                    Check((At(x, frame.Height) & 255u) == 0, "A dropdown crop must not cut off the painted bottom row.");
-                }
-
-                const int middle = 56;
-                int lowerEdge = frame.Height - bottom;
-                Check(At(middle, top - 1) == highlight && At(middle, top) != highlight &&
-                    At(middle, lowerEdge - 1) == At(middle, top) && At(middle, lowerEdge) == highlight,
-                    "The fixed bands must include both highlight rows without stretching the lower bevel.");
-
-                int arrowStart = ModernityFrames.DropDownArrowTop, arrowEnd = ModernityFrames.DropDownArrowBottom;
-                int marks = 0;
-                for (int y = top; y < lowerEdge; y++)
-                    for (int x = left; x < frame.Width - 2; x++)
-                    {
-                        if (At(x, y) == At(middle, y)) continue;
-                        marks++;
-                        Check(arrow && x >= frame.Width - right && y >= arrowStart && y < arrowEnd,
-                            "Only the trigger's right fixed-size band may contain a glyph.");
-                    }
-                Check(marks == (arrow ? 9 : 0), "The original nine-pixel chevron must be preserved in both trigger directions.");
-                if (arrow)
-                {
-                    int tip = name == "dropdown_open" ? arrowStart : arrowEnd - 1;
-                    int baseLine = name == "dropdown_open" ? arrowEnd - 1 : arrowStart;
-                    Check(At(98, tip) != At(middle, tip) && At(94, baseLine) != At(middle, baseLine),
-                        "The closed trigger points down; the open trigger points up.");
-                }
-            }
+        void CheckAllOpaque(ModernityFrames.Frame frame, string message)
+        {
+            var pixel = ReadRgba(frame.ResourcePath);
+            for (int y = frame.Y; y < frame.Y + frame.Height; y++)
+                for (int x = frame.X; x < frame.X + frame.Width; x++)
+                    Check((pixel(x, y) & 255u) == 255u, message);
         }
     }
 

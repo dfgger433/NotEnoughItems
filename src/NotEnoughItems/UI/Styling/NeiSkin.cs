@@ -414,6 +414,13 @@ internal static class NeiSkin
     internal static bool DropDownOption(Rect rect, string text, bool selected) =>
         DropDownRow(rect, text, "dropdown_option", arrow: false, selected: selected);
 
+    internal static void DropDownListBackground(Rect rect)
+    {
+        if (!CanPaint(rect) || GetFrame("dropdown_menu_background").Texture is not { } texture)
+            return;
+        DrawDropDownPanel(rect, texture);
+    }
+
     private static bool DropDownRow(Rect rect, string text, string frame, bool arrow, bool selected = false)
     {
         bool clicked = HandleButtonEvent(rect, enabled: true, out var state);
@@ -425,10 +432,14 @@ internal static class NeiSkin
 
         var styles = Styles;
         styles.LabelContent.text = text;
-        var face = GetFrame(frame + suffix);
+            var face = GetFrame(frame + suffix);
         if (face.Texture is { } texture)
         {
-            DrawDropDownFrame(visual, texture, arrow);
+            if (!arrow)
+                visual = new Rect(visual.x + 4f, visual.y + 4f, Mathf.Max(1f, visual.width - 8f), texture.height);
+            DrawDropDownFrame(visual, texture);
+            if (arrow)
+                DrawDropDownIndicator(visual, expanded: frame == "dropdown_open");
             var label = arrow ? styles.DropDownTriggerLabel : styles.DropDownOptionLabel;
             label.normal.textColor = face.Dark ? OverlayInk : ButtonInk;
             Paint(label, visual, styles.LabelContent);
@@ -441,11 +452,10 @@ internal static class NeiSkin
         return clicked;
     }
 
-    private static void DrawDropDownFrame(Rect rect, Texture2D texture, bool arrow)
+    private static void DrawDropDownFrame(Rect rect, Texture2D texture)
     {
-        var (left, right, top, bottom) = ModernityFrames.DropDownBorders(arrow, texture.height);
-        if (!ModernityFrames.FitsButtonBorders(rect, left, right, top, bottom) ||
-            (arrow && rect.height < texture.height))
+        var (left, right, top, bottom) = ModernityFrames.DropDownBorders(false, texture.height);
+        if (!ModernityFrames.FitsButtonBorders(rect, left, right, top, bottom))
         {
             DrawTexture(rect, texture, ScaleMode.ScaleToFit, Color.white);
             return;
@@ -458,17 +468,7 @@ internal static class NeiSkin
         DrawRow(cy, rect.yMax, midY, texture.height);
         DrawPatch(rect.x, rect.x + left, rect.y + top, cy, 0, left, top, midY);
         DrawPatch(rect.x + left, cx, rect.y + top, cy, left, midX, top, midY);
-        if (arrow)
-        {
-            const int a = ModernityFrames.DropDownArrowTop, b = ModernityFrames.DropDownArrowBottom;
-            // Move the glyph by half the extra fill height; do not stretch it or pin it to the top.
-            float y = rect.y + a + Mathf.Floor((rect.height - texture.height) * .5f);
-            DrawPatch(cx, rect.xMax, rect.y + top, y, midX, texture.width, top, a);
-            DrawPatch(cx, rect.xMax, y, y + b - a, midX, texture.width, a, b);
-            DrawPatch(cx, rect.xMax, y + b - a, cy, midX, texture.width, b, midY);
-        }
-        else
-            DrawPatch(cx, rect.xMax, rect.y + top, cy, midX, texture.width, top, midY);
+        DrawPatch(cx, rect.xMax, rect.y + top, cy, midX, texture.width, top, midY);
 
         void DrawRow(float y0, float y1, int srcY0, int srcY1)
         {
@@ -484,6 +484,45 @@ internal static class NeiSkin
                 (float)sx1 / texture.width, 1f - (float)sy0 / texture.height);
             GUI.DrawTextureWithTexCoords(dst, texture, uv);
         }
+    }
+
+    private static void DrawDropDownPanel(Rect rect, Texture2D texture)
+    {
+        const int border = 2;
+        if (!ModernityFrames.FitsButtonBorders(rect, border, border, border, border))
+        {
+            DrawTexture(rect, texture, ScaleMode.StretchToFill, Color.white);
+            return;
+        }
+
+        int midX = texture.width - border, midY = texture.height - border;
+        float cx = rect.xMax - border, cy = rect.yMax - border;
+        DrawPatch(rect.x, rect.x + border, rect.y, rect.y + border, 0, border, 0, border);
+        DrawPatch(rect.x + border, cx, rect.y, rect.y + border, border, midX, 0, border);
+        DrawPatch(cx, rect.xMax, rect.y, rect.y + border, midX, texture.width, 0, border);
+        DrawPatch(rect.x, rect.x + border, rect.y + border, cy, 0, border, border, midY);
+        DrawPatch(rect.x + border, cx, rect.y + border, cy, border, midX, border, midY);
+        DrawPatch(cx, rect.xMax, rect.y + border, cy, midX, texture.width, border, midY);
+        DrawPatch(rect.x, rect.x + border, cy, rect.yMax, 0, border, midY, texture.height);
+        DrawPatch(rect.x + border, cx, cy, rect.yMax, border, midX, midY, texture.height);
+        DrawPatch(cx, rect.xMax, cy, rect.yMax, midX, texture.width, midY, texture.height);
+
+        void DrawPatch(float x0, float x1, float y0, float y1, int sx0, int sx1, int sy0, int sy1)
+        {
+            var dst = Rect.MinMaxRect(x0, y0, x1, y1);
+            var uv = Rect.MinMaxRect((float)sx0 / texture.width, 1f - (float)sy1 / texture.height,
+                (float)sx1 / texture.width, 1f - (float)sy0 / texture.height);
+            GUI.DrawTextureWithTexCoords(dst, texture, uv);
+        }
+    }
+
+    private static void DrawDropDownIndicator(Rect rect, bool expanded)
+    {
+        string name = expanded ? "dropdown_indicator_expanded" : "dropdown_indicator_collapsed";
+        if (GetFrame(name).Texture is not { } texture) return;
+        const float width = 9f, height = 5f;
+        var indicator = new Rect(rect.xMax - 18f, rect.center.y - height * .5f, width, height);
+        DrawTexture(indicator, texture, ScaleMode.StretchToFill, Color.white);
     }
 
     // Match NEI's dimmed output with the heart centered over the hovered choice.

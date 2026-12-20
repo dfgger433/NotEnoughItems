@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.4.5
+
+- 下拉栏运行时现在直接使用 `dropdown_button.png`、`dropdown_menu_background.png` 和两个 `dropdown_indicator_*.png` 拆分资源；删除旧的 `language_dropdown.png` 与 `dark_language_dropdown.png` 图集，使新暗色贴图真正替换游戏中的下拉栏。
+
 ## 0.4.4
 
 - 将下拉栏四套 PNG 贴图移入 NeoForge 资源路径 `assets/notenoughitems/textures/gui/sprites/`，统一为 `dropdown_button.png`、`dropdown_indicator_collapsed.png`、`dropdown_indicator_expanded.png` 和 `dropdown_menu_background.png`；保留工程文件及切片、按钮间距说明，并刷新 Modernity 暗色下拉栏的箭头与深色调色板。

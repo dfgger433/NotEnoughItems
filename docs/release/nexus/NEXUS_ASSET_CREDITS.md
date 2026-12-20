@@ -18,7 +18,7 @@
 - [button_backgrounds.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/button_backgrounds.png)
 - [search_and_tooltip.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/search_and_tooltip.png)
 
-完整帧导出还包括 [toggle_and_radio.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/toggle_and_radio.png) 和运行时兼容图集 `language_dropdown.png` 中的其他控件状态；下拉栏的标准化绘图源是 [四张 `dropdown_*.png` 资源](<../../../docs/UI_RESOURCE_PACKS.md#下拉栏贴图的命名与存储>)。另有可选的本机原版物品示例，所含游戏贴图不进入默认导出 ZIP 或 Nexus 发布图。
+完整帧导出还包括 [toggle_and_radio.png](../../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/toggle_and_radio.png) 和直接运行的 [四张 `dropdown_*.png` 资源](<../../../docs/UI_RESOURCE_PACKS.md#下拉栏贴图的命名与存储>)。另有可选的本机原版物品示例，所含游戏贴图不进入默认导出 ZIP 或 Nexus 发布图。
 
 其中 `interface_states.png` 是含有 Modernity 与 AE2 图案并经过本地组装/修改的混合图集；发布配图中出现的状态图案应按混合图集的全部适用来源核对，不能仅凭文件名推断单一版权来源。
 

@@ -219,6 +219,7 @@ internal sealed partial class NeiWindow
 
     private void DrawOpenOptionList(NeiLayout.OptionsDropdown openMenu, NeiLayout.DisplayDropdownLayout display)
     {
+        NeiSkin.DropDownListBackground(display.List);
         switch (openMenu)
         {
             case NeiLayout.OptionsDropdown.TexturePack: DrawTexturePackOptions(display); break;

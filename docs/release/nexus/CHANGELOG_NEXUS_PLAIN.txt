@@ -1,2 +1,2 @@
-Standardized the four dropdown PNGs under the NeoForge-style assets/notenoughitems/textures/gui/sprites path, retained the drawing sources and crop/spacing notes, and refreshed the Modernity dark dropdown palette and chevrons.
-将下拉栏四套 PNG 贴图统一存放到 NeoForge 风格的 assets/notenoughitems/textures/gui/sprites 路径，保留绘图工程文件及切片、按钮间距说明，并刷新 Modernity 暗色下拉栏的调色板与箭头。
+Dropdown controls now load the split button, menu background, and indicator PNGs directly at runtime, removing the legacy dropdown atlases so the new dark artwork is visible in game.
+下拉栏运行时现在直接读取按钮、列表背景和箭头 PNG，删除旧下拉图集，使新的暗色贴图在游戏中实际生效。

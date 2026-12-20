@@ -11,7 +11,7 @@
 | [search_and_tooltip.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/search_and_tooltip.png>) | [text_field.png](https://github.com/AppliedEnergistics/Applied-Energistics-2/blob/f0ee8bf4bf35431b9f43788401aa609ca2adbcef/src/main/resources/assets/ae2/textures/guis/text_field.png)，仅改名和移动，文件内容相同。 |
 | [ae2_states.png](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>) | [states.png](https://github.com/AppliedEnergistics/Applied-Energistics-2/blob/f0ee8bf4bf35431b9f43788401aa609ca2adbcef/src/main/resources/assets/ae2/textures/guis/states.png)，只改名和移动；[浏览图标裁切表](<../BROWSE-SPRITES.md>)记录运行时取用的帧。 |
 | 旧版 `interface_states.png` | 部分历史导航图案来自同一上游，曾与 Modernity 素材及本地编辑元素合成。浏览图标已改用独立图集；此说明不把旧混合图集单独授权为 3.0。 |
-| `language_dropdown.png`（运行时兼容图集） | 使用 AE2 的按钮图案，经裁切、重排并添加箭头；标准化绘图源另见 [`UI_RESOURCE_PACKS.md`](<../UI_RESOURCE_PACKS.md>) 中的四张 `dropdown_*.png`。 |
+| 四张 `dropdown_*.png` 下拉资源 | 使用 AE2／Modernity 风格的按钮图案，经拆分、重排并添加箭头；运行时直接读取标准化四件套，来源和切片见 [`UI_RESOURCE_PACKS.md`](<../UI_RESOURCE_PACKS.md>)。 |
 
 ### 下单终端工具栏
 
