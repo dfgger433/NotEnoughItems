@@ -411,8 +411,8 @@ internal static class NeiSkin
     internal static bool DropDownButton(Rect rect, string text, bool expanded) =>
         DropDownRow(rect, text, expanded ? "dropdown_open" : "dropdown_closed", arrow: true);
 
-    internal static bool DropDownOption(Rect rect, string text, bool selected) =>
-        DropDownRow(rect, text, "dropdown_option", arrow: false, selected: selected);
+    internal static bool DropDownOption(Rect rect, string text) =>
+        DropDownRow(rect, text, "dropdown_option", arrow: false);
 
     internal static void DropDownListBackground(Rect rect)
     {
@@ -421,18 +421,18 @@ internal static class NeiSkin
         DrawDropDownPanel(rect, texture);
     }
 
-    private static bool DropDownRow(Rect rect, string text, string frame, bool arrow, bool selected = false)
+    private static bool DropDownRow(Rect rect, string text, string frame, bool arrow)
     {
         bool clicked = HandleButtonEvent(rect, enabled: true, out var state);
         if (!CanPaint(rect)) return clicked;
 
-        var (suffix, offset) = ModernityFrames.DropDownState(state, selected);
+        var (suffix, offset) = ModernityFrames.DropDownState(state);
         var visual = new Rect(rect.x, rect.y + offset, rect.width, rect.height - offset);
         if (visual.height <= 0f) return clicked;
 
         var styles = Styles;
         styles.LabelContent.text = text;
-            var face = GetFrame(frame + suffix);
+        var face = GetFrame(frame + suffix);
         if (face.Texture is { } texture)
         {
             if (!arrow)
@@ -446,8 +446,7 @@ internal static class NeiSkin
         }
         else
         {
-            var fallback = !state.Enabled ? styles.ButtonDisabled : selected || state.Hovered ? styles.ButtonSelected : styles.Button;
-            DrawButtonFrame(visual, fallback, styles.LabelContent);
+            DrawButtonFrame(visual, state.Enabled ? styles.Button : styles.ButtonDisabled, styles.LabelContent, state.Hovered);
         }
         return clicked;
     }

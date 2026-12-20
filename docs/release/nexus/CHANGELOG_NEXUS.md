@@ -4,6 +4,16 @@
 
 ---
 
+## 0.4.6
+
+### English
+
+- The language, UI pack and catalog sort dropdowns now highlight only the option under the pointer. Buttons and list items no longer shift down on hover, keeping thick borders aligned.
+
+### 中文
+
+- 语言、UI 材质和目录排序下拉栏只在鼠标悬停时高亮，移开后当前选项也恢复常态。悬停时按钮和列表项不再下移，避免厚边框错位。
+
 ## 0.4.5
 
 ### English

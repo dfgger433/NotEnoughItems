@@ -984,20 +984,13 @@ static void TextureLocations()
         NeiAssets.ExpectedSize(NeiAssets.DropDownMenuAtlas) == (256, 256) &&
         NeiAssets.ExpectedSize(NeiAssets.DropDownIndicatorCollapsed) == (9, 5) &&
         NeiAssets.ExpectedSize(NeiAssets.DropDownIndicatorExpanded) == (9, 5), "Keep the split dropdown canvases and native indicators.");
-    foreach (var (inside, enabled, _, _, _, _, offset) in new[]
-    {
-        (false, true,   0, 20, 128, 20, 0),
-        (true,  true,  64, 19, 192, 19, 1),
-        (true,  false, 32, 18, 160, 18, 2)
-    })
-    {
-        var state = ModernityFrames.DropDownState(ButtonVisual.Resolve(enabled, inside));
-        Check(state.Offset == offset, "Shorter dropdown faces move the face without moving the row's hit target.");
-        Check(state.Suffix is "" or "_hover" or "_disabled", "Dropdown states keep the supported suffixes.");
-    }
-    Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(true, false), selected: true) == ("_hover", 0) &&
-        ModernityFrames.DropDownState(ButtonVisual.Resolve(true, true), selected: true) == ("_hover", 1),
-        "A selected option keeps its highlight at rest and the normal hover geometry under the pointer.");
+    Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(true, false)) == (string.Empty, 0),
+        "No dropdown row stays highlighted when the pointer leaves, including the current choice.");
+    Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(true, true)) == ("_hover", 0),
+        "Hover swaps the dropdown face without lowering or shortening the button or option.");
+    Check(ModernityFrames.DropDownState(ButtonVisual.Resolve(false, false)) == ("_disabled", 2) &&
+        ModernityFrames.DropDownState(ButtonVisual.Resolve(false, true)) == ("_disabled", 2),
+        "Disabled dropdowns keep their disabled face and position even under the pointer.");
 
     CheckDropDownFrame("dropdown_closed", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
     CheckDropDownFrame("dropdown_open", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);

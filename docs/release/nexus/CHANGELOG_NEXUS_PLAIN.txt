@@ -1,2 +1,2 @@
-Dropdown controls now load the split button, menu background, and indicator PNGs directly at runtime, removing the legacy dropdown atlases so the new dark artwork is visible in game.
-下拉栏运行时现在直接读取按钮、列表背景和箭头 PNG，删除旧下拉图集，使新的暗色贴图在游戏中实际生效。
+The language, UI pack and catalog sort dropdowns now highlight only the option under the pointer. Buttons and list items no longer shift down on hover, keeping thick borders aligned.
+语言、UI 材质和目录排序下拉栏只在鼠标悬停时高亮，移开后当前选项也恢复常态。悬停时按钮和列表项不再下移，避免厚边框错位。

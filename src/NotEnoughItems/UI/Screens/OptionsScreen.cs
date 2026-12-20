@@ -243,12 +243,11 @@ internal sealed partial class NeiWindow
     private void DrawLanguageOptions(NeiLayout.DisplayDropdownLayout display)
     {
         ScrollOptionList(display.Language, display.List, LanguageChoices.Length, display.VisibleRows);
-        string language = _plugin.Language;
         for (int i = 0; i < display.VisibleRows; i++)
         {
             string choice = LanguageChoices[_optionScroll + i];
             var row = new Rect(display.List.x, display.List.y + i * display.Language.height, display.List.width, display.Language.height);
-            if (!NeiSkin.DropDownOption(row, LanguageName(choice), choice == language)) continue;
+            if (!NeiSkin.DropDownOption(row, LanguageName(choice))) continue;
             _plugin.Language = choice;
             CloseOptionMenus();
             break;
@@ -259,13 +258,12 @@ internal sealed partial class NeiWindow
     {
         var packs = _plugin.TexturePacks;
         ScrollOptionList(display.TexturePack, display.List, packs.Count, display.VisibleRows);
-        var selected = _plugin.TexturePack;
         string language = _plugin.Chinese ? "zh_cn" : "en_us";
         for (int i = 0; i < display.VisibleRows; i++)
         {
             var pack = packs[_optionScroll + i];
             var row = new Rect(display.List.x, display.List.y + i * display.TexturePack.height, display.List.width, display.TexturePack.height);
-            if (!NeiSkin.DropDownOption(row, pack.NameFor(language), pack.Id == selected.Id)) continue;
+            if (!NeiSkin.DropDownOption(row, pack.NameFor(language))) continue;
             _plugin.TexturePack = pack;
             CloseOptionMenus();
             break;
@@ -282,7 +280,7 @@ internal sealed partial class NeiWindow
         {
             var choice = choices[_optionScroll + i];
             var row = new Rect(display.List.x, display.List.y + i * height, display.List.width, height);
-            if (!NeiSkin.DropDownOption(row, CatalogSortName(choice), choice == current)) continue;
+            if (!NeiSkin.DropDownOption(row, CatalogSortName(choice))) continue;
             if (choice != current) _catalogSort.Value = choice;
             CloseOptionMenus();
             break;

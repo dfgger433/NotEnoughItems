@@ -229,10 +229,9 @@ internal static class ModernityFrames
     internal static (int Left, int Right, int Top, int Bottom) DropDownBorders(bool arrow, int height) =>
         (2, 2, 2, height - 15);
 
-    // Shorter faces sink without moving the hit target. A selected option keeps its highlight at rest.
-    internal static (string Suffix, int Offset) DropDownState(ButtonVisual visual, bool selected = false) =>
-        !visual.Enabled ? ("_disabled", 2) : visual.Hovered ? ("_hover", 1) :
-        (selected ? "_hover" : string.Empty, 0);
+    // Hover changes only the artwork. The trigger and list rows keep their idle bounds.
+    internal static (string Suffix, int Offset) DropDownState(ButtonVisual visual) =>
+        !visual.Enabled ? ("_disabled", 2) : (visual.Hovered ? "_hover" : string.Empty, 0);
 
     // The full-size 22×12 switch cells retain their source transparent margin.
     private static Frame Checkbox(int x, int y) => new(NeiAssets.CheckboxAtlas, x, y, 22, 12);

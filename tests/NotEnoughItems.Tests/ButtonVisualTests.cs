@@ -65,10 +65,12 @@ internal static class ButtonVisualTests
 
             var visual = ButtonVisual.Resolve(enabled: true, inside);
             Check(visual.Phase == phase, "Dragging out removes hover; dragging back restores it.");
+            Check(ModernityFrames.DropDownState(visual) == (inside ? "_hover" : string.Empty, 0),
+                "Dropdowns highlight only under the pointer and never shift during capture, drag or release.");
             if (inside)
                 Check(visual.Face(hit) == hover.Face(hit) && visual.SpriteTint.Equals(hover.SpriteTint) &&
-                    visual.SymbolInk.Equals(hover.SymbolInk) && ModernityFrames.DropDownState(visual) == ("_hover", 1),
-                    "Mouse input must not change the hovered button geometry, colors or dropdown frame.");
+                    visual.SymbolInk.Equals(hover.SymbolInk),
+                    "Mouse input must not change the hovered button geometry or colors.");
         }
         Check(!captured, "The completed click releases capture.");
     }

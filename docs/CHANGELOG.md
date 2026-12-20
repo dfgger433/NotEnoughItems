@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.4.6
+
+- 语言、UI 材质和目录排序下拉栏只在鼠标悬停时高亮，移开后当前选项也恢复常态。悬停时按钮和列表项不再下移，避免厚边框错位。
+
 ## 0.4.5
 
 - 下拉栏运行时现在直接使用 `dropdown_button.png`、`dropdown_menu_background.png` 和两个 `dropdown_indicator_*.png` 拆分资源；删除旧的 `language_dropdown.png` 与 `dark_language_dropdown.png` 图集，使新暗色贴图真正替换游戏中的下拉栏。
