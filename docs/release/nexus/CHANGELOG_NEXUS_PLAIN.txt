@@ -1,2 +1,2 @@
-Bumped the version from 0.3.53 to 0.4.0 and updated the release metadata. No in-game changes.
-版本号从 0.3.53 升至 0.4.0，并同步发布资料；游戏内功能不变。
+Standardized the four dropdown PNGs under the NeoForge-style assets/notenoughitems/textures/gui/sprites path and retained the drawing sources and crop/spacing notes.
+将下拉栏四套 PNG 贴图统一存放到 NeoForge 风格的 assets/notenoughitems/textures/gui/sprites 路径，并保留绘图工程文件及切片、按钮间距说明。

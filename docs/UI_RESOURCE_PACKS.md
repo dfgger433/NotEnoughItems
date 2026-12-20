@@ -59,3 +59,19 @@ resourcepacks/my_blue/
 - 选择 `default` 时仍优先读取未带 `pack.json` 的 `resourcepacks/active/`，其中 `guis/states.png`、`guis/recipebg.png` 等旧图集路径仍有效。其他具名包不应用隐式 `active` 覆盖。默认包资源不可用时，仍尝试 DLL 同级的 `assets/notenoughitems/textures/`，再回退到内嵌亮色。若此前直接修改了 DLL 同级的散装贴图，可把修改放入 `resourcepacks/active/` 保持优先级。旧图集按原尺寸和原裁切读取；返回图标如遇空白或占位网格，会单独回退。
 - 可选侧栏背景仍放在 `assets/notenoughitems/textures/gui/backgrounds/`（`default.png`、`catalog.png`、`bookmarks.png` 等），也兼容 DLL 同级的 `Textures/background.png` 和 `Textures/background-<界面名>.png`。不提供时保持透明。
 - 新增、删除材质包或修改 `pack.json`，需要重启游戏重新发现。已发现包的 PNG 或非默认包的裁切，可切到另一包再切回刷新。修改默认屏幕描述后需重启。
+
+## 下拉栏贴图的命名与存储
+
+下拉栏贴图的运行时副本放在默认材质包的 NeoForge 资源路径
+`assets/notenoughitems/textures/gui/sprites/` 下。文件名只使用小写 ASCII
+字母、数字和下划线；绘图工程文件不是游戏资源，留在源码树的 `贴图/dropdown/`
+目录，不放进 `assets/`。
+
+| 用途 | 标准 PNG | 工程文件 | 识别用裁切／说明 |
+|---|---|---|---|
+| 下拉栏按钮状态图集 | `dropdown_button.png` | `贴图/dropdown/dropdown_button.pdn` | `[0,0,112,18]` 禁用；`[0,18,112,19]` 默认；`[0,37,112,18]` 悬停 |
+| 未展开状态指示图 | `dropdown_indicator_collapsed.png` | `贴图/dropdown/dropdown_indicator_collapsed.pdn` | 原图为 `9×5`；对应未展开状态 |
+| 已展开状态指示图 | `dropdown_indicator_expanded.png` | `贴图/dropdown/dropdown_indicator_expanded.pdn` | 原图为 `9×5`；对应展开状态 |
+| 展开列表背景及按钮状态图集 | `dropdown_menu_background.png` | `贴图/dropdown/dropdown_menu_background.pdn` | `[0,0,112,56]` 展开背景；`[4,64,104,18]` 禁用；`[4,82,104,18]` 默认；`[4,100,104,18]` 悬停；`[128,0,112,104]` 为组合示意区 |
+
+组合示意区的按钮左右距内壁 `#F2F2F2` 两像素；除顶部和底部按钮外，按钮之间直接相隔一像素；顶部按钮距内壁顶部两像素，底部按钮距内壁底部两像素。这些坐标和间距只用于识别与后续切片，PNG 原图不会在标准化命名时重编码或改像素。
