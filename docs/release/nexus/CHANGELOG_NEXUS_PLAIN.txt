@@ -1,2 +1,2 @@
-Restored the supplied expand/collapse trigger atlas with exact state crops and corrected the menu footer slice to preserve a 2px inset below the last option.
-展开/收起触发器恢复使用原始按钮图集并按状态精确切片，同时修正菜单底边切片，使最后一项下方保留 2px 间距。
+Removed duplicate legacy trigger mappings so expanded and collapsed buttons always use the single dropdown button PNG source.
+删除重复的旧触发器映射，使展开和收起按钮始终使用唯一的下拉按钮 PNG 来源.

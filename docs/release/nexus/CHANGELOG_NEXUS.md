@@ -4,6 +4,16 @@
 
 ---
 
+## 0.4.10
+
+### English
+
+- Removed duplicate legacy trigger entries from the dark pack so expanded and collapsed buttons have one authoritative `dropdown_button.png` mapping. The unused `drop_down_list.png` copies are no longer packaged.
+
+### 中文
+
+- 删除暗色资源描述中重复的旧触发器映射，确保展开和收起按钮唯一且始终使用 `dropdown_button.png`；不再随资源包保留未使用的 `drop_down_list.png`。
+
 ## 0.4.9
 
 ### English
