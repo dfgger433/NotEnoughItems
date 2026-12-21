@@ -1004,10 +1004,20 @@ static void TextureLocations()
     CheckDropDownFrame("dropdown_closed", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
     CheckDropDownFrame("dropdown_open", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
     CheckDropDownFrame("dropdown_closed_disabled", NeiAssets.DropDownButtonAtlas, 0, 0, 112, 18);
+    CheckDropDownFrame("dropdown_open_disabled", NeiAssets.DropDownButtonAtlas, 0, 0, 112, 18);
     CheckDropDownFrame("dropdown_closed_hover", NeiAssets.DropDownButtonAtlas, 0, 37, 112, 18);
+    CheckDropDownFrame("dropdown_open_hover", NeiAssets.DropDownButtonAtlas, 0, 37, 112, 18);
     CheckDropDownFrame("dropdown_option", NeiAssets.DropDownMenuAtlas, 4, 82, 104, 18);
     CheckDropDownFrame("dropdown_option_disabled", NeiAssets.DropDownMenuAtlas, 4, 64, 104, 18);
     CheckDropDownFrame("dropdown_option_hover", NeiAssets.DropDownMenuAtlas, 4, 100, 104, 18);
+    Check(NeiLayout.DropDownList(new Rect(0, 0, 112, 26), 1).height == 28f &&
+        NeiLayout.DropDownList(new Rect(0, 0, 112, 26), 2).height == 47f &&
+        NeiLayout.DropDownList(new Rect(0, 0, 112, 26), 3).height == 66f,
+        "The list reserves 2px panel edge, 2px top inset, 18px option, 1px dividers, 2px bottom inset and 4px bottom border.");
+    RectEqual(new Rect(4, 0, 104, 18), ModernityFrames.DropDownFrameRect(new Rect(0, 0, 112, 26), arrow: false, 18),
+        "The first option begins 2px after the panel's 2px top edge.");
+    Check(NeiLayout.DropDownList(new Rect(0, 0, 112, 26), 2).height - 2f - 2f - 19f - 18f - 2f == 4f,
+        "The last option leaves a 2px inset before the 4px bottom border.");
 
     static void CheckDropDownFrame(string name, string resource, int x, int y, int width, int height) =>
         Check(ModernityFrames.Find(name) is { } frame && frame.ResourcePath == resource &&
@@ -1222,7 +1232,7 @@ static void DropDownMenuLayout()
 
     var textureOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.TexturePack, 2);
     RectEqual(restingTexturePack, textureOpen.TexturePack, "Opening the upper dropdown keeps its trigger fixed");
-    RectEqual(new Rect(restingTexturePack.x, restingTexturePack.yMax, restingTexturePack.width, 42), textureOpen.List,
+    RectEqual(new Rect(restingTexturePack.x, restingTexturePack.yMax, restingTexturePack.width, 47), textureOpen.List,
         "The upper dropdown always expands downward directly below its trigger");
     RectEqual(new Rect(restingLanguage.x, textureOpen.List.yMax + NeiLayout.OptionsRowGap, restingLanguage.width, 26), textureOpen.Language,
         "Expanding the upper dropdown pushes the following language dropdown down");
@@ -1239,7 +1249,7 @@ static void DropDownMenuLayout()
     var languageOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.Language, 3);
     RectEqual(restingTexturePack, languageOpen.TexturePack, "Opening the lower dropdown leaves the upper dropdown in place");
     RectEqual(restingLanguage, languageOpen.Language, "Opening the lower dropdown keeps its trigger in place");
-    RectEqual(new Rect(restingLanguage.x, restingLanguage.yMax, restingLanguage.width, 61), languageOpen.List,
+    RectEqual(new Rect(restingLanguage.x, restingLanguage.yMax, restingLanguage.width, 66), languageOpen.List,
         "The lower dropdown expands downward directly below its trigger");
     Check(ContainsRect(languageOpen.Panel, languageOpen.List) && !languageOpen.List.Overlaps(languageOpen.CatalogSort) &&
         !languageOpen.CatalogSort.Overlaps(languageOpen.Done) &&
@@ -1249,7 +1259,7 @@ static void DropDownMenuLayout()
     var sortOpen = new NeiLayout.DisplayDropdownLayout(new Rect(panel.x, panel.y, panel.width, 340),
         NeiLayout.OptionsDropdown.CatalogSort, 3, maxContentHeight: 450);
     RectEqual(restingSort, sortOpen.Trigger(NeiLayout.OptionsDropdown.CatalogSort), "The sorting trigger stays fixed");
-    RectEqual(new Rect(restingSort.x, restingSort.yMax, restingSort.width, 61), sortOpen.List,
+    RectEqual(new Rect(restingSort.x, restingSort.yMax, restingSort.width, 66), sortOpen.List,
         "All three sorting choices open downward when there is room");
     Check(sortOpen.VisibleRows == 3 && sortOpen.ExtraContentHeight > 0 && sortOpen.Panel.height <= 450 &&
         !sortOpen.List.Overlaps(sortOpen.Done) && ContainsRect(sortOpen.Panel, sortOpen.Done) &&
@@ -1283,15 +1293,17 @@ static void DropDownMenuLayout()
     };
     var expandedList = NeiLayout.DropDownList(new Rect(first.x, 232, first.width, 26), 2);
     NeiLayout.PushDownControls(expandedList, chain);
-    Equal(304f, chain[0].y, "First overlapped button shifts below the expanded list");
-    Equal(334f, chain[1].y, "Second contiguous button shifts down with the chain");
-    Equal(364f, chain[2].y, "Third contiguous button shifts down with the chain");
+    Equal(309f, chain[0].y, "First overlapped button shifts below the expanded list");
+    Equal(339f, chain[1].y, "Second contiguous button shifts down with the chain");
+    Equal(369f, chain[2].y, "Third contiguous button shifts down with the chain");
     Equal(450f, chain[3].y, "Distant trailing button with ample room does not move unnecessarily");
 
     // Long option lists cap visible rows and clamp wheel scroll offsets.
     var manyPacks = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.TexturePack, 7);
     Check(manyPacks.VisibleRows == NeiLayout.DropDownMaxVisibleOptions &&
-        manyPacks.List.height == 2f * NeiLayout.DropDownListPadding + NeiLayout.DropDownMaxVisibleOptions * NeiLayout.DropDownOptionRowHeight &&
+        manyPacks.List.height == NeiLayout.DropDownPanelTopBorder + NeiLayout.DropDownListTopInset +
+            NeiLayout.DropDownMaxVisibleOptions * NeiLayout.DropDownOptionFaceHeight +
+            (NeiLayout.DropDownMaxVisibleOptions - 1) + NeiLayout.DropDownListBottomInset + NeiLayout.DropDownPanelBottomBorder &&
         !manyPacks.Language.Overlaps(manyPacks.Done) && ContainsRect(manyPacks.Panel, manyPacks.Done),
         "Long dropdowns cap visible rows so following controls stay inside the panel.");
     Check(NeiLayout.ClampDropDownScroll(-1, 7, manyPacks.VisibleRows) == 0 &&

@@ -486,23 +486,23 @@ internal static class NeiSkin
 
     private static void DrawDropDownPanel(Rect rect, Texture2D texture)
     {
-        const int border = 2;
-        if (!ModernityFrames.FitsButtonBorders(rect, border, border, border, border))
+        const int leftBorder = 2, rightBorder = 2, topBorder = 2, bottomBorder = 4;
+        if (!ModernityFrames.FitsButtonBorders(rect, leftBorder, rightBorder, topBorder, bottomBorder))
         {
             DrawTexture(rect, texture, ScaleMode.StretchToFill, Color.white);
             return;
         }
 
-        int midX = texture.width - border, midY = texture.height - border;
-        float cx = rect.xMax - border, cy = rect.yMax - border;
-        DrawPatch(rect.x, rect.x + border, rect.y, rect.y + border, 0, border, 0, border);
-        DrawPatch(rect.x + border, cx, rect.y, rect.y + border, border, midX, 0, border);
-        DrawPatch(cx, rect.xMax, rect.y, rect.y + border, midX, texture.width, 0, border);
-        DrawPatch(rect.x, rect.x + border, rect.y + border, cy, 0, border, border, midY);
-        DrawPatch(rect.x + border, cx, rect.y + border, cy, border, midX, border, midY);
-        DrawPatch(cx, rect.xMax, rect.y + border, cy, midX, texture.width, border, midY);
-        DrawPatch(rect.x, rect.x + border, cy, rect.yMax, 0, border, midY, texture.height);
-        DrawPatch(rect.x + border, cx, cy, rect.yMax, border, midX, midY, texture.height);
+        int midX = texture.width - rightBorder, midY = texture.height - bottomBorder;
+        float cx = rect.xMax - rightBorder, cy = rect.yMax - bottomBorder;
+        DrawPatch(rect.x, rect.x + leftBorder, rect.y, rect.y + topBorder, 0, leftBorder, 0, topBorder);
+        DrawPatch(rect.x + leftBorder, cx, rect.y, rect.y + topBorder, leftBorder, midX, 0, topBorder);
+        DrawPatch(cx, rect.xMax, rect.y, rect.y + topBorder, midX, texture.width, 0, topBorder);
+        DrawPatch(rect.x, rect.x + leftBorder, rect.y + topBorder, cy, 0, leftBorder, topBorder, midY);
+        DrawPatch(rect.x + leftBorder, cx, rect.y + topBorder, cy, leftBorder, midX, topBorder, midY);
+        DrawPatch(cx, rect.xMax, rect.y + topBorder, cy, midX, texture.width, topBorder, midY);
+        DrawPatch(rect.x, rect.x + leftBorder, cy, rect.yMax, 0, leftBorder, midY, texture.height);
+        DrawPatch(rect.x + leftBorder, cx, cy, rect.yMax, leftBorder, midX, midY, texture.height);
         DrawPatch(cx, rect.xMax, cy, rect.yMax, midX, texture.width, midY, texture.height);
 
         void DrawPatch(float x0, float x1, float y0, float y1, int sx0, int sx1, int sy0, int sy1)

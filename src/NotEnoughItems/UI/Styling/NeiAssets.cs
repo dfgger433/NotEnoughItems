@@ -196,7 +196,7 @@ internal static class NeiAssets
     {
         NeiSprites => (512, 512),
         NeiTabbedSprites or StatesAtlas or Ae2States or ModernityStates or WidgetsAtlas or RecipeBackgroundTexture or
-            DropDownButtonAtlas or DropDownMenuAtlas => (256, 256),
+        DropDownButtonAtlas or DropDownMenuAtlas => (256, 256),
         DropDownIndicatorCollapsed or DropDownIndicatorExpanded => (9, 5),
         RecipeSlotTexture => (RecipeSlotSize, RecipeSlotSize),
         TextFieldAtlas => (128, 128),

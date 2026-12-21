@@ -1,2 +1,2 @@
-Fixed expanded dropdown spacing: each option now uses a 19-pixel native row pitch with consistent panel padding, preventing earlier list-height errors from accumulating into later dropdowns.
-修正展开下拉栏的选项行距：每个选项使用 19px 原生行距和统一面板内边距，避免前面的列表高度误差累积到后面的下拉栏。
+Restored the supplied expand/collapse trigger atlas with exact state crops and corrected the menu footer slice to preserve a 2px inset below the last option.
+展开/收起触发器恢复使用原始按钮图集并按状态精确切片，同时修正菜单底边切片，使最后一项下方保留 2px 间距。

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.4.9
+
+### English
+
+- Restored the user-supplied `drop_down_list.png` atlas for the expand/collapse trigger with exact normal, disabled and hover crops. Corrected the menu nine-slice footer so the last option keeps its 2px bottom inset.
+
+### 中文
+
+- 展开/收起触发器恢复使用用户提供的 `drop_down_list.png` 图集，并按原图精确切片常态、禁用、悬停状态；修正菜单九宫格底边切片，使末项下方保留 2px 内壁间距。
+
 ## 0.4.8
 
 ### English
@@ -12,7 +22,7 @@
 
 ### 中文
 
-- 修正展开下拉栏的选项行距：每个选项使用 19px 原生行距和统一面板内边距，避免前面的列表高度误差累积到后面的下拉栏。
+- 修正展开下拉栏的选项行距：每个选项使用 19px 原生行距和统一面板内边距，避免前面的列表高度误差累积到后面的下拉栏；首项及末项距内壁 2px，相邻项净距 1px。
 
 ## 0.4.7
 

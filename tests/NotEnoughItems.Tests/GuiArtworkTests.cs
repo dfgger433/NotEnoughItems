@@ -262,8 +262,13 @@ internal static class GuiArtworkTests
         {
             var frame = ModernityFrames.Find(name)!.Value;
             Check(frame.ResourcePath == NeiAssets.DropDownButtonAtlas && frame.Width == 112 && frame.Height is 18 or 19,
-                "Dropdown triggers use the split button atlas at the canonical width.");
-            CheckAllOpaque(frame, "A dropdown trigger crop must be opaque.");
+                "Dropdown triggers use the dedicated button atlas at the canonical width.");
+            var pixel = ReadRgba(frame.ResourcePath);
+            int ink = 0;
+            for (int y = frame.Y; y < frame.Y + frame.Height; y++)
+                for (int x = frame.X; x < frame.X + frame.Width; x++)
+                    if ((pixel(x, y) & 255u) == 255u) ink++;
+            Check(ink == frame.Width * frame.Height, "A dropdown trigger state crop must be opaque.");
         }
         foreach (string name in new[] { "dropdown_option", "dropdown_option_disabled", "dropdown_option_hover" })
         {
