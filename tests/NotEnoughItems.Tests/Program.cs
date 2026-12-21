@@ -992,14 +992,12 @@ static void TextureLocations()
         ModernityFrames.DropDownState(ButtonVisual.Resolve(false, true)) == ("_disabled", 0),
         "Disabled dropdowns keep their disabled face anchored to the hit row.");
     var dropdownHit = new Rect(48, 120, 360, 26);
-    Check(ModernityFrames.DropDownFrameRect(dropdownHit, arrow: true, textureHeight: 18) ==
-        new Rect(48, 124, 360, 18) &&
-        ModernityFrames.DropDownFrameRect(dropdownHit, arrow: true, textureHeight: 19) ==
-        new Rect(48, 123.5f, 360, 19),
-        "Trigger artwork, text and arrow bind to the centered face inside the exact clickable row.");
+    Check(ModernityFrames.DropDownFrameRect(dropdownHit, arrow: true, textureHeight: 18) == dropdownHit &&
+        ModernityFrames.DropDownFrameRect(dropdownHit, arrow: true, textureHeight: 19) == dropdownHit,
+        "Trigger artwork, text and arrow fill the same full-height row as ordinary buttons.");
     Check(ModernityFrames.DropDownFrameRect(dropdownHit, arrow: false, textureHeight: 18) ==
         new Rect(52, 120, 352, 18),
-        "List choices stay inset and use their fixed native artwork height.");
+        "List choices stay inset and keep their fixed native 18px artwork height.");
 
     CheckDropDownFrame("dropdown_closed", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
     CheckDropDownFrame("dropdown_open", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);

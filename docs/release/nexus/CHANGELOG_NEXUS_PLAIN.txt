@@ -1,2 +1,2 @@
-Removed duplicate legacy trigger mappings so expanded and collapsed buttons always use the single dropdown button PNG source.
-删除重复的旧触发器映射，使展开和收起按钮始终使用唯一的下拉按钮 PNG 来源.
+Fixed options dropdown triggers being clipped to source sprite height; the main trigger fills its full ordinary button row while menu choices keep their native height and spacing.
+修正选项页下拉栏主触发器被裁成贴图原高度的问题，主按钮现在填满普通按钮整行，菜单选项保留原始高度和行距。

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using NotEnoughItems;
+using UnityEngine;
 
 internal static class GuiArtworkTests
 {
@@ -263,6 +264,8 @@ internal static class GuiArtworkTests
             var frame = ModernityFrames.Find(name)!.Value;
             Check(frame.ResourcePath == NeiAssets.DropDownButtonAtlas && frame.Width == 112 && frame.Height is 18 or 19,
                 "Dropdown triggers use the dedicated button atlas at the canonical width.");
+            Check(ModernityFrames.DropDownFrameRect(new Rect(4, 8, 112, 26), arrow: true, frame.Height) ==
+                new Rect(4, 8, 112, 26), "Dropdown triggers use the full ordinary button height independently of source crop height.");
             var pixel = ReadRgba(frame.ResourcePath);
             int ink = 0;
             for (int y = frame.Y; y < frame.Y + frame.Height; y++)

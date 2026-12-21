@@ -228,10 +228,10 @@ internal static class ModernityFrames
 
     internal const int DropDownArrowRight = 21, DropDownArrowTop = 6, DropDownArrowBottom = 11;
 
-    // The hit row is 26px high; the source button face is centered inside it.
-    // List choices keep the 4px panel inset and their native 18px face height.
+    // Triggers fill their ordinary 26px button row; list choices keep the 4px
+    // panel inset and their native 18px face height.
     internal static Rect DropDownFrameRect(Rect hit, bool arrow, int textureHeight) => arrow ?
-        new Rect(hit.x, hit.y + (hit.height - textureHeight) / 2f, hit.width, textureHeight) :
+        hit :
         new Rect(hit.x + 4f, hit.y, Math.Max(1f, hit.width - 8f), textureHeight);
 
     // Option rows keep the trigger's full border but omit its right-hand arrow band.
