@@ -229,7 +229,7 @@ internal static class ModernityFrames
     // List choices keep the 4px panel inset and their native 18px face height.
     internal static Rect DropDownFrameRect(Rect hit, bool arrow, int textureHeight) => arrow ?
         new Rect(hit.x, hit.y + (hit.height - textureHeight) / 2f, hit.width, textureHeight) :
-        new Rect(hit.x + 4f, hit.y + 4f, Math.Max(1f, hit.width - 8f), textureHeight);
+        new Rect(hit.x + 4f, hit.y, Math.Max(1f, hit.width - 8f), textureHeight);
 
     // Option rows keep the trigger's full border but omit its right-hand arrow band.
     internal static (int Left, int Right, int Top, int Bottom) DropDownBorders(bool arrow, int height) =>

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.4.8
+
+### English
+
+- Fixed expanded dropdown spacing: each option now uses a 19-pixel native row pitch with consistent panel padding, preventing earlier list-height errors from accumulating into later dropdowns.
+
+### 中文
+
+- 修正展开下拉栏的选项行距：每个选项使用 19px 原生行距和统一面板内边距，避免前面的列表高度误差累积到后面的下拉栏。
+
 ## 0.4.7
 
 ### English

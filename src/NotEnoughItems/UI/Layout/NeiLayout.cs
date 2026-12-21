@@ -234,6 +234,7 @@ internal static class NeiLayout
 
     internal const float OptionsZoom = 1.2f;
     internal const int DropDownMaxVisibleOptions = 4;
+    internal const float DropDownOptionRowHeight = 19f, DropDownListPadding = 2f;
     private const float OptionsMinWidth = 245f, OptionsMinHeight = 420f;
     internal const float OptionsRowHeight = 26f, OptionsRowPitch = 30f, OptionsRowGap = OptionsRowPitch - OptionsRowHeight;
     private const float OptionsDoneBottomOffset = 35f;
@@ -272,7 +273,8 @@ internal static class NeiLayout
     // Dropdown lists always open downward directly below their trigger. When the expanded
     // list would overlap a following control, push the following controls down to clear it.
     internal static Rect DropDownList(Rect trigger, int visibleRows) =>
-        new(trigger.x, trigger.yMax, trigger.width, Mathf.Max(0, visibleRows) * trigger.height);
+        new(trigger.x, trigger.yMax, trigger.width,
+            visibleRows <= 0 ? 0f : 2f * DropDownListPadding + visibleRows * DropDownOptionRowHeight);
 
     internal static float DropDownPushOffset(Rect list, float nextControlTop, float gap = OptionsRowGap) =>
         list.height <= 0f || list.yMax + gap <= nextControlTop ? 0f : list.yMax + gap - nextControlTop;
@@ -319,7 +321,8 @@ internal static class NeiLayout
             if (!float.IsInfinity(maxContentHeight))
             {
                 float fixedHeight = controls[2].yMax - basePanel.y + OptionsRowGap + OptionsDoneBottomOffset;
-                int capacity = Mathf.FloorToInt(Mathf.Max(0f, maxContentHeight - fixedHeight) / OptionsRowHeight);
+                int capacity = Mathf.FloorToInt(Mathf.Max(0f,
+                    maxContentHeight - fixedHeight - 2f * DropDownListPadding) / DropDownOptionRowHeight);
                 maxVisible = Mathf.Min(maxVisible, capacity);
             }
 

@@ -246,7 +246,8 @@ internal sealed partial class NeiWindow
         for (int i = 0; i < display.VisibleRows; i++)
         {
             string choice = LanguageChoices[_optionScroll + i];
-            var row = new Rect(display.List.x, display.List.y + i * display.Language.height, display.List.width, display.Language.height);
+            var row = new Rect(display.List.x, display.List.y + NeiLayout.DropDownListPadding + i * NeiLayout.DropDownOptionRowHeight,
+                display.List.width, NeiLayout.DropDownOptionRowHeight);
             if (!NeiSkin.DropDownOption(row, LanguageName(choice))) continue;
             _plugin.Language = choice;
             CloseOptionMenus();
@@ -262,7 +263,8 @@ internal sealed partial class NeiWindow
         for (int i = 0; i < display.VisibleRows; i++)
         {
             var pack = packs[_optionScroll + i];
-            var row = new Rect(display.List.x, display.List.y + i * display.TexturePack.height, display.List.width, display.TexturePack.height);
+            var row = new Rect(display.List.x, display.List.y + NeiLayout.DropDownListPadding + i * NeiLayout.DropDownOptionRowHeight,
+                display.List.width, NeiLayout.DropDownOptionRowHeight);
             if (!NeiSkin.DropDownOption(row, pack.NameFor(language))) continue;
             _plugin.TexturePack = pack;
             CloseOptionMenus();
@@ -275,11 +277,12 @@ internal sealed partial class NeiWindow
         var choices = CatalogSortChoices;
         ScrollOptionList(display.CatalogSort, display.List, choices.Length, display.VisibleRows);
         var current = EffectiveCatalogSort;
-        float height = display.CatalogSort.height;
+        float height = NeiLayout.DropDownOptionRowHeight;
         for (int i = 0; i < display.VisibleRows; i++)
         {
             var choice = choices[_optionScroll + i];
-            var row = new Rect(display.List.x, display.List.y + i * height, display.List.width, height);
+            var row = new Rect(display.List.x, display.List.y + NeiLayout.DropDownListPadding + i * height,
+                display.List.width, height);
             if (!NeiSkin.DropDownOption(row, CatalogSortName(choice))) continue;
             if (choice != current) _catalogSort.Value = choice;
             CloseOptionMenus();

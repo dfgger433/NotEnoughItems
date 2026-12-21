@@ -998,7 +998,7 @@ static void TextureLocations()
         new Rect(48, 123.5f, 360, 19),
         "Trigger artwork, text and arrow bind to the centered face inside the exact clickable row.");
     Check(ModernityFrames.DropDownFrameRect(dropdownHit, arrow: false, textureHeight: 18) ==
-        new Rect(52, 124, 352, 18),
+        new Rect(52, 120, 352, 18),
         "List choices stay inset and use their fixed native artwork height.");
 
     CheckDropDownFrame("dropdown_closed", NeiAssets.DropDownButtonAtlas, 0, 18, 112, 19);
@@ -1222,7 +1222,7 @@ static void DropDownMenuLayout()
 
     var textureOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.TexturePack, 2);
     RectEqual(restingTexturePack, textureOpen.TexturePack, "Opening the upper dropdown keeps its trigger fixed");
-    RectEqual(new Rect(restingTexturePack.x, restingTexturePack.yMax, restingTexturePack.width, 52), textureOpen.List,
+    RectEqual(new Rect(restingTexturePack.x, restingTexturePack.yMax, restingTexturePack.width, 42), textureOpen.List,
         "The upper dropdown always expands downward directly below its trigger");
     RectEqual(new Rect(restingLanguage.x, textureOpen.List.yMax + NeiLayout.OptionsRowGap, restingLanguage.width, 26), textureOpen.Language,
         "Expanding the upper dropdown pushes the following language dropdown down");
@@ -1239,7 +1239,7 @@ static void DropDownMenuLayout()
     var languageOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.Language, 3);
     RectEqual(restingTexturePack, languageOpen.TexturePack, "Opening the lower dropdown leaves the upper dropdown in place");
     RectEqual(restingLanguage, languageOpen.Language, "Opening the lower dropdown keeps its trigger in place");
-    RectEqual(new Rect(restingLanguage.x, restingLanguage.yMax, restingLanguage.width, 78), languageOpen.List,
+    RectEqual(new Rect(restingLanguage.x, restingLanguage.yMax, restingLanguage.width, 61), languageOpen.List,
         "The lower dropdown expands downward directly below its trigger");
     Check(ContainsRect(languageOpen.Panel, languageOpen.List) && !languageOpen.List.Overlaps(languageOpen.CatalogSort) &&
         !languageOpen.CatalogSort.Overlaps(languageOpen.Done) &&
@@ -1249,7 +1249,7 @@ static void DropDownMenuLayout()
     var sortOpen = new NeiLayout.DisplayDropdownLayout(new Rect(panel.x, panel.y, panel.width, 340),
         NeiLayout.OptionsDropdown.CatalogSort, 3, maxContentHeight: 450);
     RectEqual(restingSort, sortOpen.Trigger(NeiLayout.OptionsDropdown.CatalogSort), "The sorting trigger stays fixed");
-    RectEqual(new Rect(restingSort.x, restingSort.yMax, restingSort.width, 78), sortOpen.List,
+    RectEqual(new Rect(restingSort.x, restingSort.yMax, restingSort.width, 61), sortOpen.List,
         "All three sorting choices open downward when there is room");
     Check(sortOpen.VisibleRows == 3 && sortOpen.ExtraContentHeight > 0 && sortOpen.Panel.height <= 450 &&
         !sortOpen.List.Overlaps(sortOpen.Done) && ContainsRect(sortOpen.Panel, sortOpen.Done) &&
@@ -1283,15 +1283,15 @@ static void DropDownMenuLayout()
     };
     var expandedList = NeiLayout.DropDownList(new Rect(first.x, 232, first.width, 26), 2);
     NeiLayout.PushDownControls(expandedList, chain);
-    Equal(314f, chain[0].y, "First overlapped button shifts below the expanded list");
-    Equal(344f, chain[1].y, "Second contiguous button shifts down with the chain");
-    Equal(374f, chain[2].y, "Third contiguous button shifts down with the chain");
+    Equal(304f, chain[0].y, "First overlapped button shifts below the expanded list");
+    Equal(334f, chain[1].y, "Second contiguous button shifts down with the chain");
+    Equal(364f, chain[2].y, "Third contiguous button shifts down with the chain");
     Equal(450f, chain[3].y, "Distant trailing button with ample room does not move unnecessarily");
 
     // Long option lists cap visible rows and clamp wheel scroll offsets.
     var manyPacks = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.TexturePack, 7);
     Check(manyPacks.VisibleRows == NeiLayout.DropDownMaxVisibleOptions &&
-        manyPacks.List.height == NeiLayout.DropDownMaxVisibleOptions * 26f &&
+        manyPacks.List.height == 2f * NeiLayout.DropDownListPadding + NeiLayout.DropDownMaxVisibleOptions * NeiLayout.DropDownOptionRowHeight &&
         !manyPacks.Language.Overlaps(manyPacks.Done) && ContainsRect(manyPacks.Panel, manyPacks.Done),
         "Long dropdowns cap visible rows so following controls stay inside the panel.");
     Check(NeiLayout.ClampDropDownScroll(-1, 7, manyPacks.VisibleRows) == 0 &&
