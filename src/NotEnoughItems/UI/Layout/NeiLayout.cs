@@ -234,7 +234,7 @@ internal static class NeiLayout
 
     internal const float OptionsZoom = 1.2f;
     internal const int DropDownMaxVisibleOptions = 4;
-    internal const float DropDownOptionFaceHeight = 18f, DropDownRowPitch = 19f;
+    internal const float DropDownOptionFaceHeight = OptionsRowHeight, DropDownRowPitch = OptionsRowHeight + 1f;
     internal const float DropDownListTopInset = 2f, DropDownListBottomInset = 2f;
     internal const float DropDownPanelTopBorder = 2f, DropDownPanelBottomBorder = 4f;
     private const float OptionsMinWidth = 245f, OptionsMinHeight = 420f;

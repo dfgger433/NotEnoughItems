@@ -435,7 +435,7 @@ internal static class NeiSkin
         var face = GetFrame(frame + suffix);
         if (face.Texture is { } texture)
         {
-            visual = ModernityFrames.DropDownFrameRect(visual, arrow, texture.height);
+            visual = ModernityFrames.DropDownFrameRect(visual, arrow);
             DrawDropDownFrame(visual, texture);
             if (arrow)
                 DrawDropDownIndicator(visual, expanded: frame == "dropdown_open");

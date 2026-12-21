@@ -264,7 +264,7 @@ internal static class GuiArtworkTests
             var frame = ModernityFrames.Find(name)!.Value;
             Check(frame.ResourcePath == NeiAssets.DropDownButtonAtlas && frame.Width == 112 && frame.Height is 18 or 19,
                 "Dropdown triggers use the dedicated button atlas at the canonical width.");
-            Check(ModernityFrames.DropDownFrameRect(new Rect(4, 8, 112, 26), arrow: true, frame.Height) ==
+            Check(ModernityFrames.DropDownFrameRect(new Rect(4, 8, 112, 26), arrow: true) ==
                 new Rect(4, 8, 112, 26), "Dropdown triggers use the full ordinary button height independently of source crop height.");
             var pixel = ReadRgba(frame.ResourcePath);
             int ink = 0;
@@ -277,7 +277,9 @@ internal static class GuiArtworkTests
         {
             var frame = ModernityFrames.Find(name)!.Value;
             Check(frame.ResourcePath == NeiAssets.DropDownMenuAtlas && frame.X == 4 && frame.Width == 104 && frame.Height == 18,
-                "Dropdown options use the split menu atlas rows.");
+                "Dropdown options retain the measured 104x18 source face from their independent menu atlas.");
+            Check(ModernityFrames.DropDownFrameRect(new Rect(4, 8, 112, 26), arrow: false) ==
+                new Rect(8, 8, 104, 26), "Dropdown options use the full ordinary button height without losing the original crop.");
             CheckAllOpaque(frame, "A dropdown option crop must be opaque.");
         }
         foreach (string name in new[] { "dropdown_indicator_collapsed", "dropdown_indicator_expanded" })
