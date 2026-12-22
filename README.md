@@ -31,7 +31,7 @@ pwsh -File ./scripts/Install.ps1
 发布打包需要带提交历史的 Git 工作区。从源码根目录运行：
 
 ```powershell
-# 写完两份更新记录后，自动升补丁版、构建、测试并生成 ZIP
+# 写完更新记录后，按变更级别自动升版（patch / minor，或用户要求的 major）、构建、测试并生成 ZIP
 pwsh -File ./scripts/Release.ps1 -Bump patch
 
 # 源码不在游戏的 mods/ 目录下时，可指定游戏根目录：
@@ -45,13 +45,13 @@ pwsh -File ./scripts/Release.ps1
 
 ### 何时升版并补日志
 
-一批改动涉及 `src/` 的代码或构建配置、`assets/` 的贴图或相关资源、项目脚本或 `tests/` 的测试代码时，**提交或交付前只升一次补丁号（`patch`）**，即使同批也改了文档。只有用户明确指定时才升 `minor`、`major` 或指定的更高版本。只改 `docs/`、`README.md` 等纯文档时，不升版，不强制补发布日志，也不必重打发布包。细则见 [AGENTS.md](<AGENTS.md>)。
+一批改动涉及 `src/` 的代码或构建配置、`resourcepacks/` 或 `assets/` 的贴图与界面资源、`Lang/` 语言文件、项目脚本或 `tests/` 的测试代码时，**提交或交付前只升一次版本号（`a.b.c`）**，即使同批也改了文档：`c`（`patch`）用于修改贴图、修复 Bug、功能小改；`b`（`minor`）只用于新添加功能或功能大改；`a`（`major`）只可由用户明确要求更改。只改 `docs/`、`README.md`、`AGENTS.md` 等纯文档时，不升版，不强制补发布日志，也不必重打发布包。细则见 [AGENTS.md](<AGENTS.md>)。
 
 需要升版时：
 
 1. 在 [项目更新记录](<docs/CHANGELOG.md>) 顶部的 `## 未发布` 下写本批变更的中文条目，可按「新增 / 修复 / 打包与文档」分节。
-2. 在 [Nexus 更新记录](<docs/release/nexus/CHANGELOG_NEXUS.md>) 顶部的 `## 未发布` 下分别写 `### English` 和 `### 中文` 条目。
-3. 提交前默认运行 `pwsh -File ./scripts/Release.ps1 -Bump patch`，将同步后的版本配置、两份更新记录和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>) 与本批改动一起交付。
+2. 在 [Nexus 更新记录](<docs/release/nexus/CHANGELOG_NEXUS.md>) 顶部的 `## 未发布` 下分别写 `### English` 和 `### 中文` 条目，并将 [CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 更新为对应的英、中两行纯文本。
+3. 提交前按变更级别运行 `pwsh -File ./scripts/Release.ps1 -Bump <patch|minor|major>`（贴图、Bug 修复与功能小改用 `patch`，新增功能或功能大改用 `minor`，仅用户明确要求时用 `major`），将同步后的版本配置、更新记录和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>) 与本批改动一并提交，完成推送前准备并在远端可用时自动推送。
 
 `-Bump` 会把两份 `## 未发布` 标题改为新版本号，并同步版本配置和 Nexus 页面字段。发布脚本会在构建前拦截版本倒退、日志缺失或版本不一致，并校验 [CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 只有英文和中文两行纯文本，不含 Markdown、BBCode、列表符号或引用前缀。
 
