@@ -1,2 +1,2 @@
-Replaced the Modernity dark pack's expanded dropdown background with the supplied hand-authored atlas, using a lighter slate fill and gray inner border while keeping the standard filename, 256x256 canvas and all state crop coordinates; the generator no longer overwrites it.
-将 Modernity 暗色资源包的展开下拉栏背景替换为指定的手绘贴图，采用更浅的石板蓝底色和灰色内描边，保留标准文件名、256x256 画布及全部状态裁切坐标；生成脚本不再覆盖这张贴图。
+Bumped the version from 0.4.13 to 0.5.0 and updated the release metadata. No in-game changes.
+版本号从 0.4.13 升至 0.5.0，并同步发布资料；游戏内功能不变。

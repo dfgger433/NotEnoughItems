@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.0
+
+### English
+
+- Bumped the version from 0.4.13 to 0.5.0 and updated the release metadata. No in-game changes.
+
+### 中文
+
+- 版本号从 0.4.13 升至 0.5.0，并同步发布资料；游戏内功能不变。
+
 ## 0.4.13
 
 ### English
