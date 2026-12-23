@@ -1,2 +1,2 @@
-Fixed expanded dropdown options being shorter than the main trigger; original option faces now render at the same full button-row height while preserving panel borders and spacing.
-修正展开后的下拉菜单项比主按钮矮的问题，原始选项面片现在按相同整行高度绘制，同时保留面板边框和间距。
+Replaced the Modernity dark pack's expanded dropdown background with the supplied hand-authored atlas, using a lighter slate fill and gray inner border while keeping the standard filename, 256x256 canvas and all state crop coordinates; the generator no longer overwrites it.
+将 Modernity 暗色资源包的展开下拉栏背景替换为指定的手绘贴图，采用更浅的石板蓝底色和灰色内描边，保留标准文件名、256x256 画布及全部状态裁切坐标；生成脚本不再覆盖这张贴图。

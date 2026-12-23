@@ -4,6 +4,36 @@
 
 ---
 
+## 0.4.13
+
+### English
+
+- Replaced the Modernity dark pack's expanded dropdown background with the supplied `dropdown_menu_background.png`. The hand-authored atlas uses a lighter slate fill and gray inner border while keeping the standard filename, 256×256 canvas and every state crop; the dropdown generator no longer overwrites it.
+
+### 中文
+
+- 将 Modernity 暗色资源包的展开下拉栏背景替换为指定的 `dropdown_menu_background.png`。新手绘贴图采用更浅的石板蓝底色与灰色内描边，保留标准文件名、256×256 画布及全部状态裁切；生成脚本不再覆盖该贴图。
+
+## 0.4.12
+
+### English
+
+- Fixed expanded dropdown options being shorter than the main trigger. Each original option face now renders at the same full button-row height while preserving panel borders, edge insets and the one-pixel gap.
+
+### 中文
+
+- 修正展开后的下拉菜单项高度：选项贴图现在按原始面片绘制到与主按钮相同的整行高度，保留面板边框、首尾内缩和相邻选项间距。
+
+## 0.4.11
+
+### English
+
+- Fixed options dropdown triggers being clipped to the source sprite height. The main trigger now fills its full ordinary button row; menu choices keep their native 18px face and 19px pitch.
+
+### 中文
+
+- 修正选项页下拉栏主触发器被裁成贴图原高度的问题：主按钮现在填满原有整行，与普通按钮尺寸一致；菜单选项继续保留 18px 贴图高度和 19px 行距。
+
 ## 0.4.10
 
 ### English

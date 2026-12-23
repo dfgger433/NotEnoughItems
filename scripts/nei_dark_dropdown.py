@@ -1,4 +1,8 @@
-"""Build Modernity dark dropdown surfaces from the canonical light artwork."""
+"""Build Modernity dark dropdown surfaces from the canonical light artwork.
+
+The hand-authored dropdown_menu_background.png is supplied artwork and is kept
+byte-for-byte; only the generated button and indicator sheets are rewritten.
+"""
 
 from __future__ import annotations
 
@@ -51,8 +55,11 @@ def recolor_indicator(source: Path, output: Path) -> None:
 
 
 def build() -> None:
+    # This sheet is a hand-authored dark refresh from the supplied textures;
+    # regenerating it from the light atlas would discard those pixels.
+    if not (DARK_DIR / "dropdown_menu_background.png").is_file():
+        raise FileNotFoundError("Missing hand-authored dropdown_menu_background.png")
     recolor(LIGHT_DIR / "dropdown_button.png", DARK_DIR / "dropdown_button.png")
-    recolor(LIGHT_DIR / "dropdown_menu_background.png", DARK_DIR / "dropdown_menu_background.png")
     recolor_indicator(LIGHT_DIR / "dropdown_indicator_collapsed.png", DARK_DIR / "dropdown_indicator_collapsed.png")
     recolor_indicator(LIGHT_DIR / "dropdown_indicator_expanded.png", DARK_DIR / "dropdown_indicator_expanded.png")
 
@@ -61,7 +68,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     build()
-    print(f"Wrote dark dropdown surfaces to {DARK_DIR}")
+    print(f"Wrote generated dark dropdown surfaces to {DARK_DIR}; kept dropdown_menu_background.png unchanged")
 
 
 if __name__ == "__main__":
