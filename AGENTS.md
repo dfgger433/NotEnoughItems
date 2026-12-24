@@ -7,7 +7,8 @@
 1. **`a`（主版本号，`major`）**：只可由用户明确要求更改（运行 `pwsh -File ./scripts/Release.ps1 -Bump major` 或按用户明确指定的 `a.b.c` 版本号升版，升 `a` 后重置为 `(a+1).0.0`）。未经用户明确要求，严禁擅自更改 `a`。
 2. **`b`（次版本号，`minor`）**：只可以在新添加功能或功能大改后更改（运行 `pwsh -File ./scripts/Release.ps1 -Bump minor`，升 `b` 后变为 `a.(b+1).0`）。未新增功能且未对既有功能作大改时，不得更改 `b`。
 3. **`c`（补丁号，`patch`）**：用于修改贴图、修复 Bug、功能小改（以及不构成新功能或功能大改的常规脚本、构建配置、语言资源或测试调整，运行 `pwsh -File ./scripts/Release.ps1 -Bump patch`，升 `c` 后变为 `a.b.(c+1)`）。
-4. **升版后的推送前准备与自动推送**：每次修改版本号后，必须完成一次推送前准备，并在条件允许时自动推送：
+4. **自动填写 GitHub Release 信息**：每次升版后，自动在当前仓库的 GitHub Release 页面填写 `Tag`、`Release title`、`Release notes` 并保留为未发布草稿，供用户手动检查并发布：`Tag` 使用与本次版本号一致的 `v<版本>`，`Release title` 使用 `Not Enough Items <版本>`，`Release notes` 使用 [项目更新记录](<docs/CHANGELOG.md>) 中该版本的正文。不得代替用户点击发布；若因 GitHub 账号、网络、权限或会话环境限制无法预填，应在交付说明中注明原因并完整列出三项待填内容。
+5. **升版后的推送前准备与自动推送**：每次修改版本号后，必须完成一次推送前准备，并在条件允许时自动推送：
    - **推送前准备**：先补齐更新记录并运行 [scripts/Release.ps1](<scripts/Release.ps1>) `-Bump <patch|minor|major|a.b.c>`，确保版本元数据同步、Release 编译、全部回归测试及发布包（`dist/NotEnoughItems-<版本>.zip` 与 `.zip.sha256`）校验通过；随后执行 `git status` 与 `git diff` 核对工作区，将本批代码／资源改动与脚本改写的全部版本及日志文件（[src/Directory.Build.props](<src/Directory.Build.props>)、[docs/CHANGELOG.md](<docs/CHANGELOG.md>)、[docs/release/nexus/CHANGELOG_NEXUS.md](<docs/release/nexus/CHANGELOG_NEXUS.md>)、[docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>)、[docs/release/nexus/NEXUS_METADATA.md](<docs/release/nexus/NEXUS_METADATA.md>)）显式暂存并纳入同一次本地 Git 提交（`git add` + `git commit`），严禁遗漏 `Release.ps1` 改写的文件，也不要误纳入 `dist/`、`obj/`、`bin/` 等构建产物。
    - **自动推送**：完成本地提交并确认无遗漏追踪改动后，若当前分支已配置可用的 Git 远端上游（如 `origin/master`）、网络与凭据可用且用户未要求暂缓推送，自动执行 `git push` 推送至远端（禁止 `--force` 强推）；若因远端分叉、网络、凭据或会话环境限制无法自动推送，保留已完成推送前准备的干净本地提交，并在交付说明中注明未推送原因与待执行命令。
 
@@ -20,4 +21,4 @@
   - 在 [Nexus 更新记录](<docs/release/nexus/CHANGELOG_NEXUS.md>) 顶部的 `## 未发布` 下分别在 `### English` 和 `### 中文` 下写真实变更条目；
   - 将 [Nexus 纯文本更新记录](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 更新为对应本版的英文、中文两行纯文本（不含 Markdown、BBCode、列表符号或引用前缀）。
   不要只加标题、留占位文案或改写旧版本条目来代替新记录。
-- 需要升版时，提交前按 `## 版本号更新规范` 选择对应级别运行 `pwsh -File ./scripts/Release.ps1 -Bump <patch|minor|major|a.b.c>`，自动同步 [版本配置](<src/Directory.Build.props>)、两份日志的版本标题和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>)，再构建和运行回归测试。不要先提交需要升版的改动，再用干净工作区绕过发布检查；构建通过后按规范第 4 条将版本与日志文件和本批改动一并提交，完成推送前准备并在条件允许时自动推送。[本地构建与发布说明](<README.md#一键生成发布-zip>)有重跑和指定游戏根目录的命令。
+- 需要升版时，提交前按 `## 版本号更新规范` 选择对应级别运行 `pwsh -File ./scripts/Release.ps1 -Bump <patch|minor|major|a.b.c>`，自动同步 [版本配置](<src/Directory.Build.props>)、两份日志的版本标题和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>)，再构建和运行回归测试。不要先提交需要升版的改动，再用干净工作区绕过发布检查；构建通过后按规范第 5 条将版本与日志文件和本批改动一并提交，完成推送前准备并在条件允许时自动推送。[本地构建与发布说明](<README.md#一键生成发布-zip>)有重跑和指定游戏根目录的命令。
