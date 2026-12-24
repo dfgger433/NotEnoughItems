@@ -4,6 +4,18 @@
 
 ---
 
+## 0.5.1
+
+### English
+
+- Added automatic GitHub Actions publishing: after a version-bump commit is pushed, the workflow builds and tests the mod and creates or updates a public GitHub Release with the version's changelog notes, ZIP archive and SHA-256 file.
+- Updated the collaboration and release documentation to replace draft and manual GitHub Release rules with automatic public publishing.
+
+### 中文
+
+- 新增 GitHub Actions 自动发布流程：推送升版提交后自动构建并测试模组，再创建或更新公开的 GitHub Release，附带本版更新记录、ZIP 压缩包和 SHA-256 校验文件。
+- 更新协作与发布文档，以自动公开发布取代 GitHub Release 草稿和手动发布规则。
+
 ## 0.5.0
 
 ### English

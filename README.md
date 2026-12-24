@@ -43,6 +43,16 @@ pwsh -File ./scripts/Release.ps1
 
 [Release.ps1](<scripts/Release.ps1>) 复用构建流程：以 Release 配置编译并运行回归测试，全部通过后，根据 [版本配置](<src/Directory.Build.props>) 中写入 DLL 的版本生成 `dist/NotEnoughItems-<版本>.zip`。ZIP 顶层只有 `NotEnoughItems/`。脚本会打印 ZIP 的 SHA-256，并在旁边生成 `.zip.sha256` 校验文件。它不会安装 Mod 或上传文件；重跑会替换该版本的本地产物。没有 Git 历史或只想试编译时，使用 [Build.ps1](<scripts/Build.ps1>)；它不执行发布门禁。
 
+### GitHub Actions 自动发布
+
+[发布工作流](<.github/workflows/release.yml>)会在推送升版提交到 `master` 后（以及手动运行工作流时）执行 [Release.ps1](<scripts/Release.ps1>)，再通过 [Publish-GitHubRelease.ps1](<scripts/Publish-GitHubRelease.ps1>)创建或更新公开的 GitHub Release。发布直接对外可见，标记为 latest，不设预发布：标签为 `v<版本>`，标题为 `Not Enough Items <版本>`，正文取自 [项目更新记录](<docs/CHANGELOG.md>) 中对应版本的条目，附件为 `dist/NotEnoughItems-<版本>.zip` 与 `.zip.sha256`。同一提交重跑会更新原 Release 和附件；已发布的标签指向其他提交时，工作流会拒绝移动标签，此时应先升版。
+
+工作流使用带 `nei-release` 标签的 Windows 自助 Runner，因为编译和回归测试需要本机安装的 Casualties: Unknown 游戏程序集、BepInEx 和 CUCoreLib；这些依赖不在仓库或 GitHub 托管 Runner 中。首次启用时：
+
+1. 在这台已安装游戏依赖和 PowerShell 7、.NET SDK 8+ 的 Windows 电脑上，为仓库注册一个 x64 自助 Runner，并附加 `nei-release` 标签；Runner 进程还需能调用 GitHub CLI（`gh`）。
+2. 在仓库的 Actions 变量中设置 `NEI_GAME_ROOT` 为游戏根目录（包含 `CasualtiesUnknown_Data` 和 `BepInEx`，例如 `D:\stam\steamapps\common\Casualties Unknown`）。
+3. 推送升版提交，或在 Actions 页面手动运行 `Release` 工作流。完整流程使用仓库的 `GITHUB_TOKEN` 发布；也可在本地先运行 `pwsh -File ./scripts/Publish-GitHubRelease.ps1 -PrepareOnly` 检查标签、标题、正文、附件和校验和，再设置 `GH_TOKEN` 与 `GH_REPO`，传入 `-Target <提交 SHA>` 并运行不带 `-PrepareOnly` 的同一脚本。
+
 ### 何时升版并补日志
 
 一批改动涉及 `src/` 的代码或构建配置、`resourcepacks/` 或 `assets/` 的贴图与界面资源、`Lang/` 语言文件、项目脚本或 `tests/` 的测试代码时，**提交或交付前只升一次版本号（`a.b.c`）**，即使同批也改了文档：`c`（`patch`）用于修改贴图、修复 Bug、功能小改；`b`（`minor`）只用于新添加功能或功能大改；`a`（`major`）只可由用户明确要求更改。只改 `docs/`、`README.md`、`AGENTS.md` 等纯文档时，不升版，不强制补发布日志，也不必重打发布包。细则见 [AGENTS.md](<AGENTS.md>)。

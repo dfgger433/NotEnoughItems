@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - src/Directory.Build.props
+      - .github/workflows/release.yml
+      - scripts/Release.ps1
+      - scripts/Publish-GitHubRelease.ps1
+      - tests/PublishGitHubRelease.Tests.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  publish-release:
+    name: Build and publish public GitHub Release
+    # The plugin references proprietary game assemblies and local BepInEx/CUCoreLib.
+    # GitHub-hosted runners do not contain them; use a Windows runner with the game installed.
+    runs-on: [self-hosted, windows, x64, nei-release]
+    timeout-minutes: 60
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build, test and package
+        shell: pwsh
+        env:
+          NEI_GAME_ROOT: ${{ vars.NEI_GAME_ROOT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseParameters = @{}
+          if (-not [string]::IsNullOrWhiteSpace($env:NEI_GAME_ROOT)) {
+            $releaseParameters.GameRoot = $env:NEI_GAME_ROOT
+          }
+          & "$env:GITHUB_WORKSPACE/scripts/Release.ps1" @releaseParameters
+
+      - name: Test the release publisher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/tests/PublishGitHubRelease.Tests.ps1"
+
+      - name: Create or update the public release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/scripts/Publish-GitHubRelease.ps1" -Target $env:TARGET_SHA
