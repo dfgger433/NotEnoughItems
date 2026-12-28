@@ -108,10 +108,6 @@ internal static class PatternOrderPlanner
             return accepted;
         }
 
-        private bool CompleteSince(int steps, int issues) => _diagnostics.Count == issues &&
-            _steps.Skip(steps).All(s => (canExecute == null || canExecute(s.Recipe)) &&
-                s.Slots.All(slot => !slot.IsRequirement && slot.Allocation.Supplied + Epsilon >= slot.Units));
-
         private readonly Dictionary<string, double> _stock = new(Ids);
         private readonly CraftConditions _conditions = new();
         private readonly Dictionary<string, Recipe?> _recipes = new(Ids);
@@ -331,12 +327,15 @@ internal static class PatternOrderPlanner
 
             var ranked = Ranked(ingredient, units).ToArray();
             bool favoriteCycle = false;
-            if (favorites != null && Candidates(ingredient).Any(c => favorites.Contains(c.BrowseId)))
+            // A favorite may itself need a choice of materials. During its feasibility
+            // check, try alternate suppliers even if none of those inputs is a favorite.
+            if (favorites != null && ((_probeDepth > 0 && ranked.Length > 1) ||
+                Candidates(ingredient).Any(c => favorites.Contains(c.BrowseId))))
             {
-                // A producer with missing inputs still emits *planned* lots for the normal
-                // shortage preview. Such a lot alone is not evidence a soft choice can run.
                 UsedPreference = true;
-                foreach (var c in ranked.OrderByDescending(c => favorites.Contains(c.Item.BrowseId)))
+                ranked = ranked.OrderByDescending(c => favorites.Contains(c.Item.BrowseId)).ToArray();
+                CatalogItem? previewFavorite = null;
+                foreach (var c in ranked)
                 {
                     var slot = Bound(c.Item);
                     if (c.Fraction >= 1 - Epsilon)
@@ -352,8 +351,18 @@ internal static class PatternOrderPlanner
                         Supply(step, slot);
                         // A favorite may be the only encoded choice for a nested requirement.
                         // Remember why it failed before the trial restores the cycle count.
-                        if (_cycles != cycles && favorites.Contains(slot.Key)) favoriteCycle = true;
-                        return slot.Allocation.Supplied + Epsilon >= slot.Units && CompleteSince(start, issues);
+                        if (_cycles != cycles)
+                        {
+                            if (favorites.Contains(slot.Key)) favoriteCycle = true;
+                            return false;
+                        }
+                        if (slot.Allocation.Supplied + Epsilon < slot.Units || _diagnostics.Count != issues ||
+                            (canExecute != null && _steps.Skip(start).Any(s => !canExecute(s.Recipe)))) return false;
+                        // Planned lots from a short producer belong in the bill only if
+                        // nothing can run. Never count them as stock when scoring a split.
+                        if (previewFavorite == null && favorites.Contains(slot.Key)) previewFavorite = c.Item;
+                        return _steps.Skip(start).All(s => s.Slots.All(input => !input.IsRequirement &&
+                            input.Allocation.Supplied + Epsilon >= input.Units));
                     }, keep: true))
                     {
                         Bind(slot);
@@ -362,7 +371,7 @@ internal static class PatternOrderPlanner
                 }
                 // No complete choice. Keep the honest shortage for the best *existing*
                 // material. Don't leave an unmakeable optional favorite or its inputs in the bill.
-                var partial = ranked.Where(c => c.Fraction > 0).OrderByDescending(c => favorites.Contains(c.Item.BrowseId)).FirstOrDefault();
+                var partial = ranked.FirstOrDefault(c => c.Fraction > 0);
                 if (partial.Item != null)
                 {
                     // The production trial already failed. Count only existing supply here so a
@@ -370,7 +379,8 @@ internal static class PatternOrderPlanner
                     UseStock(partial.Item);
                     return;
                 }
-                ranked = ranked.Where(c => !favorites.Contains(c.Item.BrowseId)).ToArray();
+                ranked = ranked.Where(c => !favorites.Contains(c.Item.BrowseId) ||
+                    (_probeDepth == 0 && c.Item == previewFavorite)).ToArray();
             }
 
             // Keep the first non-cyclic route even if it needs raw materials. A producer's

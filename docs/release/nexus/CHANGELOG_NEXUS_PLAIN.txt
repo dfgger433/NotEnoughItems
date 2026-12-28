@@ -1,2 +1,2 @@
-Orders now skip ingredient choices that would create a crafting loop. A recipe can still be used when existing stock breaks the loop.
-修复下单时可替换材料选中循环配方的问题。现在会改用不依赖自身的材料，已有库存能打破循环时仍可照常使用。
+Single-player orders now try other eligible inputs for a favorite material before switching to a substitute. If all routes lack supplies, the preview prioritizes the missing inputs for the favorite pattern.
+修复单机下单时跳过可制作的收藏材料的问题。制作收藏材料有多种原料可选时，会尝试其他合格原料，再考虑替代品。各条路线都缺料时，优先显示收藏样板所缺的原料。

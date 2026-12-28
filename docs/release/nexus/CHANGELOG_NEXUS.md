@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.10
+
+### English
+
+- Single-player orders now try other eligible inputs for a favorite material before switching to a substitute. If all routes lack supplies, the preview prioritizes the missing inputs for the favorite pattern.
+
+### 中文
+
+- 修复单机下单时跳过可制作的收藏材料的问题。制作收藏材料有多种原料可选时，会尝试其他合格原料，再考虑替代品。各条路线都缺料时，优先显示收藏样板所缺的原料。
+
 ## 0.5.9
 
 ### English

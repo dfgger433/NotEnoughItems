@@ -91,6 +91,28 @@ internal static class FavoriteOrderTests
         p = Plan("mix", 1, new() { ["twig"] = 3 }, ["item:untaught"]);
         Check(Ready(p) && Recipes(p).SequenceEqual([mix]) && Units(p, "Inputs", "item:twig") == 3, "A catalog producer is not an encoded pattern.");
 
+        // The favorite itself needs a flexible slot. Only the second encoded supply
+        // route can run, and a stocked substitute would otherwise hide the mistake.
+        Item("a-base", "base"); Item("b-base", "base");
+        Item("a-plain", "cover"); Item("z-preferred", "cover");
+        Recipe("unfunded-base", [new("absent")], [new("a-base")]);
+        var makeBase = Recipe("make-base", [new("fiber")], [new("b-base")]);
+        Recipe("plain", [new("paper")], [new("a-plain")]);
+        var cover = Recipe("preferred", [Tag("base")], [new("z-preferred")]);
+        var bind = Recipe("bind", [Tag("cover")], [new("book")]);
+        string[] favoriteCover = ["item:z-preferred"];
+        p = Plan("book", 1, new() { ["a-plain"] = 5, ["fiber"] = 1 }, favoriteCover);
+        Check(Ready(p) && Recipes(p).SequenceEqual([makeBase, cover, bind]) && Units(p, "Inputs", "item:fiber") == 1,
+            "Try feasible upstream alternatives before abandoning a craftable favorite for a stocked substitute.");
+        p = Plan("book", 1, new() { ["a-plain"] = 5, ["z-preferred"] = 1 }, favoriteCover);
+        Check(Ready(p) && Recipes(p).SequenceEqual([bind]) && Units(p, "Inputs", "item:z-preferred") == 1,
+            "Use the stocked favorite before a larger ordinary stack without running its producer.");
+        p = Plan("book", 1, new() { ["paper"] = 1 }, favoriteCover);
+        Check(Ready(p) && Units(p, "Inputs", "item:paper") == 1, "A feasible ordinary route still beats an unfunded favorite.");
+        p = Plan("book", 1, new(), favoriteCover);
+        Check(!Ready(p) && Recipes(p).Contains(cover) && Units(p, "Missing", "item:absent") == 1 &&
+            Units(p, "Missing", "item:paper") == 0, "Preview the favorite's raw inputs when neither route can run.");
+
         // The first encoded choice spends ore and produces a coproduct before it loops back
         // to the order. Even an incomplete alternative must show its real raw-material bill.
         Item("a-loop", "binder"); Item("b-safe", "binder"); Item("unused", "binder");
