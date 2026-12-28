@@ -9,17 +9,37 @@ internal static class TogetherCraftCapabilitySmoke
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
         var bridge = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCrafting", throwOnError: true)!;
         var allow = bridge.GetMethod("BeforeRefresh", flags)!.CreateDelegate<Func<PlayerCamera, bool>>();
+        var finish = bridge.GetMethod("FinishRefresh", flags)?.CreateDelegate<Func<PlayerCamera, Exception?, Exception?>>()
+            ?? throw new InvalidOperationException("A skipped refresh still needs protection from other HarmonyX prefixes.");
         var run = bridge.GetMethod("WithoutRecipeRefresh", flags)!.MakeGenericMethod(typeof(string))
             .CreateDelegate<Func<PlayerCamera, Func<string>, string>>();
         // These objects stand in for two cameras. The guard only compares their managed references.
         var camera = (PlayerCamera)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PlayerCamera));
         var other = (PlayerCamera)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PlayerCamera));
         Check(allow(camera) && allow(other), "Normal refreshes run outside submission.");
+        var uiFailure = new NullReferenceException("Recipe filter refreshed a closed crafting panel");
+        int committed = 0;
+        for (int batch = 1; batch <= 7; batch++)
+        {
+            string receipt = run(camera, () =>
+            {
+                committed++;
+                // HarmonyX still runs another mod's prefix after our prefix skips the original.
+                Check(!allow(camera), "The original refresh should be deferred.");
+                Check(ReferenceEquals(finish(other, uiFailure), uiFailure), "Another camera must keep its own errors.");
+                if (finish(camera, uiFailure) is { } error) throw error;
+                return "Accepted";
+            });
+            Check(receipt == "Accepted" && committed == batch, "A UI failure must neither abort nor repeat a committed batch.");
+            Check(ReferenceEquals(finish(camera, uiFailure), uiFailure), "Deferred UI errors must remain visible outside submission.");
+        }
         foreach (string receipt in new[] { "Accepted", "Missing", "Pending", "Accepted" })
         {
             string returned = run(camera, () =>
             {
                 if (allow(camera)) throw new NullReferenceException("Simulated crafting-panel refresh failure");
+                Check(finish(camera, null) == null, "A skipped refresh that did not throw remains successful.");
+                if (finish(camera, uiFailure) is { } error) throw error;
                 Check(allow(other), "The guard covers only the camera submitting the request.");
                 return receipt;
             });

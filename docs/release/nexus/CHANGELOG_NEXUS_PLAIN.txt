@@ -1,2 +1,2 @@
-Orders now skip circular recipes even when stock is available. For example, they no longer turn torn bandages into cloth rolls and back. Intermediate products are reserved for their intended steps instead of being used as substitutes or tools elsewhere.
-下单不再把撕裂绷带做成布卷后又拆回绷带，即使背包或附近已有绷带也会跳过循环路线。中间产物只供原定步骤使用，不会被其他步骤选作替代材料或工具。
+Fixed backpack orders stopping after the first batch when a recipe list refresh failed with Together and QoL Unknown enabled.
+修复同时启用 Together 和 QoL Unknown 时，背包下单可能在第一批制作完成后因刷新配方列表出错而中断的问题。

@@ -115,7 +115,8 @@ internal sealed class TogetherCrafting
         try
         {
             harmony.Patch(AccessTools.Method(typeof(PlayerCamera), nameof(PlayerCamera.RefreshRecipeList)),
-                prefix: new HarmonyMethod(typeof(TogetherCrafting), nameof(BeforeRefresh)) { priority = Priority.First });
+                prefix: new HarmonyMethod(typeof(TogetherCrafting), nameof(BeforeRefresh)) { priority = Priority.First },
+                finalizer: new HarmonyMethod(typeof(TogetherCrafting), nameof(FinishRefresh)) { priority = Priority.Last });
             _refreshGuard = harmony;
             Log("phase=refresh_guard result=installed");
             return true;
@@ -138,6 +139,16 @@ internal sealed class TogetherCrafting
     }
 
     private static bool BeforeRefresh(PlayerCamera __instance) => !ReferenceEquals(_submittingCamera, __instance);
+
+    // HarmonyX still runs other prefixes when ours skips the original. A recipe filter can
+    // touch a closed panel after a batch commits. Let Together return its actual receipt;
+    // only the inline refresh is disposable, never the request or a later UI refresh.
+    private static Exception? FinishRefresh(PlayerCamera __instance, Exception? __exception)
+    {
+        if (__exception == null || BeforeRefresh(__instance)) return __exception;
+        Log(() => $"phase=refresh_failed source=inline error={NeiDiagnostics.Value(__exception.GetBaseException().Message)}");
+        return null;
+    }
 
     internal static void Release()
     {

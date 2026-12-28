@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.13
+
+### English
+
+- Fixed backpack orders stopping after the first batch when a recipe list refresh failed with Together and QoL Unknown enabled.
+
+### 中文
+
+- 修复同时启用 Together 和 QoL Unknown 时，背包下单可能在第一批制作完成后因刷新配方列表出错而中断的问题。
+
 ## 0.5.12
 
 ### English
