@@ -113,6 +113,12 @@ internal sealed partial class NeiWindow
 
     private void ToggleOrderMode() => SwitchOrderMode("toggle");
 
+    private void ExitOrderMode(string source)
+    {
+        // Opening the native crafting panel may already have closed the terminal.
+        if (_orderMode) SwitchOrderMode(source);
+    }
+
     private void SwitchOrderMode(string source)
     {
         bool entering = !_orderMode;

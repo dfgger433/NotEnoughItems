@@ -1,2 +1,2 @@
-Fixed backpack orders stopping after the first batch when a recipe list refresh failed with Together and QoL Unknown enabled.
-修复同时启用 Together 和 QoL Unknown 时，背包下单可能在第一批制作完成后因刷新配方列表出错而中断的问题。
+Fixed the order terminal staying open after cancellation. Shift-clicking Add bookmark also closes it on success. If there is no room for the bookmarks, the plan stays open so you can retry.
+修复取消订单后仍停留在下单终端的问题。按住 Shift 添加书签成功后也会退出，书签空间不足时则保留计划以便重试。

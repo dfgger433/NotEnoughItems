@@ -235,9 +235,13 @@ internal static class PatternOrderTests
         object? Get(string name) => Field(name).GetValue(window);
         object[] Entries() => ((IEnumerable)Get("_book")!.GetType().GetField("Entries", Members)!.GetValue(Get("_book"))!).Cast<object>().ToArray();
         int Version() => (int)Get("_productionContext")!;
+        int version = 0;
+        bool Exited() => !Prop<bool>(window, "ModalOpen") && !Prop<bool>(window, "OrderMode") && Get("_orderPage")!.ToString() == "Library";
         string? Cancel(bool shift, int quantity = 5) => Call(window, "CancelOrderPlan", "item:gear", quantity, shift)?.ToString();
         void Preview(int quantity = 5)
         {
+            if (!Prop<bool>(window, "OrderMode")) Call(window, "ToggleOrderMode");
+            version = Version(); // Leaving the terminal invalidates the context once, independently of bookmark saves.
             Field("_orderPage").SetValue(window, Enum.Parse(Field("_orderPage").FieldType, "Plan"));
             Field("_orderProduct").SetValue(window, "item:gear");
             Field("_orderAmount").SetValue(window, quantity.ToString());
@@ -258,44 +262,49 @@ internal static class PatternOrderTests
         Check(Call(window, "CloseCurrentLayer")!.ToString() == "BackOrder" && Get("_orderPage")!.ToString() == "Amount" && Version() == 0,
             "The global close action behaves as Back, not as Shift+Cancel.");
         Preview();
-        Check(Cancel(false) == null && Get("_orderPage")!.ToString() == "Library" && Get("_orderProduct") == null &&
+        Check(Cancel(false) == null && Exited() && Get("_orderProduct") == null &&
             Get("_orderPlan") == null && (string?)Get("_orderAmount") == "1" && (string?)Get("_patternSearch") == "gear" &&
-            descending.Value && !(bool)Get("_producing")! && Entries().Length == 0 && Version() == 0,
-            "Plain Cancel discards just the draft, preserves the library search/sort, and never saves or starts the order.");
+            descending.Value && !(bool)Get("_producing")! && Entries().Length == 0 && Version() == version + 1,
+            "Plain Cancel closes the terminal, preserves search/sort, and never saves or starts the order.");
+        Call(window, "ExitOrderMode", "start");
+        Check(Exited() && Version() == version + 1, "A native handoff must not reopen an already closed terminal.");
+        Call(window, "ToggleOrderMode");
+        Check(Prop<bool>(window, "OrderTerminalVisible") && Prop<bool>(window, "OrderTerminalAtHome") &&
+            Get("_orderPlan") == null && (string?)Get("_patternSearch") == "gear" && descending.Value,
+            "Reopening after cancellation shows the pattern library with the saved filter and no stale plan.");
 
         Preview();
         Field("_orderPlan").SetValue(window, oldSnapshot); // Preview said 3 ore, and the tool was covered.
-        Check(Cancel(true) == "Changed" && Get("_orderPage")!.ToString() == "Library" && !(bool)Get("_producing")!,
-            "An explicit shortage save cancels the order without crafting.");
+        Check(Cancel(true) == "Changed" && Exited() && !(bool)Get("_producing")!,
+            "An explicit shortage save closes the terminal without crafting.");
         var saved = Entries();
         Check(saved.Select(e => (Prop<string>(e, "Id"), (int)e.GetType().GetField("Quantity", Members)!.GetValue(e)!))
             .SequenceEqual([("item:gear", 5), ("item:ore", 4), ("item:tool", 1)]),
             "Shift-click Add bookmark must recalculate from current (empty) stock, saving the target first and then four ore and one shared tool.");
         Check((bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
             "Shift-click Add bookmark creates the shortage group collapsed.");
-        int version = Version();
         Preview();
-        Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && Version() == version,
+        Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && Exited() && Version() == version + 1,
             "Viewing or discarding a plan must not refresh a saved shortage list.");
         Preview();
-        Check(Cancel(true) == "Unchanged" && Version() == version, "Saving the same snapshot twice must not duplicate or rewrite it.");
+        Check(Cancel(true) == "Unchanged" && Exited() && Version() == version + 1, "Saving the same snapshot twice must not duplicate or rewrite it.");
 
         var book = Get("_book")!;
         for (int i = saved.Length; i < 2048; ++i)
             Check(Call(book, "Add", Get("_group"), "item:manual", 1, "", true, null, false) != null, "Fill the remaining space.");
         Preview(6);
-        Check(Cancel(true, 6) == "Changed" && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1,
+        Check(Cancel(true, 6) == "Changed" && Exited() && Version() == version + 2,
             "Changing the quantity updates the existing target group even when the book has no free slots.");
         Preview();
         var beforeFull = Call(book, "Serialize", new object?[] { null });
         Check(Call(window, "CancelOrderPlan", "item:new-target", 1, true)?.ToString() == "NoCapacity" &&
-            (bool)Get("_shortageBookFull")! && Get("_orderPage")!.ToString() == "Plan" && Version() == version + 1 &&
+            Prop<bool>(window, "OrderTerminalVisible") && (bool)Get("_shortageBookFull")! && Get("_orderPage")!.ToString() == "Plan" && Version() == version &&
             Equals(Call(book, "Serialize", new object?[] { null }), beforeFull),
             "A new target group cannot be added to a full book; the plan stays open with a capacity warning.");
-        Check(Cancel(false, 6) == null && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1, "Plain Cancel still works after a failed save.");
+        Check(Cancel(false, 6) == null && Exited() && Version() == version + 1, "Plain Cancel still works after a failed save.");
         Field("_catalog").SetValue(window, new Catalog()); // Simulate an unavailable recipe; the missing root isn't a shopping item.
         Preview(6);
-        Check(Cancel(true, 6) == "Unchanged" && Get("_orderPage")!.ToString() == "Library" && Version() == version + 1 &&
+        Check(Cancel(true, 6) == "Unchanged" && Exited() && Version() == version + 1 &&
             Equals(Call(book, "Serialize", new object?[] { null }), beforeFull), "Without an identifiable shortage, keep the existing target group untouched.");
         window = Window();
         Check(Entries().Length == 2048, "The last successful save, including merged target updates, reloads from the bookmark file.");

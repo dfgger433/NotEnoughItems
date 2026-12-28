@@ -3,7 +3,7 @@
   "plan.view.startup_hint": "这条路线要先用到该材料，之后才能产出它。请先提供启动材料，或使用现有材料或工具打破循环，再查看计划。",
   "order.cancel": "取消",
   "order.cancel_bookmark": "添加书签",
-  "order.cancel_hint": "取消订单并返回样板库。按住 Shift 点击「添加书签」会把目标物品和当前缺料保存为普通书签组。",
+  "order.cancel_hint": "取消订单并退出下单终端。按住 Shift 点击「添加书签」会在退出前把目标物品和当前缺料保存为普通书签组。",
   "order.bookmark.saved": "书签组已保存到书签页 {0}：{1} × {2}，缺料 {3} 项。",
   "order.shortage.none": "没有需要收藏的原料缺口；已有书签未更改。",
   "order.middle_hint": "中键下单",

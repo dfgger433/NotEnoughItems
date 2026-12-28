@@ -3,7 +3,7 @@
   "plan.view.startup_hint": "This route needs the material before it can produce it. Supply a starting amount or use existing materials or tools to break the cycle, then review the plan again.",
   "order.cancel": "Cancel",
   "order.cancel_bookmark": "Add bookmark",
-  "order.cancel_hint": "Cancel this order and return to the pattern list. Shift-click Add bookmark to save the target and current shortages as a normal bookmark group.",
+  "order.cancel_hint": "Cancel this order and close the order terminal. Shift-click Add bookmark to save the target and current shortages as a normal bookmark group before closing.",
   "order.bookmark.saved": "Bookmark group saved on page {0}: {1} × {2} with {3} missing entries.",
   "order.shortage.none": "There are no missing ingredients to bookmark. Existing bookmarks were not changed.",
   "order.middle_hint": "Middle-click to order",

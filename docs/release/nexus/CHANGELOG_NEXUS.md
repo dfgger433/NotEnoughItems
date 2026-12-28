@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.14
+
+### English
+
+- Fixed the order terminal staying open after cancellation. Shift-clicking Add bookmark also closes it on success. If there is no room for the bookmarks, the plan stays open so you can retry.
+
+### 中文
+
+- 修复取消订单后仍停留在下单终端的问题。按住 Shift 添加书签成功后也会退出，书签空间不足时则保留计划以便重试。
+
 ## 0.5.13
 
 ### English

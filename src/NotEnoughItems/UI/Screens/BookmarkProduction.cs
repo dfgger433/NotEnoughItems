@@ -165,7 +165,7 @@ internal sealed partial class NeiWindow
             Status(L("bookmark.craft.native_menu_unavailable"));
             return;
         }
-        if (_orderMode) ToggleOrderMode(); // Opening the native panel may already have reset the view.
+        ExitOrderMode("start");
         NeiDiagnostics.CaptureAction("order.start", () => FormattableString.Invariant(
             $"phase=handoff {OrderIdentity(id, quantity)} surface={(backpack ? "backpack" : "crafting_panel")} revision={revision} steps={plan.Steps.Count}"));
         StartCraftJob(camera, revision, route, backpack, false, PreferredMaterials, _ => plan, fromBookmarks: false,
