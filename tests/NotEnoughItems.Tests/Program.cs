@@ -1988,7 +1988,7 @@ static void ChainShortageVisualsAndBottleneckSteps()
             ChainTint("Ready")!.Value.Equals(readyTint) &&
             ChainTint("BlockedUpstream")!.Value.Equals(upstreamTint) &&
             ChainTint("None") == null,
-            "Item slots inside an enabled chain keep the original green/yellow/red states, and stocked slots stay uncoloured.");
+            "Item slots inside an enabled chain keep the green/yellow/red states, and stocked material slots stay uncoloured.");
         var slotAlertBorder = TypeOf("NeiSkin").GetMethod("SlotAlertBorder", staticFlags)!;
         object? SlotBorder(string alert) => slotAlertBorder.Invoke(null, [Alert(alert)]);
         Check(Equals(SlotBorder("BlockedUpstream"), new Color32(230, 199, 72, 255)) &&
@@ -2134,19 +2134,37 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStatus(Cells(pressEntry)[1], "None", null, "Fully stocked ingots lose their yellow tint.");
 
         stock["item:armor"] = 1;
+        Invalidate();
+        Check(GroupAlert() == "Ready", "A craftable chain stays green when the final product is already owned.");
+        AssertStatus(Cells(forgeEntry)[0], "BlockedUpstream", upstreamTint,
+            "An already-owned product still shows yellow when its recipe needs an upstream craft.");
         stock.Remove("item:hammer");
         Invalidate();
-        Check(GroupAlert() == "Ready", "Owning every saved target keeps the enabled chain bracket green even when a new craft would lack a tool.");
+        Check(GroupAlert() == "Missing", "An owned target does not keep the chain green when a recipe tool is missing.");
         var stockedForgeCells = Cells(forgeEntry);
-        Check(string.IsNullOrEmpty((string?)Prop(stockedForgeCells[0], "Details")), "An already-owned result has no production hint.");
-        AssertStatus(stockedForgeCells[0], "None", null, "An already-owned result is unmarked.");
+        Check(((string)Prop(stockedForgeCells[0], "Details")).Contains("Forging Hammer"),
+            "An already-owned result keeps the hover hint naming the missing tool.");
+        AssertStatus(stockedForgeCells[0], "Missing", shortageTint, "An already-owned result is red when its recipe is missing a tool.");
         AssertStatus(stockedForgeCells[2], "Missing", shortageTint, "The missing tool still has its own red status.");
+        var stockedTip = BuildTip();
+        Check(Field(stockedTip, "Alert")!.ToString() == "Missing", "The chain tooltip stays red despite the completed product in the backpack.");
+        AssertStepCells(stockedTip, forgeEntry, stockedForgeCells);
+        AssertTipStatus(TipCells(TipBlocks(stockedTip).Single(b => Equals(b[0], "Products"))).Single(),
+            "Missing", shortageTint, "The product summary stays red when the already-owned product lacks a crafting input.");
         var toolBookmark = addMethod.Invoke(book, ["0", "item:hammer", 1, "g", false, null, false])!;
         Invalidate();
-        Check(GroupAlert() == "Ready", "The enabled chain bracket stays green while the target is owned.");
+        Check(GroupAlert() == "Missing", "A plain bookmark for the missing tool does not clear the chain shortage.");
         AssertStatus(Cells(forgeEntry)[2], "Missing", shortageTint, "An item bookmark cannot replace an owned tool.");
         AssertStatus(Cells(toolBookmark).Single(), "None", null, "A plain bookmark does not get a recipe-slot color.");
         book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [toolBookmark]);
+        stock["item:hammer"] = 1;
+        stock["item:plate"] = 1;
+        Invalidate();
+        Check(GroupAlert() == "Ready", "A stocked intermediate still satisfies a downstream ingredient.");
+        AssertStatus(Cells(forgeEntry)[0], "Ready", readyTint,
+            "An already-owned result is green when all recipe inputs are stocked.");
+        stock.Remove("item:plate");
+        stock.Remove("item:hammer");
         var nearby = (Dictionary<string, int>)Field(window, "_bookmarkNearby")!;
         stock.Remove("item:armor");
         nearby["item:armor"] = 1;

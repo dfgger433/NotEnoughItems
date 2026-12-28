@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.2
+
+### English
+
+- Fixed crafting chain brackets and output slots so they show recipe readiness even when the product is already in your backpack. Stocked intermediates still count as ingredients for later steps.
+
+### 中文
+
+- 修复合成链括号和产物格的状态显示：只按配方用料和工具是否满足判定，不再因背包已有产物而掩盖缺料；已有中间产物仍可用作下游配方的材料。
+
 ## 0.5.1
 
 ### English

@@ -311,7 +311,7 @@ internal sealed partial class NeiWindow
             TreeHeading(L("chain.tree.outputs"));
             foreach (var output in step.Outputs)
                 _treeRows.Add(new TreeRow(TreeAmountTitle(output), L("chain.tree.output_remaining", TreeQty(output, output.NetQuantity)),
-                    output.ItemId, alert: stepStatus?.OutputAlertFor(output) ?? BookmarkSlotAlert.None));
+                    output.ItemId, alert: stepStatus?.OutputAlert ?? BookmarkSlotAlert.None));
         }
         FilterTreeRows();
 

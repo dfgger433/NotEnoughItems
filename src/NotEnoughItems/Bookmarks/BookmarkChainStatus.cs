@@ -53,16 +53,9 @@ internal sealed class BookmarkChainStepStatus(int ordinal, BookmarkChainBalanceS
     /// <summary>Whether this step and all of its required producers can complete the planned work.</summary>
     internal bool CanComplete => Health == BookmarkChainStepHealth.Ready && !invalid && !invalidUpstream;
 
-    // Production readiness is independent of the diagnostic health of ancestors.
-    internal BookmarkSlotAlert OutputAlertFor(BookmarkChainBalanceAmount? output)
-    {
-        if (output == null || output.NetQuantity > 0 && output.AvailableQuantity >= output.NetQuantity)
-            return BookmarkSlotAlert.None;
-        if (invalid || DirectShortages.Count > 0) return BookmarkSlotAlert.Missing;
-        return WaitsForProduction ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.Ready;
-    }
-
-    internal BookmarkSlotAlert OutputAlert => OutputAlertFor(Step.Outputs.FirstOrDefault());
+    // All outputs share the recipe's input readiness, regardless of finished stock.
+    internal BookmarkSlotAlert OutputAlert => invalid || DirectShortages.Count > 0 ? BookmarkSlotAlert.Missing :
+        WaitsForProduction ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.Ready;
 
     internal bool WaitsForProduction => Step.Inputs.Any(input => input.PlannedSupply > 1e-7);
 }

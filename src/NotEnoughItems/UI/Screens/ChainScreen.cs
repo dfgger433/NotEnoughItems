@@ -15,7 +15,7 @@ internal sealed partial class NeiWindow
 
     // Item slots inside a saved chain keep the original three-state palette: green means it can
     // be crafted now, yellow means a prerequisite must run first, red means it is still short,
-    // and a slot already covered by stock stays uncoloured. Only the chain's own group status
+    // and a material slot already covered by stock stays uncoloured. Only the chain's own group status
     // (the bracket and group summaries) is restricted to red/green.
     internal static Color? ChainSlotTint(BookmarkSlotAlert alert) => alert switch
     {
@@ -27,7 +27,6 @@ internal sealed partial class NeiWindow
 
     private readonly Dictionary<string, (BookmarkChainBalanceResult Plan, BookmarkChainStatus Status, Dictionary<BookmarkBook.Entry, BookmarkChainBalanceStep> Steps)> _bookmarkBalance = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BookmarkChainBalanceEntry[]> _chainEntries = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, BookmarkSlotAlert> _bookmarkGroupAlerts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Recipe> _bookmarkRecipes = new(StringComparer.Ordinal);
     private int _bookmarkRecipeRevision = -1;
 
@@ -175,22 +174,10 @@ internal sealed partial class NeiWindow
 
     private BookmarkSlotAlert BookmarkGroupAlert(string group)
     {
-        if (!_book.IsChainEnabled(_group, group)) return BookmarkSlotAlert.None;
-        if (_bookmarkGroupAlerts.TryGetValue(group, out var cached)) return cached;
+        if (!_book.IsChainEnabled(_group, group) || ChainEntries(group).Length == 0) return BookmarkSlotAlert.None;
 
-        // Judge the whole lane against its saved targets, crediting carried products before
-        // checking the remaining work. The full-batch balance still feeds the recipe details.
-        var real = BookmarkGroupEntries(group);
-        // The ungrouped page lane may be empty; there is no bracket to colour in that case.
-        if (real.Length == 0) return BookmarkSlotAlert.None;
-        var route = ChainEntries(group);
-        var remaining = BookmarkChainBalance.PlanCraft(_catalog, route, null, true,
-            _bookmarkStock, PreferredMaterials, _bookmarkNearby);
-        var status = BookmarkChainStatus.Analyze(remaining);
-        // The bracket is the chain's own group status, so it always stays red or green. When
-        // carried stock already covers every saved target it is still an enabled chain, so it
-        // stays green instead of turning into the neutral bracket used by plain bookmark groups.
-        return _bookmarkGroupAlerts[group] = status.HasIssues ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.Ready;
+        // Use the same ingredient balance as the recipe slots, not the top-up plan.
+        return BookmarkBalance(group).Status.HasIssues ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.Ready;
     }
 
     private string FormatShortageItem(BookmarkChainInputShortage item)
@@ -378,12 +365,11 @@ internal sealed partial class NeiWindow
         {
             var planned = step?.Outputs.FirstOrDefault(amount => SameId(amount.ItemId, output.BrowseId));
             bool netProduct = step?.IsResult == true && planned?.NetQuantity > 0;
-            var outputAlert = stepStatus?.OutputAlertFor(planned) ?? BookmarkSlotAlert.None;
+            var outputAlert = planned != null ? stepStatus?.OutputAlert ?? BookmarkSlotAlert.None : BookmarkSlotAlert.None;
             if (chain && planned == null && output.Amount <= 0) outputAlert = BookmarkSlotAlert.Missing;
-            bool covered = chain && outputAlert == BookmarkSlotAlert.None;
             yield return new BookmarkCell(entry, output.BrowseId, -1, (double)output.Amount * batches,
                 ReferenceEquals(output, primary) && (chain || entry.ShowQuantity) ? $"×{batches}" : null,
-                ChainSlotTint(outputAlert), covered ? null : () => DescribeBookmarkOutput(entry, output.BrowseId, recipe),
+                ChainSlotTint(outputAlert), chain && outputAlert == BookmarkSlotAlert.None ? null : () => DescribeBookmarkOutput(entry, output.BrowseId, recipe),
                 isNetProduct: netProduct, alert: outputAlert);
         }
         if (!expanded) yield break;
@@ -766,7 +752,7 @@ internal sealed partial class NeiWindow
         Dictionary<string, BookmarkSlotAlert>? ProductAlerts(bool result) => singleLane
             ? statuses[0].Steps.Where(step => step.Step.IsResult == result)
                 .SelectMany(step => step.Step.Outputs.Where(output => output.NetQuantity > 0)
-                    .Select(output => (output.ItemId, Alert: step.OutputAlertFor(output))))
+                    .Select(output => (output.ItemId, Alert: step.OutputAlert)))
                 .GroupBy(output => output.ItemId, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.Max(output => output.Alert), StringComparer.OrdinalIgnoreCase)
             : null;
@@ -804,7 +790,7 @@ internal sealed partial class NeiWindow
                         stepStatus.CanComplete ? BookmarkSlotAlert.Ready : BookmarkSlotAlert.Missing, highlighted: true);
                     var stepCells = step.Outputs.Select(output =>
                         {
-                            var alert = stepStatus.OutputAlertFor(output);
+                            var alert = stepStatus.OutputAlert;
                             return new ChainTipCell(output, ChainSlotTint(alert), alert,
                                 DescribeOutputSlotStatus(laneStatus, stepStatus, alert));
                         })
