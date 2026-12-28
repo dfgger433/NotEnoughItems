@@ -75,7 +75,7 @@
   "order.encode_shortcut": "Shift＋{0} 编码此配方\nCtrl＋Shift＋{0} 按选定数量加入书签订单",
   "order.no_producer": "没有能生产{0}的配方。",
   "order.no_output": "该配方没有可编码的产物。",
-  "order.pattern_exists": "此配方已保存为{0}的样板。",
+  "order.pattern_exists": "{0}的样板已存在，未重复添加。",
   "order.plan": "合成计划",
   "order.plan_incomplete": "材料不足或配方有警告。按住 Shift 点击「添加书签」可保存目标和当前缺料。",
   "order.preview_only": "仅可预览。请在可制作的角色状态和界面中操作；每一步都需要已解锁且智力足够的原生配方。",

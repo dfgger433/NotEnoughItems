@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.11
+
+### English
+
+- The order list and search now show saved patterns even when another recipe uses their output as a tool. Saving a pattern brings it into view, and adding it again shows a clear duplicate warning.
+
+### 中文
+
+- 修复下单列表和搜索隐藏可用作工具的样板的问题。保存配方后，列表会定位到对应样板；重复添加时会明确提示样板已存在。
+
 ## 0.5.10
 
 ### English

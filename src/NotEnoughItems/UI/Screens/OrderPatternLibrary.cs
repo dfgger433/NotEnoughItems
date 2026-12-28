@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -7,6 +8,7 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private float _replacePatternUntil;
+    private string? _patternToReveal;
 
     private void EncodeHoveredProduct(Vector2 local, string id)
     {
@@ -62,7 +64,6 @@ internal sealed partial class NeiWindow
             DisplayStatus(L("order.write_failed", error)); // File errors are for the player; they can include local paths.
             return;
         }
-        _selectedPattern = id;
         TracePatternAction(phase, same ? "exists" : "saved", id, recipe.Id, recipe.Source);
         Status(L(same ? "order.pattern_exists" : "order.saved", Display(id)));
         FinishPatternEncoding(id, saved: !same);
@@ -70,6 +71,9 @@ internal sealed partial class NeiWindow
 
     private void FinishPatternEncoding(string id, bool saved)
     {
+        _selectedPattern = _patternToReveal = id;
+        _managedPattern = null;
+        _confirmPatternDelete = _dragPatternScroll = false;
         if (!_open) return;
         if (!_usage && SameId(_awaitingOrderPattern, id) && SameId(_item, id))
         {
@@ -89,12 +93,38 @@ internal sealed partial class NeiWindow
     private void SetOrderPatternView(OrderPatternView view)
     {
         _orderPatternView = view;
-        _selectedPattern = _managedPattern = null;
+        _selectedPattern = _managedPattern = _patternToReveal = null;
         _confirmPatternDelete = _dragPatternScroll = false;
         _patternScrollRow = 0;
         // A click or a shortcut can arrive before the newly selected view has repainted.
         if (_itemTargets.Count > _firstOrderTarget) _itemTargets.RemoveRange(_firstOrderTarget, _itemTargets.Count - _firstOrderTarget);
         ClearItemTooltipInput();
+    }
+
+    // Wait for the actual sorted grid, which can reopen after a recipe, tree or quantity page.
+    private IReadOnlyList<OrderPatternRow> PatternRows(int visibleRows, OrderPatternSort sort, bool descending,
+        PinyinSearch? pinyin, RuleSort? ruleSort)
+    {
+        IReadOnlyList<OrderPatternRow> Query(string search) => _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock,
+            search, sort, descending, pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
+            ruleSort, ruleSort != null ? _catalog.BrowseItems : null, _orderPatternView);
+
+        var rows = Query(_patternSearch);
+        if (_patternToReveal is not { } id) return rows;
+        _patternToReveal = null;
+        if (_patternSearch.Length != 0 && !rows.Any(row => SameId(row.OutputId, id)))
+        {
+            _patternSearch = string.Empty;
+            rows = Query(_patternSearch);
+        }
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (!SameId(rows[i].OutputId, id)) continue;
+            int target = i / OrderTerminalLayout.Columns;
+            _patternScrollRow = Math.Clamp(_patternScrollRow, Math.Max(0, target - visibleRows + 1), target);
+            break;
+        }
+        return rows;
     }
 
     private void DrawPatternLibrary(OrderTerminalLayout face)
@@ -169,9 +199,7 @@ internal sealed partial class NeiWindow
         }
 
         var ruleSort = sort == OrderPatternSort.Rules ? RuleSortProvider : null;
-        var rows = _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock, _patternSearch,
-            sort, descending, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
-            ruleSort, ruleSort != null ? _catalog.BrowseItems : null, _orderPatternView);
+        var rows = PatternRows(face.Rows, sort, descending, _plugin.Pinyin, ruleSort);
         if (_managedPattern != null)
         {
             var managed = rows.FirstOrDefault(row => SameId(row.OutputId, _managedPattern));

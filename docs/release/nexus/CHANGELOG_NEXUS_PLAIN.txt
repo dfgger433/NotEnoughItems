@@ -1,2 +1,2 @@
-Single-player orders now try other eligible inputs for a favorite material before switching to a substitute. If all routes lack supplies, the preview prioritizes the missing inputs for the favorite pattern.
-修复单机下单时跳过可制作的收藏材料的问题。制作收藏材料有多种原料可选时，会尝试其他合格原料，再考虑替代品。各条路线都缺料时，优先显示收藏样板所缺的原料。
+The order list and search now show saved patterns even when another recipe uses their output as a tool. Saving a pattern brings it into view, and adding it again shows a clear duplicate warning.
+修复下单列表和搜索隐藏可用作工具的样板的问题。保存配方后，列表会定位到对应样板；重复添加时会明确提示样板已存在。

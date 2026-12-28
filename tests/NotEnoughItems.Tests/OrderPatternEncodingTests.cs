@@ -115,6 +115,39 @@ internal static class OrderPatternEncodingTests
             Check(!Open("_open") && Field("_orderPage").GetValue(window)!.ToString() == "Amount" &&
                 (string?)Field("_orderProduct").GetValue(window) == product,
                 "Saving the requested pattern closes the viewer and continues to the correct order quantity page.");
+
+            // Exercise the built window's actual filtered and sorted rows, including a second page.
+            Call("BackOrderTerminal");
+            const int visibleRows = 4;
+            string[] Rows()
+            {
+                var rows = (System.Collections.IEnumerable)Call("PatternRows", visibleRows, null, false, null, null)!;
+                return rows.Cast<object>().Select(row => (string)row.GetType().GetProperty("OutputId", flags)!.GetValue(row)!).ToArray();
+            }
+            Field("_patternSearch").SetValue(window, "ingot");
+            Check(Rows().Single() == product, "Prime the terminal search before the next save.");
+            var outputs = Enumerable.Range(0, 25).Select(i => new RecipeOutput($"part{i:D2}")).ToArray();
+            var parts = new Formula("parts", "test", [new("ingot", isCatalyst: true)], outputs);
+            catalog.RegisterRecipe(parts);
+            foreach (var output in outputs)
+                Check(libraryType.GetMethod("TrySave", flags)!.Invoke(library, [parts, output.BrowseId, null]) is true, "Save a part.");
+            void Reveal(string target, bool saved)
+            {
+                Call("FinishPatternEncoding", target, saved);
+                var rows = Rows();
+                int first = (int)Field("_patternScrollRow").GetValue(window)! * OrderTerminalLayout.Columns;
+                Check(rows.Skip(first).Take(visibleRows * OrderTerminalLayout.Columns).Contains(target) &&
+                    Field("_patternToReveal").GetValue(window) == null, "Reveal the target once without pinning later scrolling.");
+            }
+            Reveal("item:part24", true);
+            Check((string?)Field("_patternSearch").GetValue(window) == "" && Rows().Length == 26,
+                "Only a blocking filter should clear, and using the old output as a tool must not hide it.");
+            Field("_patternSearch").SetValue(window, "*item:");
+            Reveal(product, false);
+            Check((string?)Field("_patternSearch").GetValue(window) == "*item:" &&
+                libraryType.GetMethod("Reload", flags)!.Invoke(library, null) is true &&
+                Rows().SequenceEqual(outputs.Select(output => output.BrowseId).Prepend(product)),
+                "A duplicate keeps a matching search, and new and old patterns survive reload together.");
         }
         finally { dir.Delete(true); }
     }

@@ -163,19 +163,19 @@ internal static class OrderPatternQueryTests
 
         Ids(Rows("*item:hammer"), "item:hammer"); // A catalog recipe alone does not hide a tool.
         patterns = [hammer, board, liquid, product];
-        Ids(Rows("*item:hammer"));
-        Check(query.TotalCount == 3 && query.HasSavedPatterns, "Search must not change the count of non-tool targets.");
-        Ids(Rows(sort: OrderPatternSort.StoredAmount), "item:board", "item:box", "liquid:hammer");
-        Ids(Rows(sort: OrderPatternSort.Rules), "item:board", "item:box", "liquid:hammer");
+        Ids(Rows("*item:hammer"), "item:hammer");
+        Check(query.TotalCount == 4 && query.HasSavedPatterns, "Using a saved product as a tool must not remove an order target.");
+        Ids(Rows(sort: OrderPatternSort.StoredAmount), "item:board", "item:box", "liquid:hammer", "item:hammer");
+        Ids(Rows(sort: OrderPatternSort.Rules), "item:board", "item:box", "item:hammer", "liquid:hammer");
         var managed = Rows("*item:hammer", OrderPatternView.Management).Single();
         Check(query.TotalCount == 4 && managed.IsCraftable && managed.StoredAmount == 3 && managed.Pattern == hammer,
             "A tool must remain a resolved, manageable pattern with its stock intact.");
         stock = new();
-        Ids(Rows("*item:hammer"));
+        Ids(Rows("*item:hammer"), "item:hammer");
         catalog.RegisterRecipe(new Formula("box", "test", [], [new("box")]));
-        Ids(Rows("*item:hammer"), "item:hammer"); // The saved consumer no longer resolves.
+        Ids(Rows(), "item:board", "item:hammer", "liquid:hammer"); // Only the changed consumer is unavailable.
         catalog.RegisterRecipe(box);
-        Ids(Rows("*item:hammer"));
+        Ids(Rows("*item:hammer"), "item:hammer");
         patterns = [hammer];
         Ids(Rows("*item:hammer"), "item:hammer");
 
@@ -189,7 +189,7 @@ internal static class OrderPatternQueryTests
         var kit = Encode(new Formula("kit", "test", [cut], [new("kit")]), "item:kit");
         patterns = [kit, Blade("sharp", 3), Blade("spare", condition: .5f), Blade("weak", 1),
             Blade("worn", condition: .4f), Blade("excluded"), Blade("untagged", tagged: false)];
-        Ids(Rows(), "item:excluded", "item:kit", "item:untagged", "item:weak", "item:worn");
+        Ids(Rows(), "item:excluded", "item:kit", "item:sharp", "item:spare", "item:untagged", "item:weak", "item:worn");
     }
 
     private static void Ids(IReadOnlyList<OrderPatternRow> rows, params string[] expected)
