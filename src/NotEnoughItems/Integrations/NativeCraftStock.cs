@@ -36,20 +36,20 @@ internal static class NativeCraftStock
         (!item.Stats.destroyAtZeroCondition || item.condition > 0f) &&
         (!item.TryGetComponent<Container>(out var storage) || storage.itemCount == 0);
 
-    internal static Dictionary<string, int> Quantities(Body? body, bool nearby = false)
+    internal static CraftStock Quantities(Body? body, bool nearby = false)
     {
+        var result = new CraftStock();
         var totals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         if (body && body is not null)
             foreach (var item in Items(body, carried: !nearby, nearby: nearby))
             {
                 if (item.favourited || string.IsNullOrEmpty(item.id)) continue;
-                if (UsableSolid(item)) Count("item:" + item.id, 1);
+                if (UsableSolid(item)) result.AddSolid("item:" + item.id, item.condition);
                 if (item.TryGetComponent<WaterContainerItem>(out var vessel) && vessel.stack != null)
                     foreach (var stack in vessel.stack)
                         if (stack != null && stack.amount > 0f && !float.IsInfinity(stack.amount) && !string.IsNullOrWhiteSpace(stack.liquidId))
                             Count("liquid:" + stack.liquidId, stack.amount);
             }
-        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in totals) result[pair.Key] = (int)Math.Min(int.MaxValue, Math.Floor(pair.Value));
         return result;
 

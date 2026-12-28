@@ -99,6 +99,7 @@ internal static class PatternOrderPlanner
                 s.Slots.All(slot => !slot.IsRequirement && slot.Allocation.Supplied + Epsilon >= slot.Units));
 
         private readonly Dictionary<string, double> _stock = new(Ids);
+        private readonly CraftConditions _conditions = new();
         private readonly Dictionary<string, Recipe?> _recipes = new(Ids);
         private readonly Dictionary<RecipeIngredient, IReadOnlyList<CatalogItem>> _candidates = new();
         private readonly Dictionary<string, List<Lot>> _products = new(Ids);
@@ -111,6 +112,7 @@ internal static class PatternOrderPlanner
         internal void AddStock(IReadOnlyDictionary<string, int>? snapshot)
         {
             if (snapshot == null) return;
+            _conditions.Add(snapshot);
             foreach (var pair in snapshot)
             {
                 if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value <= 0) continue;
@@ -203,6 +205,18 @@ internal static class PatternOrderPlanner
                 return null;
             }
             double batches = Math.Ceiling((requested - Epsilon) / yield);
+            if (recipe.IsRepair)
+            {
+                // Repair is an upgrade, not a source of new copies. Leave any
+                // uncovered demand on the consumer or root instead of ordering spare parts.
+                foreach (var input in recipe.Inputs)
+                {
+                    var target = input.ForRepair(recipe, constraint?.MinimumCondition);
+                    if (target.RepairBelow.HasValue)
+                        batches = Math.Min(batches, _conditions.Count(key, Physical(key), target));
+                }
+                if (batches < 1) return null;
+            }
             if (batches < 1 || batches > 1_000_000)
             {
                 Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.batch_count_limited", key);
@@ -264,7 +278,7 @@ internal static class PatternOrderPlanner
                 foreach (int index in Enumerable.Range(0, recipe.Inputs.Count).OrderBy(i => recipe.Inputs[i].IsCatalyst)
                     .ThenBy(i => recipe.Inputs[i].MatchesAny).ThenByDescending(i => recipe.Inputs[i].MinimumCondition)
                     .ThenByDescending(i => recipe.Inputs[i].NoMaxCondition))
-                    PlanSlot(step, index);
+                    PlanSlot(step, index, constraint?.MinimumCondition);
                 foreach (var output in recipe.Outputs.Where(o => o.Amount > 0))
                 {
                     var lot = new Lot(step, output);
@@ -275,9 +289,9 @@ internal static class PatternOrderPlanner
             }
         }
 
-        private void PlanSlot(Step step, int index)
+        private void PlanSlot(Step step, int index, float? requiredCondition)
         {
-            var ingredient = step.Recipe.Inputs[index];
+            var ingredient = step.Recipe.Inputs[index].ForRepair(step.Recipe, requiredCondition);
             if (float.IsNaN(ingredient.Amount) || float.IsInfinity(ingredient.Amount) || ingredient.Amount < 0)
             {
                 Issue(step, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.invalid_ingredient_amount", ingredient.BrowseId);
@@ -371,7 +385,8 @@ internal static class PatternOrderPlanner
                 return;
             }
             var allocation = slot.Allocation;
-            allocation.Stored = Math.Min(units, Physical(key));
+            allocation.Stored = _conditions.Take(key, Math.Min(units, Physical(key)), ingredient,
+                out allocation.Condition, _trialDepth > 0 ? _undo : null);
             if (allocation.Stored > 0)
             {
                 if (_trialDepth > 0) { double previous = _stock[key]; _undo.Add(() => _stock[key] = previous); }
@@ -380,13 +395,15 @@ internal static class PatternOrderPlanner
             }
             if (_products.TryGetValue(key, out var lots)) AllocateLots(lots, key, units, ingredient, step, allocation);
             double remaining = units - allocation.Supplied;
-            if (produce && remaining > Epsilon && Produce(key, remaining, ingredient, step) is { } producer)
+            // A repair cannot manufacture its own damaged input.
+            if (produce && !ingredient.RepairBelow.HasValue && remaining > Epsilon && Produce(key, remaining, ingredient, step) is { } producer)
                 AllocateLots(producer.SelectMany(s => s.Outputs), key, units, ingredient, step, allocation);
             if (ingredient.IsCatalyst && allocation.Supplied >= units) Retain(key, allocation);
         }
 
         private Allocation? Reusable(string key, RecipeIngredient ingredient, Func<Lot, bool>? usable = null) =>
             _tools.TryGetValue(key, out var tools) ? tools.FirstOrDefault(tool =>
+                (!tool.Condition.HasValue || ingredient.AcceptsCondition(tool.Condition.Value)) &&
                 tool.Sources.All(s => Allows(ingredient, s.Lot.Output) && (usable == null || usable(s.Lot)))) : null;
 
         private void Retain(string key, Allocation allocation) => Append(_tools, key, allocation);
@@ -411,7 +428,7 @@ internal static class PatternOrderPlanner
             return Candidates(ingredient).Select(candidate =>
                 {
                     string id = candidate.BrowseId;
-                    double usable = Physical(id);
+                    double usable = _conditions.Count(id, Physical(id), ingredient);
                     if (ingredient.IsCatalyst && Reusable(id, ingredient) is { } tool)
                         usable += tool.Supplied;
                     if (_products.TryGetValue(id, out var lots)) usable += lots.Where(lot => Allows(ingredient, lot.Output)).Sum(lot => lot.Free);
@@ -563,8 +580,7 @@ internal static class PatternOrderPlanner
         private void Issue(Step? step, BookmarkChainDiagnosticCode code, string text, string key) =>
             _diagnostics.Add(step != null ? new(step.Index, code, text, key, step.Recipe.Id) : new(code, text, key));
         private static bool Allows(RecipeIngredient? ingredient, RecipeOutput output) => ingredient == null ||
-            (ingredient.IsLiquid == output.IsLiquid && (output.IsLiquid || (output.Condition + Epsilon >= ingredient.MinimumCondition &&
-                (!ingredient.NoMaxCondition || output.Condition < .991f))));
+            (ingredient.IsLiquid == output.IsLiquid && (output.IsLiquid || ingredient.AcceptsCondition(output.Condition)));
     }
 
     private sealed class Step(int index, string primary, Recipe recipe, int batches, bool isResult)
@@ -588,6 +604,7 @@ internal static class PatternOrderPlanner
 
     private sealed class Allocation
     {
+        internal float? Condition;
         internal double Stored, Planned;
         internal double Supplied => Stored + Planned;
         internal readonly List<(Lot Lot, double Units)> Sources = new();

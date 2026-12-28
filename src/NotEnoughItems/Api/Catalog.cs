@@ -214,6 +214,22 @@ namespace NotEnoughItems
         public string IgnoredItemId { get; }
         /// <summary>Whether a native non-liquid candidate must be below 99.1% condition.</summary>
         public bool NoMaxCondition { get; internal set; }
+        // A repair's own minimum is still a lower bound. The *consumer's*
+        // minimum is an exclusive upper bound for the item being repaired.
+        internal const float NativeNoMax = .991f;
+        internal float? RepairBelow { get; private set; }
+        internal bool AcceptsCondition(float condition) => condition >= MinimumCondition &&
+            (!NoMaxCondition || condition < NativeNoMax) && (!RepairBelow.HasValue || condition < RepairBelow.Value);
+
+        internal RecipeIngredient ForRepair(Recipe recipe, float? required = null)
+        {
+            if (!recipe.IsRepair || IsLiquid || IsCatalyst || MatchesAny) return this;
+            var result = recipe.Outputs.FirstOrDefault(o => !o.IsLiquid && Catalog.SameId(o.BrowseId, BrowseId));
+            if (result == null) return this;
+            var input = (RecipeIngredient)MemberwiseClone();
+            input.RepairBelow = Math.Min(required ?? result.Condition, NoMaxCondition ? NativeNoMax : result.Condition);
+            return input;
+        }
         /// <summary>Optional provider display label.</summary>
         public string DisplayName { get; }
         /// <summary>Required native item tag for a tag-matched process input.</summary>

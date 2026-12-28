@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.6
+
+### English
+
+- Fixed crafting chains and pattern orders ignoring item condition. Items that meet the next recipe's requirement are used directly. Only items below that threshold are scheduled for repair, and their condition is checked again before use.
+
+### 中文
+
+- 修复合成链和样板下单忽略物品耐久的问题。已达标的物品直接使用，只对耐久低于下游配方要求的物品安排修复，取料时再次检查耐久。
+
 ## 0.5.5
 
 ### English

@@ -26,6 +26,8 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
 
     internal enum Result { InputsChanged, NotDelivered, Delivered, CleanupIncomplete }
 
+    internal RecipeIngredient? RepairInput { get; set; }
+
     internal Result Run(PlayerCamera camera)
     {
         if (NeiDiagnostics.Enabled)
@@ -94,7 +96,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             return native.GetItemsForRecipe();
         // Only replace the selection consumed by this TryMake. Native previews and Together still
         // see their normal stock; a pinned selection never falls back to an alternate ingredient.
-        var selected = NativeCraftSelection.Find(native, batch.Body, batch.Pins, batch.Favorites);
+        var selected = NativeCraftSelection.Find(native, batch.Body, batch.Pins, batch.Favorites, batch.RepairInput);
         batch._selectionChecked = true;
         batch._rejected = selected == null;
         if (NeiDiagnostics.Enabled)

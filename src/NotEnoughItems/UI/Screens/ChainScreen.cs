@@ -73,8 +73,9 @@ internal sealed partial class NeiWindow
         _bookmarkNearby = nearby;
         InvalidateBookmarkView();
 
-        static bool SameStock(Dictionary<string, int> current, Dictionary<string, int> previous) =>
-            current.Count == previous.Count && current.All(pair => previous.TryGetValue(pair.Key, out var count) && count == pair.Value);
+        static bool SameStock(CraftStock current, Dictionary<string, int> previous) =>
+            current.Count == previous.Count && current.SameConditions(previous) &&
+            current.All(pair => previous.TryGetValue(pair.Key, out var count) && count == pair.Value);
     }
 
     private void RefreshCarriedBookmarkTools()

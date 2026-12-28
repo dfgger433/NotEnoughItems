@@ -69,7 +69,7 @@ internal sealed class OrderShortageBill
     }
 
     private static bool Fits(RecipeIngredient input, RecipeOutput output) => input.IsLiquid == output.IsLiquid &&
-        (input.IsLiquid || output.Condition + Epsilon >= input.MinimumCondition && (!input.NoMaxCondition || output.Condition < .991f));
+        (input.IsLiquid || input.AcceptsCondition(output.Condition));
 
     private static double Add(List<BookmarkChainBalanceAmount> rows, List<BookmarkChainBalanceAmount> slots,
         double limit = double.MaxValue)

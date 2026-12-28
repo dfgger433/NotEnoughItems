@@ -14,8 +14,85 @@ internal static class PatternOrderTests
     {
         string directory = Path.Combine(AppContext.BaseDirectory, "nei-patterns-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        try { Verify(directory); }
+        try
+        {
+            Verify(directory);
+            VerifyRepairs(Directory.CreateDirectory(Path.Combine(directory, "repair")).FullName);
+        }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private static void VerifyRepairs(string directory)
+    {
+        var items = Item.GlobalItems; var pool = ItemLootPool.pool;
+        var recipes = Recipes.recipes; var language = Locale.currentLang;
+        try
+        {
+            Locale.currentLang = new Language();
+            Item.SetupItems();
+            Recipes.SetUpRecipes();
+            var catalog = new Catalog();
+            var library = Activator.CreateInstance(Library, Members, null, [directory], null)!;
+            const string board = "item:circuitboard", product = "item:repair-audit";
+            var repair = catalog.GetRecipesProducing(board).Single(r => r.IsNative && r.IsRepair);
+            var consumer = new Formula("repair-audit", "test", [new("circuitboard", minimumCondition: .9f)], [new("repair-audit")]);
+            catalog.RegisterRecipe(consumer);
+            Check((bool)Call(library, "TrySave", repair, board, null)! && (bool)Call(library, "TrySave", consumer, product, null)!,
+                "Encode a native circuit board repair and a consumer requiring 90% condition.");
+            Dictionary<string, int> Stock(params float[] conditions)
+            {
+                var stock = (Dictionary<string, int>)Activator.CreateInstance(PluginType("CraftStock"), nonPublic: true)!;
+                foreach (var value in conditions) Call(stock, "AddSolid", board, value);
+                stock["item:bundleofwires"] = 4;
+                return stock;
+            }
+            var balance = PluginType("BookmarkChainBalance");
+            var entry = PluginType("BookmarkChainBalanceEntry");
+            var select = PluginType("NativeCraftSelection").GetMethod("CanUseForRepair", BindingFlags.NonPublic | BindingFlags.Static)!;
+            foreach (bool pattern in new[] { true, false })
+            {
+                object Plan(int quantity, Dictionary<string, int> stock, Dictionary<string, int>? nearby = null,
+                    bool direct = false, bool topUp = false)
+                {
+                    if (pattern) return Planner.Invoke(null, [catalog, library, direct ? board : product, quantity, stock, null, nearby])!;
+                    var entries = Array.CreateInstance(entry, direct ? 1 : 2);
+                    entries.SetValue(Activator.CreateInstance(entry, [board, direct ? quantity : 1, repair, true, null]), 0);
+                    if (!direct) entries.SetValue(Activator.CreateInstance(entry, [product, quantity, consumer, true, null]), 1);
+                    return balance.GetMethod("PlanCraft")!.Invoke(null, [catalog, entries, null, topUp, stock, null, nearby])!;
+                }
+                object[] Repairs(object plan) => Rows(plan, "Steps").Where(s => Prop<Formula>(s, "Recipe").Id == repair.Id).ToArray();
+                bool Ready(object plan) => Rows(plan, "Missing").Length == 0 && Rows(plan, "Diagnostics").Length == 0;
+                foreach (float value in new[] { .9f, .95f, 1f })
+                {
+                    var sufficient = Plan(1, Stock(value, .3f));
+                    Check(Ready(sufficient) && Repairs(sufficient).Length == 0, "Use a sufficient board directly, including exactly 90%.");
+                }
+                var mixed = Plan(3, Stock(.95f), Stock(.35f, .35f));
+                var step = Repairs(mixed).Single();
+                Check(Ready(mixed) && Prop<int>(step, "Batches") == 2 && Rows(mixed, "Steps")[0] == step,
+                    "Two equally damaged nearby copies need two repairs before the consumer, not three.");
+                var target = Prop<RecipeIngredient>(Rows(step, "Inputs").Single(i => Prop<string>(i, "ItemId") == board), "Ingredient");
+                bool Eligible(int slot, float condition) => (bool)select.Invoke(null, [repair.NativeRecipe!.items[slot], target, condition])!;
+                Check(!Eligible(0, .95f) && !Eligible(0, .9f) && Eligible(0, MathF.BitDecrement(.9f)) && Eligible(1, 1f),
+                    "Live selection must skip an already usable board, never the wire, and recheck the strict threshold.");
+                Check(!Ready(Plan(2, Stock(.3f))) && Repairs(Plan(1, Stock())).Length == 0,
+                    "A repaired output is not another damaged input and no new board can be made from wire alone.");
+                var full = Plan(1, Stock(.991f, 1f), direct: true);
+                Check(!Ready(full) && Ready(Plan(1, Stock(.99f), direct: true)),
+                    "Direct repairs use the native damaged-only bound, not a previous consumer's threshold.");
+                if (pattern)
+                    Check(Repairs(full).Length == 0 && !Rows(full, "Inputs").Any(i => Prop<string>(i, "ItemId") == "item:bundleofwires"),
+                        "No damaged input means no repair step or spare wires in the order.");
+                else
+                    Check(Repairs(Plan(2, Stock(1f, .4f), direct: true, topUp: true)).Length == 1,
+                        "The damaged copy is not a finished top-up product.");
+            }
+        }
+        finally
+        {
+            Locale.currentLang = language; Recipes.recipes = recipes;
+            Item.GlobalItems = items; ItemLootPool.pool = pool;
+        }
     }
 
     private static void Verify(string directory)

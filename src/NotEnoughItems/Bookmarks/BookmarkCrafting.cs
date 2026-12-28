@@ -155,6 +155,14 @@ internal static class BookmarkCrafting
             completed(L(topUp ? "bookmark.craft.stock_covers_order" : "bookmark.craft.no_steps"));
             yield break;
         }
+        // Don't spend the prerequisites of a repair that lacks a damaged copy.
+        if (plan.Steps.FirstOrDefault(s => s.Inputs.Any(i => i.Ingredient?.RepairBelow != null &&
+            BookmarkChainStatus.IsShort(i))) is { } blocked)
+        {
+            summary.StopEarly("missing_inputs");
+            completed(L("bookmark.craft.missing_inputs", blocked.Recipe.Name));
+            yield break;
+        }
         if (plan.Steps.Any(step => !step.Recipe.IsNative || step.Recipe.NativeRecipe is not { } native ||
             !GameSurface.CanOpenCrafting(native) || (together != null && native.index > ushort.MaxValue)))
         {
@@ -182,6 +190,7 @@ internal static class BookmarkCrafting
                 break;
             }
             var pins = executionRoute[step.EntryIndex].PreferredIngredients;
+            var repair = step.Inputs.FirstOrDefault(slot => slot.Ingredient?.RepairBelow != null);
             for (int i = 0; i < step.Batches; i++)
             {
                 Log($"phase=batch_begin step={step.EntryIndex} batch={i + 1}/{step.Batches} made={made} attempts={attempts}");
@@ -225,6 +234,16 @@ internal static class BookmarkCrafting
                             Log($"phase=stop reason=sync_context_failed detail={V(reason)}");
                             break;
                         }
+                    }
+                    // Together owns selection. Do not submit a repair if its synchronized
+                    // preview would consume an already sufficient copy.
+                    if (repair != null && (native.GetItemsForRecipe() is not { } selected ||
+                        repair.IngredientIndex >= selected.Count || !selected[repair.IngredientIndex] ||
+                        !repair.Ingredient!.AcceptsCondition(selected[repair.IngredientIndex].condition)))
+                    {
+                        summary.Stop("missing_inputs");
+                        reason = L("bookmark.craft.missing_inputs", step.Recipe.Name);
+                        break;
                     }
                     attempts++;
                     Log($"phase=request_start step={step.EntryIndex} batch={i + 1} attempt={attempts} recipe={native.index}");
@@ -302,7 +321,7 @@ internal static class BookmarkCrafting
                 attempts++;
                 Log($"phase=offline_batch_start step={step.EntryIndex} batch={i + 1} attempt={attempts} recipe={native.index} selected_recipe={camera.selectedRecipe}");
                 summary.RecordAttempt();
-                var outcome = new NativeCraftBatch(camera.body, native, pins, favorites).Run(camera);
+                var outcome = new NativeCraftBatch(camera.body, native, pins, favorites) { RepairInput = repair?.Ingredient }.Run(camera);
                 Log($"phase=offline_batch_end outcome={outcome} step={step.EntryIndex} batch={i + 1}");
                 if (outcome != NativeCraftBatch.Result.Delivered)
                 {

@@ -11,8 +11,12 @@ internal static class NativeCraftSelection
     private const int WorkLimit = 20_000;
     private const int SlotLimit = 64;
 
+    internal static bool CanUseForRepair(RecipeItem slot, RecipeIngredient? repairInput, float condition) =>
+        repairInput == null || !slot.specific || !slot.destroyItem || slot.isLiquid ||
+        !Catalog.SameId(slot.specificId, repairInput.ItemId) || repairInput.AcceptsCondition(condition);
+
     internal static List<Item>? Find(global::Recipe recipe, Body body, IReadOnlyDictionary<int, string>? pins,
-        IReadOnlyCollection<string> favorites)
+        IReadOnlyCollection<string> favorites, RecipeIngredient? repairInput)
     {
         if (recipe.items.Count > SlotLimit || pins?.Keys.Any(slot => slot < 0 || slot >= recipe.items.Count) == true) return null;
         var stock = NativeCraftStock.Items(body, carried: true, nearby: true).Where(item => !item.favourited).ToArray();
@@ -46,6 +50,7 @@ internal static class NativeCraftSelection
                 if (!NativeCraftStock.IsSolidIngredient(item.id)) continue;
                 string key = "item:" + item.id;
                 if (pin != null && !string.Equals(pin, key, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!CanUseForRepair(input, repairInput, item.condition)) continue;
                 single[0] = item;
                 if (input.GetMatchingItem(single, empty) == item) matches.Add((item, null, 0, preferred.Contains(key)));
             }
