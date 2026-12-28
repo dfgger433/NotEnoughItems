@@ -341,7 +341,7 @@ internal sealed partial class NeiWindow
     }
 
     private float RecipeRowHeight(Recipe recipe, float width) =>
-        new RecipeGridLayout(new Rect(0, 0, width, 0), recipe.Inputs.Count, recipe.Outputs.Count, IconScale).Plate.height
+        new RecipeGridLayout(new Rect(0, 0, width, 0), DisplayInputs(recipe).Length, recipe.Outputs.Count, IconScale).Plate.height
         + RecipeDiagramBottom;
 
     private float PrepareRecipePage(Rect viewport, int page, int revealRecipe)

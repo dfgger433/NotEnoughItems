@@ -387,7 +387,7 @@ internal sealed partial class NeiWindow
         }
         if (!expanded) yield break;
         var ordered = OrderedIngredients(entry, recipe);
-        var groups = chain ? ChainInputGroups(ordered, index => recipe.Inputs[index], index => index) : ordered.Select(index => new[] { index });
+        var groups = DisplayInputGroups(ordered, index => recipe.Inputs[index], index => index);
         var assessedInputs = stepStatus?.Step.Inputs.ToDictionary(input => input.IngredientIndex);
         foreach (var group in groups)
         {
@@ -453,14 +453,6 @@ internal sealed partial class NeiWindow
     private static IEnumerable<int> OrderedIngredients(BookmarkBook.Entry entry, Recipe recipe) =>
         entry.IngredientOrder.Where(slot => slot < recipe.Inputs.Count).Concat(Enumerable.Range(0, recipe.Inputs.Count)).Distinct();
 
-    // Display-only: keep individually selectable requirements, retained tools and
-    // different condition limits separate. The planner and native craft still get every slot.
-    private static IEnumerable<T[]> ChainInputGroups<T>(IEnumerable<T> slots, Func<T, RecipeIngredient?> ingredient, Func<T, int> index) =>
-        slots.GroupBy(slot => ingredient(slot) is { MatchesAny: false, IsCatalyst: false } input
-            ? (input.BrowseId.ToUpperInvariant(), input.IsLiquid ? 0f : input.MinimumCondition,
-                !input.IsLiquid && input.NoMaxCondition, input.IgnoredItemId.ToUpperInvariant(), -1)
-            : (string.Empty, 0f, false, string.Empty, index(slot))).Select(group => group.ToArray());
-
     private static BookmarkChainBalanceAmount? MergeChainInputs(IEnumerable<BookmarkChainBalanceAmount> inputs)
     {
         var amounts = inputs as BookmarkChainBalanceAmount[] ?? inputs.ToArray();
@@ -472,7 +464,7 @@ internal sealed partial class NeiWindow
     }
 
     private static IEnumerable<BookmarkChainBalanceAmount> ChainDisplayInputs(BookmarkChainBalanceStep step) =>
-        ChainInputGroups(step.Inputs, input => input.Ingredient, input => input.IngredientIndex).Select(group => MergeChainInputs(group)!);
+        DisplayInputGroups(step.Inputs, input => input.Ingredient, input => input.IngredientIndex).Select(group => MergeChainInputs(group)!);
 
     private string SelectedBookmarkVariant(BookmarkBook.Entry entry, int index, RecipeIngredient ingredient, bool previewCarried)
     {
@@ -577,9 +569,7 @@ internal sealed partial class NeiWindow
     {
         if (source.Ingredient < 0 || target.Ingredient < 0 || source.Ingredient == target.Ingredient || BookmarkedRecipe(source.Entry.Id) is not { } recipe) return false;
         var slots = OrderedIngredients(source.Entry, recipe);
-        var groups = (_book.IsChainEnabled(_group, source.Entry.Group)
-            ? ChainInputGroups(slots, index => recipe.Inputs[index], index => index)
-            : slots.Select(index => new[] { index })).ToList();
+        var groups = DisplayInputGroups(slots, index => recipe.Inputs[index], index => index).ToList();
         int from = groups.FindIndex(group => group[0] == source.Ingredient);
         int to = groups.FindIndex(group => group[0] == target.Ingredient);
         if (from < 0 || to < 0) return false;
@@ -635,7 +625,7 @@ internal sealed partial class NeiWindow
 
     private bool PageChainEnabled() => _book.IsChainEnabled(_group) || _book.Page(_group).Any(entry => _book.IsChainEnabled(_group, entry.Group));
 
-    private void BookmarkBracketTip(string group, bool details, Rect source)
+    private void BookmarkBracketTip(string group, bool details, Rect source, bool itemGroup)
     {
         if (group.Length == 0)
         {
@@ -644,8 +634,9 @@ internal sealed partial class NeiWindow
         }
         bool chain = _book.IsChainEnabled(_group, group);
         string title = chain ? L("chain.group_title") : L("bookmark.group.title");
-        if (ShowBookmarkHelp(title, page: false, hasEntries: true, chain)) return;
+        if (ShowBookmarkHelp(title, page: false, hasEntries: true, chain, itemGroup: itemGroup)) return;
         if (chain) BookmarkChainTip(title, new[] { group }, details, source, craftPage: false);
+        else if (itemGroup) Tip(title, L("bookmark.help.group.fold_items") + "\n" + BookmarkHelpPrompt);
         else Tip(title, BookmarkHelpPrompt);
     }
 
@@ -656,13 +647,13 @@ internal sealed partial class NeiWindow
 
     private bool BookmarkCraftInputAvailable => ShowLeft && !ModalOpen && _bookmarkDrag == null && !_plugin.NativePointerActive;
 
-    private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true)
+    private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true, bool itemGroup = false)
     {
         var e = Event.current;
         if (e.type != EventType.Repaint || !BookmarkHelpHeld(e)) return false;
         _bookmarkHelp = (title, BookmarkHelp.Rows(page, hasEntries, chain, _plugin.IsCrafting, _plugin.Chinese,
             BookmarkBinding, !page && ShowBookmarkSpawnHelp, hasUngroupedEntries,
-            showCraft: BookmarkCraftInputAvailable && BookmarkCraftSurfaceAvailable));
+            showCraft: BookmarkCraftInputAvailable && BookmarkCraftSurfaceAvailable, itemGroup: itemGroup));
         return true;
     }
 

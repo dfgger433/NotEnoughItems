@@ -40,9 +40,10 @@ internal sealed partial class NeiWindow
         internal (string Id, double Amount) At(int phase) => candidates[RecipeGridLayout.CandidateIndex(phase, candidates.Length)];
     }
 
-    private sealed class BookmarkRow(string group)
+    private sealed class BookmarkRow(string group, bool itemGroup)
     {
         internal string Group { get; } = group;
+        internal bool ItemGroup { get; } = itemGroup;
         internal readonly List<BookmarkCell> Cells = new();
     }
 
@@ -178,18 +179,23 @@ internal sealed partial class NeiWindow
             int end = start + 1;
             while (end < entries.Length && entries[end].Group == group) end++;
 
-            bool compact = _book.IsCompact(_group, group);
+            // Orders are saved as ordinary target-first groups, including in existing saves.
+            // Without a recipe there is no ingredient queue to switch to: fold to the leader
+            // or pack all members into the available columns.
+            bool itemGroup = group.Length > 0 && !_book.IsChainEnabled(_group, group);
+            for (int i = start; itemGroup && i < end; i++) itemGroup = !entries[i].IsRecipe;
+            bool compact = itemGroup || _book.IsCompact(_group, group);
             bool collapsed = _book.IsCollapsed(_group, group);
             if (collapsed)
             {
-                var row = new BookmarkRow(group);
+                var row = new BookmarkRow(group, itemGroup);
                 var products = entries.Skip(start).Take(end - start)
                     .SelectMany(entry => CellsForBookmark(entry, compact: false))
                     .Where(cell => cell.Ingredient < 0);
                 if (_book.IsChainEnabled(_group, group))
                     row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.IsNetProduct || cell.IsMissingItem).Take(columns));
                 else
-                    row.Cells.AddRange(products.Take(columns));
+                    row.Cells.AddRange(products.Take(itemGroup ? 1 : columns));
                 // Keep a handle available for a fully balanced cycle, a zero target, or a missing recipe.
                 if (row.Cells.Count == 0) row.Cells.Add(products.First());
                 result.Add(row);
@@ -209,7 +215,7 @@ internal sealed partial class NeiWindow
                     {
                         if (row == null || row.Cells.Count >= columns)
                         {
-                            row = new BookmarkRow(group);
+                            row = new BookmarkRow(group, itemGroup);
                             result.Add(row);
                         }
                         row.Cells.Add(cell);
@@ -296,7 +302,7 @@ internal sealed partial class NeiWindow
             if (onBracket)
             {
                 header = line.Group;
-                if (!moving) BookmarkBracketTip(line.Group, SelectionShiftHeld, bracket);
+                if (!moving) BookmarkBracketTip(line.Group, SelectionShiftHeld, bracket, line.ItemGroup);
                 if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1 && line.Group.Length > 0))
                 {
                     BookmarkGesture gesture;
@@ -351,7 +357,7 @@ internal sealed partial class NeiWindow
                     OrderShortageBookmarks.ToIngredient(current.Entry);
                 bool liquid = current.Id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
                     current.Entry.RequirementIsLiquid || ingredient?.IsLiquid == true;
-                bool tracked = liquid || TrackedBookmarkQuantity(current).HasValue;
+                bool tracked = liquid || TrackedBookmarkQuantity(current).HasValue || (current.Ingredient >= 0 && current.Amount > 1);
                 bool unresolvedProperty = current.Ingredient >= 0 && PropertyQuery(ingredient) != null && !liquid;
                 SlotQuantity? amount = tracked && !unresolvedProperty ? new SlotQuantity(current.Amount, liquid) : null;
                 var candidates = repaint && hovered == current && ingredient?.MatchesAny == true ? _catalog.GetMatchingItems(ingredient) : null;
@@ -375,7 +381,7 @@ internal sealed partial class NeiWindow
             var tailRow = layout[pageEnd - 1];
             var tailCell = tailRow.Cells[^1];
             tailCollapsed = _book.IsCollapsed(_group, tailRow.Group);
-            bool canPack = !tailCollapsed && BookmarkBoardPaging.CanPackBookmarkRow(_book.IsCompact(_group, tailRow.Group), tailRow.Group);
+            bool canPack = !tailCollapsed && BookmarkBoardPaging.CanPackBookmarkRow(tailRow.ItemGroup || _book.IsCompact(_group, tailRow.Group), tailRow.Group);
             bool continues = pageEnd > 1 && layout[pageEnd - 2].Cells[^1].Entry == tailCell.Entry;
             if (BookmarkBoardPaging.EarlierGridDropBefore(drag.StartPage, _bookmarkPage, canPack, tailRow.Cells.Count, columns, continues) is { } insertBefore)
             {
@@ -451,15 +457,8 @@ internal sealed partial class NeiWindow
             else if (!moving && header == active.Cell.Entry.Group && !string.IsNullOrEmpty(header) &&
                 active.Gesture is BookmarkGesture.Group or BookmarkGesture.Grow or BookmarkGesture.Shrink)
             {
-                bool changed = BookmarkClicks.Bracket(active.Button, active.Alt, active.Control, active.Shift) switch
-                {
-                    BookmarkBracketClick.Ungroup => _book.Ungroup(_group, header),
-                    BookmarkBracketClick.ToggleChain => _book.ToggleChain(_group, header),
-                    BookmarkBracketClick.ToggleCollapse => _book.ToggleCollapsed(_group, header),
-                    BookmarkBracketClick.ToggleLayout => _book.ToggleCompact(_group, header),
-                    _ => false
-                };
-                if (changed) SaveBookmarks();
+                if (active.OriginRow is { } row && ApplyBookmarkBracketClick(row, active.Button, active.Alt, active.Control, active.Shift))
+                    SaveBookmarks();
             }
             else if (!moving && hovered == active.Cell && active.Button == 0)
             {
@@ -481,6 +480,16 @@ internal sealed partial class NeiWindow
             e.Use();
         }
     }
+
+    private bool ApplyBookmarkBracketClick(BookmarkRow row, int button, bool alt, bool control, bool shift) =>
+        BookmarkClicks.Bracket(button, alt, control, shift, row.ItemGroup) switch
+        {
+            BookmarkBracketClick.Ungroup => _book.Ungroup(_group, row.Group),
+            BookmarkBracketClick.ToggleChain => _book.ToggleChain(_group, row.Group),
+            BookmarkBracketClick.ToggleCollapse => _book.ToggleCollapsed(_group, row.Group),
+            BookmarkBracketClick.ToggleLayout => _book.ToggleCompact(_group, row.Group),
+            _ => false
+        };
 
     private string? BookmarkSlotHint(BookmarkCell cell, Event e, bool moving)
     {

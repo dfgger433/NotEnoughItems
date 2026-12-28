@@ -157,6 +157,7 @@
   "bookmark.help.group.disable_chain": "右键：关闭合成链",
   "bookmark.help.group.enable_chain": "右键：启用合成链",
   "bookmark.help.group.extend_range": "左键拖动：扩大分组范围",
+  "bookmark.help.group.fold_items": "左键：折叠／展开物品组",
   "bookmark.help.group.inspect_tree": "T：查看合成链依赖树",
   "bookmark.help.group.reorder": "Shift＋左键拖动：调整组顺序",
   "bookmark.help.group.shrink_range": "右键拖动：缩小分组范围",

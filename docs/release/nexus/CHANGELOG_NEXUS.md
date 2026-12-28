@@ -4,6 +4,18 @@
 
 ---
 
+## 0.5.5
+
+### English
+
+- Recipe and usage lookups, pattern previews and recipe bookmarks now show the total count or volume of identical consumables. Tools and independently selectable ingredients stay separate.
+- Fixed order bookmarks showing only one row of materials. Left-click the bracket of an item-only group to expand or collapse it. Expanded groups wrap to fit the sidebar.
+
+### 中文
+
+- 配方和用途查询、样板预览及普通配方书签现在合并条件相同的消耗材料，显示所需总数或液体总量。工具和可独立选材的槽位仍分开显示。
+- 修复下单后添加的书签组无法展开、材料只显示一行的问题。左键点击纯物品组的括号即可展开或收起，展开后按侧栏宽度自动换行。
+
 ## 0.5.4
 
 ### English

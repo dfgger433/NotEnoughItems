@@ -16,6 +16,7 @@ internal sealed partial class NeiWindow
     private readonly Dictionary<(string Recipe, int Ingredient), int> _requirementTokens = new();
     private readonly Dictionary<int, (string Recipe, int Ingredient)> _requirementByToken = new();
     private readonly Dictionary<(string Recipe, int Ingredient), (IReadOnlyList<CatalogItem> Related, IReadOnlyList<CatalogItem> Eligible)> _diagramAlternatives = new();
+    private readonly Dictionary<Recipe, (int Index, double Amount)[]> _displayInputs = new();
     private int _candidateCycleStep;
     private float _nextCandidateCycle;
     private const float CandidateCycleSeconds = 1f;
@@ -37,9 +38,31 @@ internal sealed partial class NeiWindow
 
     private void CollapseRecipeRequirement() => _expandedRequirement = -1;
 
+    // Keep native indices for candidate rotation, pins and jumps from bookmarks. Only the
+    // number of drawn slots and the amount shown in each slot change.
+    private (int Index, double Amount)[] DisplayInputs(Recipe recipe)
+    {
+        EnsureDiagramRevision();
+        if (!_displayInputs.TryGetValue(recipe, out var inputs))
+        {
+            inputs = DisplayInputGroups(Enumerable.Range(0, recipe.Inputs.Count), index => recipe.Inputs[index], index => index)
+                .Select(group => (group[0], group.Sum(index => (double)recipe.Inputs[index].Amount))).ToArray();
+            _displayInputs.Add(recipe, inputs);
+        }
+        return inputs;
+    }
+
+    // Individually selectable requirements, retained tools and different condition limits
+    // stay separate. The planner and native crafting still receive every original slot.
+    private static IEnumerable<T[]> DisplayInputGroups<T>(IEnumerable<T> slots, Func<T, RecipeIngredient?> ingredient, Func<T, int> index) =>
+        slots.GroupBy(slot => ingredient(slot) is { MatchesAny: false, IsCatalyst: false } input
+            ? (input.BrowseId.ToUpperInvariant(), input.IsLiquid, input.IsLiquid ? 0f : input.MinimumCondition,
+                !input.IsLiquid && input.NoMaxCondition, input.IgnoredItemId.ToUpperInvariant(), -1)
+            : (string.Empty, false, 0f, false, string.Empty, index(slot))).Select(group => group.ToArray());
+
     private RecipeDiagramPlan BuildRecipeDiagramPlan(Recipe recipe, Rect area)
     {
-        var grid = new RecipeGridLayout(area, recipe.Inputs.Count, recipe.Outputs.Count, IconScale);
+        var grid = new RecipeGridLayout(area, DisplayInputs(recipe).Length, recipe.Outputs.Count, IconScale);
         IReadOnlyList<CatalogItem> choices = Array.Empty<CatalogItem>();
         if (TryExpandedInput(recipe, out int expandedIndex, out var ingredient))
             choices = DiagramAlternatives(recipe, expandedIndex, ingredient).Related;
@@ -54,24 +77,26 @@ internal sealed partial class NeiWindow
             Tip(NativeTooltip.PlainGameText(recipe.Name), NativeTooltip.PlainGameText(recipe.Description));
 
         var clip = new Rect(viewport.position - offset, viewport.size);
+        var inputs = DisplayInputs(recipe);
         var inputRange = grid.VisibleInputs(clip);
         for (int i = inputRange.Start; i < inputRange.End; i++)
         {
             Rect slot = grid.Input(i);
-            if (i >= recipe.Inputs.Count)
+            if (i >= inputs.Length)
             {
                 NeiSkin.RecipeSlot(slot);
                 continue;
             }
-            var input = recipe.Inputs[i];
-            var (related, eligible) = input.MatchesAny ? DiagramAlternatives(recipe, i, input) :
+            var (index, amount) = inputs[i];
+            var input = recipe.Inputs[index];
+            var (related, eligible) = input.MatchesAny ? DiagramAlternatives(recipe, index, input) :
                 (Array.Empty<CatalogItem>(), Array.Empty<CatalogItem>());
             // Keep the normal rotation even if the catalog only has below-threshold examples.
             var candidates = eligible.Count > 0 ? eligible : related;
             CatalogItem? display = input.MatchesAny
-                ? CycleCandidate(recipe, i, candidates)
+                ? CycleCandidate(recipe, index, candidates)
                 : _catalog.TryGetItem(input.BrowseId, out var exact) ? exact : null;
-            int token = related.Count > 0 ? RequirementToken(recipe, i) : -1;
+            int token = related.Count > 0 ? RequirementToken(recipe, index) : -1;
             string title = input.MatchesAny ? RequirementTitle(input) :
                 !string.IsNullOrWhiteSpace(input.DisplayName) ? input.DisplayName : Display(input.BrowseId);
             string details = input.IsCatalyst ? L("recipe.tool_not_consumed") : L("recipe.consumed");
@@ -90,7 +115,7 @@ internal sealed partial class NeiWindow
                 details += "\n" + L("recipe.not_full_condition");
 
             ItemSlot(slot, display?.BrowseId ?? input.BrowseId, clipping: viewport, globalOffset: offset,
-                amount: DiagramAmount(input, display), fallback: display?.DisplayName ?? title,
+                amount: input.MatchesAny ? DiagramAmount(input, display) : Amount(amount, input.IsLiquid), fallback: display?.DisplayName ?? title,
                 details: details, requirement: token, belowRequirement: display != null && input.MatchesAny && !input.Matches(display),
                 corner: input.IsCatalyst ? L("recipe.tool_corner") : null, diagram: true,
                 candidates: input.MatchesAny ? eligible : null, candidateRequirement: input.MatchesAny ? title : null,
@@ -151,6 +176,7 @@ internal sealed partial class NeiWindow
         if (_diagramRevision == revision) return;
         if (_diagramRevision >= 0) CollapseRecipeRequirement();
         _diagramRevision = revision;
+        _displayInputs.Clear();
         _requirementTokens.Clear();
         _requirementByToken.Clear();
         _diagramAlternatives.Clear();

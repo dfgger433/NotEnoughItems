@@ -6,12 +6,12 @@ namespace NotEnoughItems;
 internal static class BookmarkHelp
 {
     internal static string Rows(bool page, bool hasEntries, bool chain, bool crafting, bool chinese, string? bookmarkKey,
-        bool spawnMissingEnabled = false, bool hasUngroupedEntries = true, bool showCraft = false)
+        bool spawnMissingEnabled = false, bool hasUngroupedEntries = true, bool showCraft = false, bool itemGroup = false)
     {
         var lines = new List<string>();
         void Add(string key, params object[] args) => lines.Add(NeiText.Get(key, chinese, args));
 
-        Add("bookmark.help.switch_layout");
+        Add(itemGroup ? "bookmark.help.group.fold_items" : "bookmark.help.switch_layout");
         if (hasEntries)
         {
             if (page)

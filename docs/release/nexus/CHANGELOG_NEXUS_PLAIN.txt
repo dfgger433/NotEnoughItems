@@ -1,2 +1,2 @@
-Fixed saved patterns disappearing from the order terminal after a restart when mods registered recipes in a different order. If the original formula has a unique match, the pattern returns automatically without re-encoding.
-修复重启游戏后模组配方序号变化，导致样板在下单终端消失、再次添加却提示已保存的问题。只要能唯一匹配原配方，旧样板就会自动恢复，无需重新编码。
+Recipe and usage lookups, pattern previews and recipe bookmarks now show the total count or volume of identical consumables. Tools and independently selectable ingredients stay separate. Fixed order bookmarks showing only one row of materials. Left-click the bracket of an item-only group to expand or collapse it. Expanded groups wrap to fit the sidebar.
+配方和用途查询、样板预览及普通配方书签现在合并条件相同的消耗材料，显示所需总数或液体总量。工具和可独立选材的槽位仍分开显示。修复下单后添加的书签组无法展开、材料只显示一行的问题。左键点击纯物品组的括号即可展开或收起，展开后按侧栏宽度自动换行。

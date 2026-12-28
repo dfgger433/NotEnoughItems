@@ -2286,7 +2286,21 @@ static void ChainShortageVisualsAndBottleneckSteps()
                 new RecipeIngredient("", requiredTag: "metal")], [new RecipeOutput("mixed")]);
         catalog.RegisterRecipe(mixedInputs);
         var mixedEntry = addMethod.Invoke(book, ["0", Key(mixedInputs), 2, "mixed", true, "item:mixed", true])!;
-        Check(Cells(mixedEntry).Length == 9, "Ordinary bookmarks retain all original recipe slots.");
+        var display = windowType.GetMethod("DisplayInputs", instance)!;
+        var slots = ((int Index, double Amount)[])display.Invoke(window, [mixedInputs])!;
+        Check(slots.Select(slot => slot.Index).SequenceEqual(new[] { 0, 2, 3, 4, 6, 7 }) &&
+            slots[0].Amount == 3 && slots[3].Amount == 40 && mixedInputs.Inputs.Count == 8,
+            "Lookups and pattern previews combine exact consumables, retaining condition limits, tools and native indices.");
+        int token = (int)windowType.GetMethod("RequirementToken", instance)!.Invoke(window, [mixedInputs, slots[4].Index])!;
+        windowType.GetField("_expandedRequirement", instance)!.SetValue(window, token);
+        object?[] expandArgs = [mixedInputs, 0, null];
+        Check((bool)windowType.GetMethod("TryExpandedInput", instance)!.Invoke(window, expandArgs)! &&
+            Equals(expandArgs[1], 6) && ReferenceEquals(expandArgs[2], mixedInputs.Inputs[6]),
+            "After merging, the selectable slot still opens the corresponding original requirement.");
+        var ordinaryCells = Cells(mixedEntry).Skip(1).ToArray();
+        Check(ordinaryCells.Select(cell => (int)Prop(cell, "Ingredient")).SequenceEqual(slots.Select(slot => slot.Index)) &&
+            (double)Prop(ordinaryCells[0], "Amount") == 6 && (double)Prop(ordinaryCells[3], "Amount") == 80,
+            "Ordinary recipe bookmarks show the same combined slots multiplied by batch count.");
         book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "mixed"]);
         var mixedCells = Cells(mixedEntry).Skip(1).ToArray();
         Check(mixedCells.Select(cell => (int)Prop(cell, "Ingredient")).SequenceEqual(new[] { 0, 2, 3, 4, 6, 7 }) &&
@@ -2304,6 +2318,31 @@ static void ChainShortageVisualsAndBottleneckSteps()
         var invalidTip = BuildTip("invalid");
         AssertStepHeading(invalidTip, invalidEntry, canComplete: false);
         AssertStepHeading(invalidTip, invalidConsumer, canComplete: false);
+
+        // Exercise the actual order sync, grid layout and mouse-release action, including a
+        // second click on a continuation row rather than on the first row of the group.
+        var sync = book.GetType().GetMethods(instance).Single(method => method.Name == "SyncOrderShortages" &&
+            method.GetParameters()[3].ParameterType == typeof(IEnumerable<(string, double, bool, bool)>));
+        var missing = new[] { ("item:plate", 1d, false, false), ("item:ore", 3d, false, false),
+            ("item:ingot", 2d, false, false), ("liquid:oil", 40d, true, false) };
+        Check(sync.Invoke(book, ["order-grid", "item:armor", 2, missing])!.ToString() == "Changed", "Save an order as bookmarks.");
+        windowType.GetMethod("SelectBookmarkGroup", instance)!.Invoke(window, ["order-grid"]);
+        object[] GridRows(int columns) => ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!
+            .Invoke(window, [columns])!).Cast<object>().ToArray();
+        object[] RowCells(object row) => ((System.Collections.IEnumerable)Field(row, "Cells")!).Cast<object>().ToArray();
+        bool ClickBracket(object row) => (bool)windowType.GetMethod("ApplyBookmarkBracketClick", instance)!
+            .Invoke(window, [row, 0, false, false, false])!;
+        var folded = GridRows(2).Single();
+        Check(Equals(Prop(RowCells(folded).Single(), "Id"), "item:armor") && ClickBracket(folded),
+            "A folded order shows its target and opens on an unmodified bracket click.");
+        var expandedRows = GridRows(2);
+        Check(expandedRows.Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
+            expandedRows.SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).ToHashSet()
+                .SetEquals(missing.Select(item => item.Item1).Append("item:armor")) && GridRows(1).Length == 5,
+            "All order materials wrap in the available columns, even on a one-column sidebar.");
+        Check(ClickBracket(expandedRows[^1]) && RowCells(GridRows(2).Single()).Length == 1 &&
+            ClickBracket(GridRows(2).Single()) && GridRows(3).Select(row => RowCells(row).Length).SequenceEqual(new[] { 3, 2 }),
+            "Clicking the last row folds the whole order; reopening after resizing restores every material.");
     }
     finally { if (File.Exists(path)) File.Delete(path); }
 }

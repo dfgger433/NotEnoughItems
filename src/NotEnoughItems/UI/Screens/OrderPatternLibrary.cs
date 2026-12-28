@@ -367,18 +367,20 @@ internal sealed partial class NeiWindow
         var outputRect = new Rect(area.xMax - side, area.y, side, side);
         var arrow = new Rect(outputRect.x - 21f, area.y, 18f, side);
         int cells = Math.Max(0, (int)((arrow.x - area.x - 2f) / (side + 2f)));
-        int visible = recipe.Inputs.Count <= cells ? recipe.Inputs.Count : Math.Max(0, cells - 1);
+        var inputs = DisplayInputs(recipe);
+        int visible = inputs.Length <= cells ? inputs.Length : Math.Max(0, cells - 1);
         for (int i = 0; i < visible; i++)
         {
-            var input = recipe.Inputs[i];
+            var (index, amount) = inputs[i];
+            var input = recipe.Inputs[index];
             ItemSlot(new Rect(area.x + i * (side + 2f), area.y, side, side), input.BrowseId, interactive: false, diagram: true,
-                amount: DiagramAmount(input, null), requirementIngredient: input,
+                amount: input.MatchesAny ? DiagramAmount(input, null) : Amount(amount, input.IsLiquid), requirementIngredient: input,
                 fallback: input.MatchesAny ? RequirementTitle(input) : null,
                 corner: input.IsCatalyst ? L("recipe.tool_corner") : null,
                 details: L(input.IsCatalyst ? "recipe.tool_not_consumed" : "recipe.consumed"));
         }
-        if (visible < recipe.Inputs.Count && cells > 0)
-            NeiSkin.CenteredPanelCaption(new Rect(area.x + visible * (side + 2f), area.y, side + 2f, side), "+" + (recipe.Inputs.Count - visible));
+        if (visible < inputs.Length && cells > 0)
+            NeiSkin.CenteredPanelCaption(new Rect(area.x + visible * (side + 2f), area.y, side + 2f, side), "+" + (inputs.Length - visible));
         NeiSkin.RecipeArrow(arrow);
         var output = recipe.Outputs.FirstOrDefault(o => SameId(o.BrowseId, id));
         ItemSlot(outputRect, id, amount: output == null ? null : Amount(output.Amount, output.IsLiquid), diagram: true, interactive: false);
