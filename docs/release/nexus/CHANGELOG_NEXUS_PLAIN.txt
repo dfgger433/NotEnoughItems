@@ -1,2 +1,2 @@
-Fixed crafting chain brackets and output slots so they show recipe readiness even when the product is already in your backpack. Stocked intermediates still count as ingredients for later steps.
-修复合成链括号和产物格的状态显示：只按配方用料和工具是否满足判定，不再因背包已有产物而掩盖缺料；已有中间产物仍可用作下游配方的材料。
+Saved prerequisite recipes skipped because their output is stocked still show ingredient readiness without adding batches to the plan. Planned output slots and their tooltips now use the same ingredient allocations, so shared materials are not counted twice.
+合成链中因库存充足而未安排制作的上游配方，仍按自己的用料显示状态，不增加计划批次。计划内产物格的悬停提示与着色使用同一份材料分配，不会重复计算已分给其他配方的材料。

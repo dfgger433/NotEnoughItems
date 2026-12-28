@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.3
+
+### English
+
+- Saved prerequisite recipes skipped because their output is stocked still show ingredient readiness without adding batches to the plan. Planned output slots and their tooltips now use the same ingredient allocations, so shared materials are not counted twice.
+
+### 中文
+
+- 合成链中因库存充足而未安排制作的上游配方，仍按自己的用料显示状态，不增加计划批次。计划内产物格的悬停提示与着色使用同一份材料分配，不会重复计算已分给其他配方的材料。
+
 ## 0.5.2
 
 ### English

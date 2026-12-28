@@ -502,6 +502,7 @@
   "chain.status.product_ready": "可以制作",
   "chain.status.output_needs_crafting": "需要先制作其他物品",
   "chain.status.input_needs_crafting": "该材料需要合成",
+  "chain.status.unplanned_preview": "此步骤未安排制作，以下仅显示该配方的用料状态。",
   "chain.status.product_blocked": "无法制作\n卡在 {0}\n状态：{1}\n原因：{2}",
   "chain.status.plan_unavailable": "配方不可用",
   "chain.status.needs_material": "缺少原料",

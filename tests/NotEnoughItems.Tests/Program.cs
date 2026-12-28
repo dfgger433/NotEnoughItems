@@ -2132,6 +2132,21 @@ static void ChainShortageVisualsAndBottleneckSteps()
         Check(GroupAlert() == "Ready", "Sufficient intermediate stock keeps the chain green.");
         AssertStatus(Cells(pressEntry)[0], "Ready", readyTint, "The press output is ready when all its inputs are stocked.");
         AssertStatus(Cells(pressEntry)[1], "None", null, "Fully stocked ingots lose their yellow tint.");
+        stock.Remove("item:ore");
+        Invalidate();
+        var inactiveSmelt = Cells(smeltEntry);
+        Check(GroupAlert() == "Ready" && (string)Prop(inactiveSmelt[0], "Multiplier") == "×0",
+            "Stocked ingots cover the downstream input without adding a smelting batch to the group plan.");
+        AssertStatus(inactiveSmelt[0], "Missing", shortageTint,
+            "The saved smelting node stays red when no smelting is planned and ore is missing.");
+        string inactiveHint = (string)Prop(inactiveSmelt[0], "Details");
+        Check(inactiveHint.Contains("no batches planned") && inactiveHint.Contains("Iron Ore"),
+            "The smelting hint distinguishes recipe readiness from the group plan and names the missing ore.");
+        AssertStatus(inactiveSmelt[1], "Missing", shortageTint, "The inactive node's input also shows the missing ore.");
+        stock["item:ore"] = 2;
+        Invalidate();
+        AssertStatus(Cells(smeltEntry)[0], "Ready", readyTint,
+            "A saved but inactive node turns green when its own inputs become available.");
 
         stock["item:armor"] = 1;
         Invalidate();
@@ -2176,6 +2191,28 @@ static void ChainShortageVisualsAndBottleneckSteps()
         stock["item:hammer"] = 1;
         stock.Remove("item:ingot");
         stock["item:ore"] = 1;
+        Invalidate();
+
+        var competing = new ProviderRecipe("test.chain.competing", "test.work",
+            [new RecipeIngredient("ore")], [new RecipeOutput("unrelated")], name: "Competing Craft");
+        var first = new ProviderRecipe("test.chain.first", "test.work",
+            [new RecipeIngredient("ore")], [new RecipeOutput("mixed")], name: "First Craft");
+        catalog.RegisterRecipe(first);
+        catalog.RegisterRecipe(competing);
+        var firstEntry = addMethod.Invoke(book, ["0", Key(first), 1, "competing", true, "item:mixed", true])!;
+        var competingEntry = addMethod.Invoke(book, ["0", Key(competing), 1, "competing", true, "item:unrelated", true])!;
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "competing"]);
+        stock["item:unrelated"] = 1;
+        Invalidate();
+        AssertStatus(Cells(firstEntry)[0], "Ready", readyTint, "The first recipe gets the one available ore.");
+        var competingOutput = Cells(competingEntry)[0];
+        AssertStatus(competingOutput, "Missing", shortageTint, "The second recipe is short after the group allocates the ore.");
+        Check(((string)Prop(competingOutput, "Details")).Contains("Status: Missing material") &&
+            ((string)Prop(competingOutput, "Details")).Contains("Iron Ore"),
+            "The second recipe's hover uses the group shortage instead of allocating the same ore twice.");
+        stock.Remove("item:unrelated");
+        book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [firstEntry]);
+        book.GetType().GetMethod("Remove", instance, null, [forgeEntry.GetType()], null)!.Invoke(book, [competingEntry]);
         Invalidate();
 
         book.GetType().GetMethod("ToggleCollapsed", instance)!.Invoke(book, ["0", "g"]);

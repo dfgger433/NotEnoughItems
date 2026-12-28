@@ -224,12 +224,12 @@ internal sealed partial class NeiWindow
     private string DescribeProductBlocker(string step, string state, string reason) =>
         L("chain.status.product_blocked", step, state, reason);
 
-    private string DescribeProductBlocker(BookmarkChainStepStatus step, int? displayNumber = null)
+    private string DescribeProductBlocker(BookmarkChainStepStatus step)
     {
         var shortage = step.DirectShortages[0];
         string state = L(shortage.IsRequirement ? "chain.status.needs_selection" :
             shortage.IsCatalyst ? "chain.status.needs_tool" : "chain.status.needs_material");
-        return DescribeProductBlocker($"#{displayNumber ?? step.Number} {step.Step.Recipe.Name}", state, FormatShortageItem(shortage));
+        return DescribeProductBlocker($"#{step.Number} {step.Step.Recipe.Name}", state, FormatShortageItem(shortage));
     }
 
     private string DescribeUnavailableProduct(string step, string reason) =>
@@ -239,36 +239,38 @@ internal sealed partial class NeiWindow
         alert == BookmarkSlotAlert.None ? null :
         status.FirstBlockerFor(step) is { } first ? DescribeProductBlocker(first) :
         L(alert == BookmarkSlotAlert.BlockedUpstream ? "chain.status.output_needs_crafting" :
-            alert == BookmarkSlotAlert.Missing ? "chain.status.plan_unavailable" : "chain.status.product_ready");
+            alert == BookmarkSlotAlert.Missing ? "chain.status.plan_unavailable" : "chain.status.ready");
 
     private readonly Dictionary<(BookmarkBook.Entry Entry, string Output), BookmarkChainStatus> _bookmarkProductStatus = new();
 
-    private string DescribeBookmarkOutput(BookmarkBook.Entry entry, string output, Recipe recipe)
+    private BookmarkChainStatus PreviewBookmarkOutput(BookmarkBook.Entry entry, string output, Recipe recipe)
     {
         var key = (entry, output);
-        if (!_bookmarkProductStatus.TryGetValue(key, out var status))
-        {
-            bool chain = _book.IsChainEnabled(_group, entry.Group);
-            var entries = chain ? BookmarkGroupEntries(entry.Group) : new[] { entry };
-            var route = chain ? ChainEntries(entry.Group) : entries.Select(BalanceEntry).ToArray();
-            int target = chain ? Array.IndexOf(entries, entry) : 0;
-            if (target < 0) return DescribeUnavailableProduct(recipe.Name, L("chain.diag.target_not_bookmarked"));
-            if (chain) route = route.ToArray(); // A slot preview must not overwrite the cached group route.
-            var selected = route[target];
-            route[target] = new BookmarkChainBalanceEntry(output, selected.Quantity, recipe,
-                selected.ShowRecipe, selected.PreferredIngredients, selected.PreferredRecipe);
-            var plan = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp: false, _bookmarkStock, PreferredMaterials, _bookmarkNearby);
-            _bookmarkProductStatus.Add(key, status = BookmarkChainStatus.Analyze(plan));
-        }
+        if (_bookmarkProductStatus.TryGetValue(key, out var cached)) return cached;
 
-        var groupStatus = _book.IsChainEnabled(_group, entry.Group) ? BookmarkBalance(entry.Group).Status : null;
+        bool chain = _book.IsChainEnabled(_group, entry.Group);
+        var route = chain ? ChainEntries(entry.Group).ToArray() : new[] { BalanceEntry(entry) };
+        int target = chain ? Array.IndexOf(BookmarkGroupEntries(entry.Group), entry) : 0;
+        if (target >= 0)
+        {
+            var selected = route[target];
+            // An inactive saved node can still show whether its recipe could run. Never add
+            // these preview batches to the group's quantities, bill or production plan.
+            route[target] = new BookmarkChainBalanceEntry(output, chain ? Math.Max(1, selected.Quantity) : selected.Quantity, recipe,
+                selected.ShowRecipe, selected.PreferredIngredients, selected.PreferredRecipe);
+        }
+        var plan = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp: false, _bookmarkStock, PreferredMaterials, _bookmarkNearby);
+        return _bookmarkProductStatus[key] = BookmarkChainStatus.Analyze(plan);
+    }
+
+    private string DescribeStandaloneBookmarkOutput(BookmarkBook.Entry entry, string output, Recipe recipe)
+    {
+        var status = PreviewBookmarkOutput(entry, output, recipe);
         var camera = PlayerCamera.main;
         var body = camera ? camera.body : null;
         foreach (var step in status.Steps)
         {
-            int number = groupStatus?.ForEntry(step.EntryIndex)?.Number ?? step.Number;
-            string label = $"#{number} {step.Step.Recipe.Name}";
-            // Recipe diagnostics can also come from unrelated bookmarks inspected by the planner.
+            string label = $"#{step.Number} {step.Step.Recipe.Name}";
             var issue = status.Plan.Diagnostics.FirstOrDefault(d => d.EntryIndex == step.EntryIndex &&
                 (d.Code is BookmarkChainDiagnosticCode.Cycle or BookmarkChainDiagnosticCode.InvalidRecipe));
             if (issue != null) return DescribeUnavailableProduct(label, issue.DisplayMessage(_plugin.Chinese));
@@ -279,13 +281,12 @@ internal sealed partial class NeiWindow
                 if (body!.skills.INT < native.INT)
                     return DescribeProductBlocker(label, L("chain.status.skill_blocked"), L("bookmark.craft.intelligence_too_low"));
             }
-            if (step.DirectShortages.Count != 0) return DescribeProductBlocker(step, number);
+            if (step.DirectShortages.Count != 0) return DescribeProductBlocker(step);
         }
         return status.Steps.Count == 0
             ? DescribeUnavailableProduct(recipe.Name, status.Plan.Diagnostics.FirstOrDefault(d => SameId(d.RecipeId, recipe.Id))
                 ?.DisplayMessage(_plugin.Chinese) ?? L("bookmark.craft.no_steps"))
-            : L(_book.IsChainEnabled(_group, entry.Group) && status.Steps[^1].WaitsForProduction
-                ? "chain.status.output_needs_crafting" : "chain.status.product_ready");
+            : L("chain.status.product_ready");
     }
 
     private string DescribeInputShortageSlot(BookmarkChainBalanceAmount input, BookmarkChainStepStatus? step, Recipe recipe)
@@ -342,6 +343,7 @@ internal sealed partial class NeiWindow
                 isRequirement: entry.IsRequirement && selected == null);
             yield break;
         }
+        var primary = BookmarkProduct(entry, recipe);
         BookmarkChainBalanceStep? step = null;
         BookmarkChainStatus? chainStatus = null;
         BookmarkChainStepStatus? stepStatus = null;
@@ -351,38 +353,50 @@ internal sealed partial class NeiWindow
             chainStatus = balance.Status;
             if (balance.Steps.TryGetValue(entry, out step))
                 stepStatus = chainStatus.ForEntry(step.EntryIndex);
+            else if (primary is { Amount: > 0 })
+            {
+                chainStatus = PreviewBookmarkOutput(entry, primary.BrowseId, recipe);
+                stepStatus = chainStatus.Steps.FirstOrDefault(candidate => candidate.Step.IsResult);
+            }
         }
         int batches = step?.Batches ?? (chain ? 0 : BookmarkBatches(entry, recipe));
-        var primary = BookmarkProduct(entry, recipe);
+        string ChainOutputDetails(BookmarkSlotAlert alert)
+        {
+            if (stepStatus == null || chainStatus == null)
+                return DescribeUnavailableProduct(recipe.Name, L("chain.status.plan_unavailable"));
+            var details = DescribeOutputSlotStatus(chainStatus, stepStatus, alert) ?? string.Empty;
+            return step == null ? L("chain.status.unplanned_preview") + "\n" + details : details;
+        }
         bool expanded = !compact && entry.ShowRecipe;
         var outputs = expanded ? recipe.Outputs.OrderByDescending(output => ReferenceEquals(output, primary)) :
             (primary == null ? Enumerable.Empty<RecipeOutput>() : new[] { primary });
         if (primary == null) yield return new BookmarkCell(entry, entry.Id, -1, batches, $"×{batches}",
             tint: chain ? BookmarkShortageTint : null,
-            details: () => DescribeBookmarkOutput(entry, entry.Id, recipe),
+            details: () => chain ? ChainOutputDetails(BookmarkSlotAlert.Missing) : DescribeStandaloneBookmarkOutput(entry, entry.Id, recipe),
             alert: chain ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None);
         foreach (var output in outputs)
         {
             var planned = step?.Outputs.FirstOrDefault(amount => SameId(amount.ItemId, output.BrowseId));
             bool netProduct = step?.IsResult == true && planned?.NetQuantity > 0;
-            var outputAlert = planned != null ? stepStatus?.OutputAlert ?? BookmarkSlotAlert.None : BookmarkSlotAlert.None;
-            if (chain && planned == null && output.Amount <= 0) outputAlert = BookmarkSlotAlert.Missing;
+            var outputAlert = !chain ? BookmarkSlotAlert.None :
+                output.Amount <= 0 ? BookmarkSlotAlert.Missing : stepStatus?.OutputAlert ?? BookmarkSlotAlert.Missing;
             yield return new BookmarkCell(entry, output.BrowseId, -1, (double)output.Amount * batches,
                 ReferenceEquals(output, primary) && (chain || entry.ShowQuantity) ? $"×{batches}" : null,
-                ChainSlotTint(outputAlert), chain && outputAlert == BookmarkSlotAlert.None ? null : () => DescribeBookmarkOutput(entry, output.BrowseId, recipe),
+                ChainSlotTint(outputAlert), chain ? () => ChainOutputDetails(outputAlert) : () => DescribeStandaloneBookmarkOutput(entry, output.BrowseId, recipe),
                 isNetProduct: netProduct, alert: outputAlert);
         }
         if (!expanded) yield break;
         var ordered = OrderedIngredients(entry, recipe);
         var groups = chain ? ChainInputGroups(ordered, index => recipe.Inputs[index], index => index) : ordered.Select(index => new[] { index });
-        var allocated = step?.Inputs.ToDictionary(input => input.IngredientIndex);
+        var assessedInputs = stepStatus?.Step.Inputs.ToDictionary(input => input.IngredientIndex);
         foreach (var group in groups)
         {
             int index = group[0];
             var ingredient = recipe.Inputs[index];
-            var planned = group.Length == 1 ? allocated?.GetValueOrDefault(index) :
-                MergeChainInputs(group.Select(slot => allocated?.GetValueOrDefault(slot)).OfType<BookmarkChainBalanceAmount>());
-            string id = planned?.ItemId ?? (ingredient.MatchesAny
+            var assessment = group.Length == 1 ? assessedInputs?.GetValueOrDefault(index) :
+                MergeChainInputs(group.Select(slot => assessedInputs?.GetValueOrDefault(slot)).OfType<BookmarkChainBalanceAmount>());
+            var planned = step != null ? assessment : null;
+            string id = assessment?.ItemId ?? (ingredient.MatchesAny
                 ? SelectedBookmarkVariant(entry, index, ingredient, previewCarried && !chain) : ingredient.BrowseId);
             int copies = ingredient.IsCatalyst ? 1 : batches;
             double unit = ingredient.MatchesAny && !ingredient.IsLiquid ? 1 : ingredient.Amount;
@@ -401,7 +415,7 @@ internal sealed partial class NeiWindow
                 }
             }
             double amount = planned?.Quantity ?? (group.Length == 1 ? unit : group.Sum(slot => (double)recipe.Inputs[slot].Amount)) * copies;
-            var inputAlert = BookmarkChainStatus.MaterialAlert(planned);
+            var inputAlert = BookmarkChainStatus.MaterialAlert(assessment);
             bool shortInput = inputAlert == BookmarkSlotAlert.Missing;
             Func<string>? details = null;
             if (inputAlert != BookmarkSlotAlert.None || ingredient.MatchesAny || ingredient.IsCatalyst)
@@ -409,14 +423,14 @@ internal sealed partial class NeiWindow
                 details = () =>
                 {
                     string? baseHint = ingredient.MatchesAny || ingredient.IsCatalyst ? BookmarkIngredientDetails(ingredient) : null;
-                    string? statusLine = shortInput && planned != null ? DescribeInputShortageSlot(planned, stepStatus, recipe) :
+                    string? statusLine = shortInput && assessment != null ? DescribeInputShortageSlot(assessment, stepStatus, recipe) :
                         inputAlert == BookmarkSlotAlert.BlockedUpstream ? L("chain.status.input_needs_crafting") : null;
                     return statusLine == null ? baseHint ?? string.Empty :
                         string.IsNullOrEmpty(baseHint) ? statusLine : statusLine + "\n" + baseHint;
                 };
             }
             // A generic slot may draw an example icon even with no concrete allocation.
-            bool isRequirement = planned?.IsRequirement ?? (ingredient.MatchesAny &&
+            bool isRequirement = assessment?.IsRequirement ?? (ingredient.MatchesAny &&
                 !SameId(BookmarkVariantId(entry, index, ingredient), id));
             yield return new BookmarkCell(entry, id, index, amount, null, ChainSlotTint(inputAlert), details, liquidPreview,
                 alert: inputAlert, isRequirement: isRequirement);
