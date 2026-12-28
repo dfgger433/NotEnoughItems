@@ -91,6 +91,55 @@ internal static class FavoriteOrderTests
         p = Plan("mix", 1, new() { ["twig"] = 3 }, ["item:untaught"]);
         Check(Ready(p) && Recipes(p).SequenceEqual([mix]) && Units(p, "Inputs", "item:twig") == 3, "A catalog producer is not an encoded pattern.");
 
+        // The first encoded choice spends ore and produces a coproduct before it loops back
+        // to the order. Even an incomplete alternative must show its real raw-material bill.
+        Item("a-loop", "binder"); Item("b-safe", "binder"); Item("unused", "binder");
+        var finish = Recipe("finish", [Tag("binder")], [new("finish")]);
+        var loop = Recipe("loop", [new("feed"), new("finish")], [new("a-loop")]);
+        var safe = Recipe("safe", [new("ore"), new("tool", isCatalyst: true)], [new("b-safe")]);
+        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1 }, []);
+        Check(Ready(p) && Recipes(p).SequenceEqual([safe, finish]) && route.Length == 2 &&
+            Rows(p, "Surplus").Length == 0 && Rows(p, "Links").Length == 4 && Units(p, "Inputs", "item:tool") == 1,
+            "Discard the cyclic branch, including its stock, retained tools, links and coproducts.");
+        foreach (string[] preference in new[] { Array.Empty<string>(), new[] { "item:unused" } })
+        {
+            p = Plan("finish", 1, new(), preference);
+            Check(Recipes(p).SequenceEqual([safe, finish]) && Rows(p, "Diagnostics").Length == 0 &&
+                Units(p, "ExternalShortages", "item:ore") == 1 && Units(p, "ExternalShortages", "item:tool") == 1,
+                "Ordinary and favorite fallback previews must both follow the acyclic recipe even when raw inputs are missing.");
+        }
+        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1, ["finish"] = 1 }, []);
+        Check(Ready(p) && Recipes(p).SequenceEqual([feed, loop, finish]), "A real seed makes the first choice usable again.");
+
+        Item("additive", "additives");
+        Recipe("make-additive", [new("finish")], [new("additive")]);
+        Recipe("nested-loop", [Tag("additives")], [new("a-loop")]);
+        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1 }, ["item:additive"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([safe, finish]),
+            "A cycle through a nested favorite must let the outer slot choose a different material.");
+
+        Item("finish", "return");
+        Recipe("tag-loop", [Tag("return")], [new("a-loop")]);
+        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1 }, []);
+        Check(Ready(p) && Recipes(p).SequenceEqual([safe, finish]),
+            "A nested tag whose only candidate is the active result is also a cycle.");
+        Recipe("other-loop", [new("finish")], [new("b-safe")]);
+        p = Plan("finish", 1, new(), []);
+        Check(!Ready(p) && Recipes(p).SequenceEqual([finish]) && Rows(p, "Missing").Length == 1 &&
+            Prop<bool>(Rows(p, "Missing").Single(), "IsRequirement"), "Do not pin a cyclic material when all candidates loop.");
+        p = Plan("finish", 3, new() { ["b-safe"] = 2 }, []);
+        Check(Recipes(p).SequenceEqual([finish]) && Units(p, "Missing", "item:b-safe") == 1,
+            "Use real partial stock without expanding the circular recipe for its shortfall.");
+
+        Item("a-recycle", "cutter"); Item("b-cutter", "cutter");
+        var cut = Recipe("cut", [new("", requiredTag: "cutter", isCatalyst: true)], [new("cut"), new("scrap")]);
+        var recycle = Recipe("recycle", [new("scrap")], [new("a-recycle")]);
+        var cutter = Recipe("cutter", [new("ore")], [new("b-cutter")]);
+        p = Plan("cut", 1, new() { ["ore"] = 1 }, []);
+        Check(Ready(p) && Recipes(p).SequenceEqual([cutter, cut]), "A tool cannot rely on the order's future scrap.");
+        p = Plan("cut", 1, new() { ["scrap"] = 1 }, []);
+        Check(Ready(p) && Recipes(p).SequenceEqual([recycle, cut]), "Stored scrap breaks the tool loop.");
+
         // Uneven multimaterial provider batches need immutable, executable pin runs rather
         // than an invented single mixed pin or an invocation/route entry per batch.
         Item("aaa", "weave"); Item("bbb", "weave"); Item("ccc", "weave");

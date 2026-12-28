@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.9
+
+### English
+
+- Orders now skip ingredient choices that would create a crafting loop. A recipe can still be used when existing stock breaks the loop.
+
+### 中文
+
+- 修复下单时可替换材料选中循环配方的问题。现在会改用不依赖自身的材料，已有库存能打破循环时仍可照常使用。
+
 ## 0.5.8
 
 ### English

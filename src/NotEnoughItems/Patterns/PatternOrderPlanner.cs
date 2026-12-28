@@ -72,15 +72,27 @@ internal static class PatternOrderPlanner
         // few mutations instead of copying the whole inventory/plan for every candidate.
         private readonly List<Action> _undo = new();
         private int _trialDepth, _probes = 256, _splitBudget = 64;
+        private int _probeDepth, _cycles, _cycleRetries = 256;
         internal bool UsedPreference { get; private set; }
 
         private bool Trial(Func<bool> tryPlan, bool keep)
         {
             if (_probes-- <= 0) return false;
+            _probeDepth++;
+            bool accepted = TryBranch(tryPlan, keep);
+            _probeDepth--;
+            return accepted;
+        }
+
+        // Ordinary choices also need rollback, but must not spend the favorite probes
+        // or filter out locked recipes that belong in the normal shortage preview.
+        private bool TryBranch(Func<bool> tryPlan, bool keep)
+        {
             int undo = _undo.Count, steps = _steps.Count, links = _links.Count, issues = _diagnostics.Count;
-            int splits = _splitBudget;
+            int splits = _splitBudget, cycles = _cycles;
+            bool usedPreference = UsedPreference;
             _trialDepth++;
-            bool accepted = tryPlan();
+            bool accepted = tryPlan() && _cycles == cycles;
             if (!accepted || !keep)
             {
                 for (int i = _undo.Count - 1; i >= undo; i--) _undo[i]();
@@ -89,6 +101,8 @@ internal static class PatternOrderPlanner
                 _links.RemoveRange(links, _links.Count - links);
                 _diagnostics.RemoveRange(issues, _diagnostics.Count - issues);
                 _splitBudget = splits;
+                _cycles = cycles;
+                UsedPreference = usedPreference;
             }
             if (--_trialDepth == 0) _undo.Clear();
             return accepted;
@@ -194,6 +208,7 @@ internal static class PatternOrderPlanner
             if (_active.Contains(recipe) || _active.Count >= 128 || _steps.Count >= 2048)
             {
                 bool cycle = _active.Contains(recipe);
+                if (cycle) _cycles++;
                 Issue(consumer, cycle ? BookmarkChainDiagnosticCode.Cycle : BookmarkChainDiagnosticCode.InvalidRecipe,
                     cycle ? "chain.diag.recipe_cycle" : "chain.diag.expansion_depth_limit", key);
                 return null;
@@ -223,6 +238,7 @@ internal static class PatternOrderPlanner
                 return null;
             }
             _active.Add(recipe);
+            int cyclesAtStart = _cycles;
             var made = new List<Step>();
             int favoriteSlots = batches > 1 && favorites != null ? recipe.Inputs.Count(i => !i.IsCatalyst && i.MatchesAny &&
                 Candidates(i).Any(c => favorites.Contains(c.BrowseId))) : 0;
@@ -249,9 +265,10 @@ internal static class PatternOrderPlanner
                     }
                 }
                 made.Add(Batch(count));
+                if (_trialDepth > 0 && _cycles != cyclesAtStart) break;
                 left -= count;
             }
-            if (left > 0) Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.expansion_depth_limit", key);
+            if (left > 0 && _steps.Count >= 2048) Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.expansion_depth_limit", key);
             _active.Remove(recipe);
             return made;
 
@@ -278,7 +295,11 @@ internal static class PatternOrderPlanner
                 foreach (int index in Enumerable.Range(0, recipe.Inputs.Count).OrderBy(i => recipe.Inputs[i].IsCatalyst)
                     .ThenBy(i => recipe.Inputs[i].MatchesAny).ThenByDescending(i => recipe.Inputs[i].MinimumCondition)
                     .ThenByDescending(i => recipe.Inputs[i].NoMaxCondition))
+                {
                     PlanSlot(step, index, constraint?.MinimumCondition);
+                    // This trial will roll back. Don't expand siblings or publish unusable lots.
+                    if (_trialDepth > 0 && _cycles != cyclesAtStart) return step;
+                }
                 foreach (var output in recipe.Outputs.Where(o => o.Amount > 0))
                 {
                     var lot = new Lot(step, output);
@@ -300,12 +321,21 @@ internal static class PatternOrderPlanner
             double units = ingredient.IsCatalyst ? 1 : ingredient.MatchesAny && !ingredient.IsLiquid && ingredient.QualityId.Length > 0
                 ? step.Batches : (double)ingredient.Amount * step.Batches;
             if (units <= Epsilon) return;
-            if (ingredient.MatchesAny && favorites != null && Candidates(ingredient).Any(c => favorites.Contains(c.BrowseId)))
+            if (!ingredient.MatchesAny)
+            {
+                var slot = new Slot(index, ingredient, ingredient.BrowseId, units, requirement: false);
+                Supply(step, slot);
+                step.Slots.Add(slot);
+                return;
+            }
+
+            var ranked = Ranked(ingredient, units).ToArray();
+            bool favoriteCycle = false;
+            if (favorites != null && Candidates(ingredient).Any(c => favorites.Contains(c.BrowseId)))
             {
                 // A producer with missing inputs still emits *planned* lots for the normal
                 // shortage preview. Such a lot alone is not evidence a soft choice can run.
                 UsedPreference = true;
-                var ranked = Ranked(ingredient, units).ToArray();
                 foreach (var c in ranked.OrderByDescending(c => favorites.Contains(c.Item.BrowseId)))
                 {
                     var slot = Bound(c.Item);
@@ -316,10 +346,13 @@ internal static class PatternOrderPlanner
                         return;
                     }
                     if (!c.CanProduce || (!craftFavorites && favorites.Contains(slot.Key))) continue;
-                    int start = _steps.Count, issues = _diagnostics.Count;
+                    int start = _steps.Count, issues = _diagnostics.Count, cycles = _cycles;
                     if (Trial(() =>
                     {
                         Supply(step, slot);
+                        // A favorite may be the only encoded choice for a nested requirement.
+                        // Remember why it failed before the trial restores the cycle count.
+                        if (_cycles != cycles && favorites.Contains(slot.Key)) favoriteCycle = true;
                         return slot.Allocation.Supplied + Epsilon >= slot.Units && CompleteSince(start, issues);
                     }, keep: true))
                     {
@@ -332,43 +365,49 @@ internal static class PatternOrderPlanner
                 var partial = ranked.Where(c => c.Fraction > 0).OrderByDescending(c => favorites.Contains(c.Item.BrowseId)).FirstOrDefault();
                 if (partial.Item != null)
                 {
-                    var slot = Bound(partial.Item);
                     // The production trial already failed. Count only existing supply here so a
                     // speculative lot can't make an oversized run look fully funded to RunScore.
-                    Supply(step, slot, produce: false);
-                    Bind(slot);
+                    UseStock(partial.Item);
                     return;
                 }
-                // With no feasible supply left, the ordinary non-favorite encoded route can
-                // still explain the real raw-material shortage rather than a phantom favorite.
-                var ordinary = ranked.FirstOrDefault(c => !favorites.Contains(c.Item.BrowseId));
-                if (ordinary.Item != null)
+                ranked = ranked.Where(c => !favorites.Contains(c.Item.BrowseId)).ToArray();
+            }
+
+            // Keep the first non-cyclic route even if it needs raw materials. A producer's
+            // planned output alone does not prove that it can run before this consumer.
+            bool blocked = false;
+            foreach (var c in ranked)
+            {
+                if (c.Fraction >= 1 - Epsilon || !c.CanProduce)
                 {
-                    var slot = Bound(ordinary.Item);
-                    Supply(step, slot);
+                    UseStock(c.Item);
+                    return;
+                }
+                // Bound backtracking, not the first choice of unrelated slots.
+                if (blocked && _cycleRetries-- <= 0) break;
+                var slot = Bound(c.Item);
+                if (TryBranch(() => { Supply(step, slot); return true; }, keep: true))
+                {
                     Bind(slot);
                     return;
                 }
-                step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true));
+                blocked = true;
+            }
+            // Ranked excludes active producers. Propagate a tag-only back edge too,
+            // so an enclosing choice can try another branch instead of pinning this one.
+            if (blocked || favoriteCycle || Candidates(ingredient).Any(c => ActiveOutput(c.BrowseId, ingredient))) _cycles++;
+            if (ranked.FirstOrDefault(c => c.Fraction > 0).Item is { } existing)
+            {
+                UseStock(existing);
                 return;
             }
-            if (ingredient.MatchesAny)
+            step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true));
+
+            void UseStock(CatalogItem item)
             {
-                var chosen = Ranked(ingredient, units).FirstOrDefault().Item;
-                if (chosen == null)
-                {
-                    step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true));
-                    return;
-                }
-                var slot = Bound(chosen);
-                Supply(step, slot);
+                var slot = Bound(item);
+                Supply(step, slot, produce: false);
                 Bind(slot);
-            }
-            else
-            {
-                var slot = new Slot(index, ingredient, ingredient.BrowseId, units, requirement: false);
-                Supply(step, slot);
-                step.Slots.Add(slot);
             }
             Slot Bound(CatalogItem item) => new(index, ingredient, item.BrowseId, Cost(ingredient, item, units), requirement: false);
             void Bind(Slot slot) { step.Pins[index] = slot.Key; step.Slots.Add(slot); }
@@ -398,8 +437,13 @@ internal static class PatternOrderPlanner
             // A repair cannot manufacture its own damaged input.
             if (produce && !ingredient.RepairBelow.HasValue && remaining > Epsilon && Produce(key, remaining, ingredient, step) is { } producer)
                 AllocateLots(producer.SelectMany(s => s.Outputs), key, units, ingredient, step, allocation);
+            // An unencoded coproduct of an ancestor cannot supply its own startup cost.
+            if (_trialDepth > 0 && allocation.Supplied + Epsilon < units && ActiveOutput(key, ingredient)) _cycles++;
             if (ingredient.IsCatalyst && allocation.Supplied >= units) Retain(key, allocation);
         }
+
+        private bool ActiveOutput(string key, RecipeIngredient ingredient) => _active.Any(recipe => recipe.Outputs.Any(o =>
+            o.Amount > 0 && Ids.Equals(o.BrowseId, key) && Allows(ingredient, o)));
 
         private Allocation? Reusable(string key, RecipeIngredient ingredient, Func<Lot, bool>? usable = null) =>
             _tools.TryGetValue(key, out var tools) ? tools.FirstOrDefault(tool =>
@@ -433,7 +477,7 @@ internal static class PatternOrderPlanner
                         usable += tool.Supplied;
                     if (_products.TryGetValue(id, out var lots)) usable += lots.Where(lot => Allows(ingredient, lot.Output)).Sum(lot => lot.Free);
                     bool canProduce = library.Find(id) is { } p && Resolve(id, p) is { } recipe && !_active.Contains(recipe) &&
-                        (_trialDepth == 0 || canExecute == null || canExecute(recipe)) &&
+                        (_probeDepth == 0 || canExecute == null || canExecute(recipe)) &&
                         recipe.Outputs.Any(o => o.Amount > 0 && Ids.Equals(o.BrowseId, id) && Allows(ingredient, o));
                     return (Item: candidate, Fraction: usable / Cost(ingredient, candidate, units), CanProduce: canProduce);
                 }).Where(c => c.Fraction > 0 || c.CanProduce)

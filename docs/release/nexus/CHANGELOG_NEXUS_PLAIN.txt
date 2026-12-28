@@ -1,2 +1,2 @@
-The order list now hides patterns that produce tools for other saved patterns. You can still manage these patterns, and automatic crafting continues to use them.
-下单列表现在会隐藏产物可供其他已保存样板当作工具使用的制作样板。这些样板仍可在样板管理中查看，自动制作时也会照常使用。
+Orders now skip ingredient choices that would create a crafting loop. A recipe can still be used when existing stock breaks the loop.
+修复下单时可替换材料选中循环配方的问题。现在会改用不依赖自身的材料，已有库存能打破循环时仍可照常使用。
