@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security;
@@ -26,12 +27,40 @@ internal sealed class RecipePattern(string outputId, string source, string recip
     {
         int revision = catalog.Revision;
         if (ReferenceEquals(catalog, _catalog) && revision == _revision) return _recipe;
-        _recipe = catalog.GetRecipesProducing(OutputId).FirstOrDefault(recipe => Same(recipe.Source, Source) &&
-            Same(recipe.Id, RecipeId) && recipe.Outputs.Any(output => Same(output.BrowseId, OutputId) && output.Amount > 0) &&
-            MatchesFingerprint(recipe));
+        _recipe = MatchProducer(catalog.GetRecipesProducing(OutputId));
         _catalog = catalog;
         _revision = revision;
         return _recipe;
+    }
+
+    private Recipe? MatchProducer(IReadOnlyList<Recipe> producers)
+    {
+        // Mods can register the same native recipe at a different index on each launch.
+        // Prefer the original ID; only recover a unique formula if just the index moved.
+        Recipe? moved = null;
+        bool ambiguous = false;
+        foreach (var recipe in producers)
+        {
+            if (!Same(recipe.Source, Source)) continue;
+            bool exact = Same(recipe.Id, RecipeId);
+            if (!exact && (!recipe.IsNative || !SameNativeResult(recipe.Id))) continue;
+            if (!recipe.Outputs.Any(output => Same(output.BrowseId, OutputId) && output.Amount > 0) ||
+                !MatchesFingerprint(recipe)) continue;
+            if (exact) return recipe;
+            if (moved != null) ambiguous = true;
+            moved = recipe;
+        }
+        return ambiguous ? null : moved;
+    }
+
+    private bool SameNativeResult(string currentId)
+    {
+        const string prefix = "native:";
+        if (!RecipeId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        int end = RecipeId.IndexOf(':', prefix.Length);
+        return end > prefix.Length && int.TryParse(RecipeId.AsSpan(prefix.Length, end - prefix.Length),
+            NumberStyles.None, CultureInfo.InvariantCulture, out _) &&
+            Same(RecipeId.Substring(end), currentId.Substring(currentId.IndexOf(':', prefix.Length)));
     }
 
     private bool MatchesFingerprint(Recipe recipe) => Fingerprint(recipe) == Signature ||

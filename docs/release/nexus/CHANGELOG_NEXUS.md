@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.4
+
+### English
+
+- Fixed saved patterns disappearing from the order terminal after a restart when mods registered recipes in a different order. If the original formula has a unique match, the pattern returns automatically without re-encoding.
+
+### 中文
+
+- 修复重启游戏后模组配方序号变化，导致样板在下单终端消失、再次添加却提示已保存的问题。只要能唯一匹配原配方，旧样板就会自动恢复，无需重新编码。
+
 ## 0.5.3
 
 ### English

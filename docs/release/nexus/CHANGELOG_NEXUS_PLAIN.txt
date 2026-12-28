@@ -1,2 +1,2 @@
-Saved prerequisite recipes skipped because their output is stocked still show ingredient readiness without adding batches to the plan. Planned output slots and their tooltips now use the same ingredient allocations, so shared materials are not counted twice.
-合成链中因库存充足而未安排制作的上游配方，仍按自己的用料显示状态，不增加计划批次。计划内产物格的悬停提示与着色使用同一份材料分配，不会重复计算已分给其他配方的材料。
+Fixed saved patterns disappearing from the order terminal after a restart when mods registered recipes in a different order. If the original formula has a unique match, the pattern returns automatically without re-encoding.
+修复重启游戏后模组配方序号变化，导致样板在下单终端消失、再次添加却提示已保存的问题。只要能唯一匹配原配方，旧样板就会自动恢复，无需重新编码。

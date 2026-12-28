@@ -36,6 +36,7 @@ internal static class NativeMissingToolTests
             if (Environment.GetEnvironmentVariable("NEI_ENUM_NATIVE") == "1") EnumerateInstalled(new Catalog());
             else
             {
+                VerifyReorderedPattern(temp.FullName);
                 var catalog = new Catalog();
                 VerifyNativePatternIdentity(catalog, temp.FullName);
                 Verify(catalog, New("RecipePatternLibrary", temp.FullName));
@@ -49,6 +50,49 @@ internal static class NativeMissingToolTests
             ItemLootPool.pool = oldPool;
             temp.Delete(recursive: true);
         }
+    }
+
+    private static void VerifyReorderedPattern(string directory)
+    {
+        const string product = "fixture_rucksack", output = "item:" + product;
+        static global::Recipe Make(int index, int amount = 1) => new()
+        {
+            index = index, specialKnown = true, items = [], result = new RecipeResult { id = product, amount = amount }
+        };
+
+        var previous = Recipes.recipes;
+        try
+        {
+            Recipes.recipes = [Make(224)];
+            var original = new Catalog().GetRecipesProducing(output).Single();
+            var library = new RecipePatternLibrary(directory);
+            Check(library.TrySave(original, output, out string error), "Encode a mod recipe: " + error);
+            string path = Path.Combine(directory, "patterns.json");
+            var bytes = File.ReadAllBytes(path);
+
+            Recipes.recipes = [Make(224, 2), Make(309)];
+            var catalog = new Catalog();
+            library = new RecipePatternLibrary(directory);
+            Check(library.Reload(), "Read the saved pattern after restart.");
+            var query = new OrderPatternQuery();
+            var stock = new Dictionary<string, double>();
+            IReadOnlyList<OrderPatternRow> Rows() => query.GetRows(catalog, library.Patterns, stock, "");
+            var current = catalog.GetRecipesProducing(output).Single(r => r.Id == "native:309:" + product);
+            Check(Rows().SingleOrDefault()?.Recipe == current && library.Resolve(output, catalog) == current,
+                "The terminal and duplicate check must both recover the unchanged recipe at its new index.");
+
+            Recipes.recipes = [Make(309, 2)];
+            catalog.Refresh();
+            Check(Rows().Count == 0, "The same output with a different yield must not inherit a pattern.");
+            Recipes.recipes = [Make(308), Make(309)];
+            catalog.Refresh();
+            Check(Rows().Count == 0, "Ambiguous matches must not silently select a producer.");
+            Recipes.recipes.Add(Make(224));
+            catalog.Refresh();
+            Check(Rows().Single().Recipe?.Id == original.Id && File.ReadAllBytes(path).SequenceEqual(bytes),
+                "An exact match wins even when listed last, without rewriting the library.");
+        }
+        finally { Recipes.recipes = previous; }
     }
 
     private static void VerifyNativePatternIdentity(Catalog catalog, string directory)
