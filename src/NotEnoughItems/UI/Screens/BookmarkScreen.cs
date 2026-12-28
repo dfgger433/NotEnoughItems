@@ -180,8 +180,7 @@ internal sealed partial class NeiWindow
             while (end < entries.Length && entries[end].Group == group) end++;
 
             // Orders are saved as ordinary target-first groups, including in existing saves.
-            // Without a recipe there is no ingredient queue to switch to: fold to the leader
-            // or pack all members into the available columns.
+            // Item groups preview one row when folded and wrap all members when expanded.
             bool itemGroup = group.Length > 0 && !_book.IsChainEnabled(_group, group);
             for (int i = start; itemGroup && i < end; i++) itemGroup = !entries[i].IsRecipe;
             bool compact = itemGroup || _book.IsCompact(_group, group);
@@ -195,7 +194,7 @@ internal sealed partial class NeiWindow
                 if (_book.IsChainEnabled(_group, group))
                     row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.IsNetProduct || cell.IsMissingItem).Take(columns));
                 else
-                    row.Cells.AddRange(products.Take(itemGroup ? 1 : columns));
+                    row.Cells.AddRange(products.Take(columns));
                 // Keep a handle available for a fully balanced cycle, a zero target, or a missing recipe.
                 if (row.Cells.Count == 0) row.Cells.Add(products.First());
                 result.Add(row);

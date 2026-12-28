@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.7
+
+### English
+
+- Fixed collapsed order bookmark groups showing only the target item. The first row now also shows as many missing materials as fit. Left-click the group bracket to see the full list.
+
+### 中文
+
+- 修复下单添加的缺料书签组收起时只显示目标产物的问题。现在会在产物后显示一行内能放下的缺料，左键点击分组括号可展开查看全部材料。
+
 ## 0.5.6
 
 ### English

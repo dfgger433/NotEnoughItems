@@ -2332,15 +2332,18 @@ static void ChainShortageVisualsAndBottleneckSteps()
         object[] RowCells(object row) => ((System.Collections.IEnumerable)Field(row, "Cells")!).Cast<object>().ToArray();
         bool ClickBracket(object row) => (bool)windowType.GetMethod("ApplyBookmarkBracketClick", instance)!
             .Invoke(window, [row, 0, false, false, false])!;
+        string[] Preview(int columns) => RowCells(GridRows(columns).Single()).Select(cell => (string)Prop(cell, "Id")).ToArray();
+        string[] order = ["item:armor", "item:ingot", "item:ore", "item:plate", "liquid:oil"];
+        Check(Preview(1).SequenceEqual(order.Take(1)) && Preview(2).SequenceEqual(order.Take(2)) &&
+            Preview(8).SequenceEqual(order),
+            "A newly saved order previews the target and as many missing materials as fit in one row.");
         var folded = GridRows(2).Single();
-        Check(Equals(Prop(RowCells(folded).Single(), "Id"), "item:armor") && ClickBracket(folded),
-            "A folded order shows its target and opens on an unmodified bracket click.");
+        Check(ClickBracket(folded), "A folded order opens on an unmodified bracket click.");
         var expandedRows = GridRows(2);
         Check(expandedRows.Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
-            expandedRows.SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).ToHashSet()
-                .SetEquals(missing.Select(item => item.Item1).Append("item:armor")) && GridRows(1).Length == 5,
+            expandedRows.SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) && GridRows(1).Length == 5,
             "All order materials wrap in the available columns, even on a one-column sidebar.");
-        Check(ClickBracket(expandedRows[^1]) && RowCells(GridRows(2).Single()).Length == 1 &&
+        Check(ClickBracket(expandedRows[^1]) && Preview(3).SequenceEqual(order.Take(3)) &&
             ClickBracket(GridRows(2).Single()) && GridRows(3).Select(row => RowCells(row).Length).SequenceEqual(new[] { 3, 2 }),
             "Clicking the last row folds the whole order; reopening after resizing restores every material.");
     }
