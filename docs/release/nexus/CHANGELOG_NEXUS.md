@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.8
+
+### English
+
+- The order list now hides patterns that produce tools for other saved patterns. You can still manage these patterns, and automatic crafting continues to use them.
+
+### 中文
+
+- 下单列表现在会隐藏产物可供其他已保存样板当作工具使用的制作样板。这些样板仍可在样板管理中查看，自动制作时也会照常使用。
+
 ## 0.5.7
 
 ### English

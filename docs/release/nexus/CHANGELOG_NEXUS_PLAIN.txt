@@ -1,2 +1,2 @@
-Fixed collapsed order bookmark groups showing only the target item. The first row now also shows as many missing materials as fit. Left-click the group bracket to see the full list.
-修复下单添加的缺料书签组收起时只显示目标产物的问题。现在会在产物后显示一行内能放下的缺料，左键点击分组括号可展开查看全部材料。
+The order list now hides patterns that produce tools for other saved patterns. You can still manage these patterns, and automatic crafting continues to use them.
+下单列表现在会隐藏产物可供其他已保存样板当作工具使用的制作样板。这些样板仍可在样板管理中查看，自动制作时也会照常使用。

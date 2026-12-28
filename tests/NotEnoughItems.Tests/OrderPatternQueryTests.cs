@@ -5,6 +5,7 @@ internal static class OrderPatternQueryTests
 {
     internal static void Run()
     {
+        VerifyToolPatterns();
         var catalog = new Catalog();
         catalog.RegisterItem(new CatalogItem("a", "板材", description: "干燥", categoryId: "木材", tags: ["wood"], source: "item-owner"));
         catalog.RegisterItem(new CatalogItem("b", "板材", tags: ["木材"], source: "item-owner"));
@@ -136,6 +137,59 @@ internal static class OrderPatternQueryTests
         patterns = [];
         Ids(Rows());
         Check(stock["item:lost"] == 8 && stock["item:b"] == 9, "Removing patterns only hides rows; it must not consume carried stock.");
+    }
+
+    private static void VerifyToolPatterns()
+    {
+        var catalog = new Catalog();
+        var query = new OrderPatternQuery();
+        var stock = new Dictionary<string, double> { ["item:hammer"] = 3 };
+        RecipePattern Encode(Formula recipe, string id)
+        {
+            catalog.RegisterRecipe(recipe);
+            return new(id, recipe.Source, recipe.Id, RecipePattern.Fingerprint(recipe));
+        }
+
+        // The hammer has no catalog entry. Only its encoded output, not the board from the same recipe, is a tool.
+        var press = new Formula("press", "test", [], [new("hammer"), new("board"), new("hammer", isLiquid: true)]);
+        var hammer = Encode(press, "item:hammer");
+        var board = Encode(press, "item:board");
+        var liquid = Encode(press, "liquid:hammer");
+        var box = new Formula("box", "test", [new("HAMMER", isCatalyst: true), new("board"), new("box", isCatalyst: true)], [new("box")]);
+        var product = Encode(box, "item:box");
+        RecipePattern[] patterns = [hammer, board, liquid];
+        IReadOnlyList<OrderPatternRow> Rows(string text = "", OrderPatternView view = OrderPatternView.Terminal,
+            OrderPatternSort sort = OrderPatternSort.Name) => query.GetRows(catalog, patterns, stock, text, sort, view: view);
+
+        Ids(Rows("*item:hammer"), "item:hammer"); // A catalog recipe alone does not hide a tool.
+        patterns = [hammer, board, liquid, product];
+        Ids(Rows("*item:hammer"));
+        Check(query.TotalCount == 3 && query.HasSavedPatterns, "Search must not change the count of non-tool targets.");
+        Ids(Rows(sort: OrderPatternSort.StoredAmount), "item:board", "item:box", "liquid:hammer");
+        Ids(Rows(sort: OrderPatternSort.Rules), "item:board", "item:box", "liquid:hammer");
+        var managed = Rows("*item:hammer", OrderPatternView.Management).Single();
+        Check(query.TotalCount == 4 && managed.IsCraftable && managed.StoredAmount == 3 && managed.Pattern == hammer,
+            "A tool must remain a resolved, manageable pattern with its stock intact.");
+        stock = new();
+        Ids(Rows("*item:hammer"));
+        catalog.RegisterRecipe(new Formula("box", "test", [], [new("box")]));
+        Ids(Rows("*item:hammer"), "item:hammer"); // The saved consumer no longer resolves.
+        catalog.RegisterRecipe(box);
+        Ids(Rows("*item:hammer"));
+        patterns = [hammer];
+        Ids(Rows("*item:hammer"), "item:hammer");
+
+        RecipePattern Blade(string id, int level = 2, float condition = 1, bool tagged = true)
+        {
+            catalog.RegisterItem(new CatalogItem(id, tags: tagged ? ["edge"] : [], qualities: [new CraftingQuality("cut", level)]));
+            return Encode(new Formula(id, "test", [], [new(id, condition: condition)]), "item:" + id);
+        }
+        var cut = new RecipeIngredient("", 2, isCatalyst: true, qualityId: "cut", minimumCondition: .5f,
+            ignoredItemId: "excluded", requiredTag: "edge");
+        var kit = Encode(new Formula("kit", "test", [cut], [new("kit")]), "item:kit");
+        patterns = [kit, Blade("sharp", 3), Blade("spare", condition: .5f), Blade("weak", 1),
+            Blade("worn", condition: .4f), Blade("excluded"), Blade("untagged", tagged: false)];
+        Ids(Rows(), "item:excluded", "item:kit", "item:untagged", "item:weak", "item:worn");
     }
 
     private static void Ids(IReadOnlyList<OrderPatternRow> rows, params string[] expected)

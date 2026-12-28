@@ -47,6 +47,17 @@ internal sealed class OrderPatternRow
             _source.Length == 0 ? string.Empty : sourceName?.Invoke(_source));
     }
 
+    internal bool CanSupplyTool(RecipeIngredient tool)
+    {
+        if (Recipe == null) return false;
+        bool matches = tool.MatchesAny ? _item != null && tool.Matches(_item) : RecipePattern.Same(tool.BrowseId, OutputId);
+
+        // Only the encoded output counts, not other products of the same recipe.
+        return matches && Recipe.Outputs.Any(output => output.Amount > 0 && RecipePattern.Same(output.BrowseId, OutputId) &&
+            output.IsLiquid == tool.IsLiquid && (output.IsLiquid ||
+                output.Condition >= tool.MinimumCondition && (!tool.NoMaxCondition || output.Condition < .991f)));
+    }
+
     internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName, Func<CatalogItem, string>? readDescription) =>
         NeiSearch.Matches(query, _text, _source, _item?.CategoryId ?? string.Empty, _item?.Description ?? string.Empty,
             OutputId, pinyin, sourceName, _item == null || readDescription == null ? null : () => readDescription(_item));
@@ -61,7 +72,7 @@ internal sealed class OrderPatternQuery
     private IReadOnlyDictionary<string, double>? _stock;
     private Func<string, string>? _sourceName;
     private OrderPatternRow[] _byName = Array.Empty<OrderPatternRow>();
-    private int _availableCount;
+    private readonly HashSet<string> _terminalOutputs = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly ManualLogSource RuleSortLog = Logger.CreateLogSource("NotEnoughItems.OrderSort");
     private RuleSort? _ruleSort;
@@ -78,7 +89,7 @@ internal sealed class OrderPatternQuery
     private bool _descending;
     private IReadOnlyList<OrderPatternRow> _result = Array.Empty<OrderPatternRow>();
 
-    internal int TotalCount => _view == OrderPatternView.Terminal ? _availableCount : _byName.Length;
+    internal int TotalCount => _view == OrderPatternView.Terminal ? _terminalOutputs.Count : _byName.Length;
     internal bool HasSavedPatterns => _byName.Length != 0;
     internal void InvalidateResults() => _query = null;
 
@@ -93,8 +104,8 @@ internal sealed class OrderPatternQuery
         if (patterns == null) throw new ArgumentNullException(nameof(patterns));
         if (stock == null) throw new ArgumentNullException(nameof(stock));
         int revision = catalog.Revision;
-        if (!ReferenceEquals(catalog, _catalog) || revision != _revision || !ReferenceEquals(patterns, _patterns) ||
-            !ReferenceEquals(stock, _stock) || sourceName != _sourceName)
+        bool patternsChanged = !ReferenceEquals(catalog, _catalog) || revision != _revision || !ReferenceEquals(patterns, _patterns);
+        if (patternsChanged || !ReferenceEquals(stock, _stock) || sourceName != _sourceName)
         {
             var entries = new Dictionary<string, (RecipePattern Pattern, double Stored)>(StringComparer.OrdinalIgnoreCase);
             foreach (var pattern in patterns) entries.TryAdd(pattern.OutputId, (pattern, 0));
@@ -108,7 +119,7 @@ internal sealed class OrderPatternQuery
             _byName = entries.Values.Select(entry => new OrderPatternRow(entry.Pattern, entry.Stored, catalog, sourceName))
                 .OrderBy(row => row.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(row => row.OutputId, StringComparer.Ordinal).ToArray();
-            _availableCount = _byName.Count(row => row.IsCraftable);
+            if (patternsChanged) RebuildTerminalOutputs();
             _patterns = patterns;
             _stock = stock;
             _catalog = catalog;
@@ -142,7 +153,7 @@ internal sealed class OrderPatternQuery
             _byRules ??= SortByRules(sourceName);
             rows = descending ? _byRules.Take(_rankedCount).Reverse().Concat(_byRules.Skip(_rankedCount)) : _byRules;
         }
-        if (view == OrderPatternView.Terminal) rows = rows.Where(row => row.IsCraftable);
+        if (view == OrderPatternView.Terminal) rows = rows.Where(row => _terminalOutputs.Contains(row.OutputId));
         if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName, readDescription));
         if (sort == OrderPatternSort.StoredAmount)
             // Zero is an actual stock count. Stable sorting keeps the name/ID order for ties.
@@ -157,6 +168,19 @@ internal sealed class OrderPatternQuery
         _pinyin = pinyin;
         _readDescription = readDescription;
         return _result;
+    }
+
+    private void RebuildTerminalOutputs()
+    {
+        // Inspect every resolved pattern before filtering: a hidden tool may itself require another tool.
+        var tools = (from row in _byName
+                     from input in row.Recipe?.Inputs ?? Array.Empty<RecipeIngredient>()
+                     where input.IsCatalyst
+                     select (Consumer: row, Input: input)).ToArray();
+        _terminalOutputs.Clear();
+        foreach (var row in _byName)
+            if (row.IsCraftable && !tools.Any(tool => tool.Consumer != row && row.CanSupplyTool(tool.Input)))
+                _terminalOutputs.Add(row.OutputId);
     }
 
     private OrderPatternRow[] SortByRules(Func<string, string>? sourceName)
