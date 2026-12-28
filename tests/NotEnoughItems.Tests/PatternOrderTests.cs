@@ -159,14 +159,31 @@ internal static class PatternOrderTests
                 .Select(entry => Prop<string>(entry, "Id")).SequenceEqual(["item:ingot"]),
             "An unavailable target recipe still bookmarks the target, but never invents the missing output as a material.");
 
-        var first = Recipe("cycle1", [new("beta")], [new("alpha")]);
-        var second = Recipe("cycle2", [new("alpha")], [new("beta")]);
-        Check(Save(first, "item:alpha") && Save(second, "item:beta"), "Encode both cycle participants.");
-        plan = Plan("item:alpha");
-        Check(Has(plan, "Cycle") && Rows(plan, "Steps").Length == 2, "Diagnose a cycle before crediting its speculative outputs.");
-        Expect(plan, "Missing", "item:alpha", 1);
-        plan = Plan("item:alpha", stock: new() { ["alpha"] = 1 });
-        Check(!Rows(plan, "Missing").Any() && !Rows(plan, "Diagnostics").Any(), "A carried seed breaks the loop.");
+        var tear = Recipe("tear", [new("roll")], [new("torn-bandage")]);
+        var roll = Recipe("roll", [new("thread"), new("torn-bandage")], [new("roll"), new("scrap")]);
+        Check(Save(tear, "item:torn-bandage") && Save(roll, "item:roll"), "Encode both directions of the conversion.");
+        foreach (var stock in new Dictionary<string, int>[] { new(), new() { ["torn-bandage"] = 10, ["thread"] = 1 } })
+        {
+            plan = Plan("item:torn-bandage", 2, stock, new() { ["ITEM:TORN-BANDAGE"] = 5, ["roll"] = 1 });
+            Check(Has(plan, "Cycle") && route.Length == 1 && Prop<Formula>(route.Single(), "Recipe") == tear &&
+                Rows(plan, "Inputs").Length == 1 && Rows(plan, "Surplus").Length == 0 && Rows(plan, "Links").Length == 2,
+                "Do not recycle carried or nearby bandages. Roll back the reverse conversion, its costs and its coproducts.");
+            Expect(plan, "ExternalShortages", "item:roll", 1);
+        }
+        plan = Plan("item:torn-bandage", stock: new() { ["roll"] = 1 });
+        Check(route.Length == 1 && !Rows(plan, "Missing").Any() && !Rows(plan, "Diagnostics").Any(),
+            "Use a real roll directly without traversing the reverse recipe.");
+        var sew = Recipe("sew", [new("strip")], [new("roll")]);
+        var cut = Recipe("cut", [new("torn-bandage")], [new("strip")]);
+        Check(Save(sew, "item:roll") && Save(cut, "item:strip"), "Encode a longer loop.");
+        plan = Plan("item:torn-bandage", stock: new() { ["torn-bandage"] = 1 });
+        Check(Has(plan, "Cycle") && route.Length == 1, "A third conversion cannot disguise a return to the order target.");
+        Expect(plan, "Missing", "item:roll", 1);
+        var self = Recipe("self", [new("self")], [new("self", 2)]);
+        Check(Save(self, "item:self"), "Encode a self-consuming recipe.");
+        plan = Plan("item:self", stock: new() { ["self"] = 1 });
+        Check(Has(plan, "Cycle") && route.Length == 0 && !Rows(plan, "Links").Any() && !Rows(plan, "Surplus").Any(),
+            "Even a positive yield must not enable a self-consuming order.");
 
         var b = Recipe("from-ore", [new("ore")], [new("B"), new("A")]);
         var ab = Recipe("assemble-ab", [new("A"), new("B")], [new("AB")]);

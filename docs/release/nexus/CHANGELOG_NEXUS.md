@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.12
+
+### English
+
+- Orders now skip circular recipes even when stock is available. For example, they no longer turn torn bandages into cloth rolls and back. Intermediate products are reserved for their intended steps instead of being used as substitutes or tools elsewhere.
+
+### 中文
+
+- 下单不再把撕裂绷带做成布卷后又拆回绷带，即使背包或附近已有绷带也会跳过循环路线。中间产物只供原定步骤使用，不会被其他步骤选作替代材料或工具。
+
 ## 0.5.11
 
 ### English

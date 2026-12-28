@@ -203,6 +203,15 @@ internal static class NativeMissingToolTests
         object[] Materials(object plan) => Rows(New("PlanPreviewModel", plan, null), "Materials");
         object Amount(object row) => Prop<object>(row, "Amount");
 
+        var noHammer = Plan();
+        Check(Rows(noHammer, "Surplus").Any(a => Id(a) == "item:scraptube" && Prop<double>(a, "Quantity") == 1) &&
+            Rows(noHammer, "Missing").Any(a => Prop<RecipeIngredient>(a, "Ingredient").QualityId == "hammering"),
+            "The spare tube belongs to the material batch and cannot double as a hammer.");
+        var hammering = catalog.GetRecipesProducing("lockpickingkit").Single(r => r.IsNative && !r.IsRepair)
+            .Inputs.First(i => i.QualityId == "hammering");
+        string hammer = catalog.GetMatchingItems(hammering).First(i => i.Id is not ("scraptube" or "scrappanel" or "scrapcube" or "lockpickingkit") &&
+            !i.Qualities.Any(q => q.id == "cutting")).BrowseId;
+        stock[hammer] = 1;
         var absent = Plan();
         var missing = Rows(absent, "Missing");
         Check(missing.Length == 1 && Id(missing[0]) == "quality:cutting:item:1" && Prop<double>(missing[0], "Quantity") == 1 &&
@@ -215,8 +224,8 @@ internal static class NativeMissingToolTests
         var window = RuntimeHelpers.GetUninitializedObject(PluginType("NeiWindow")); // Requirement titles do not need a live Unity window.
         string title = (string)window.GetType().GetMethod("TreeName", Members)!.Invoke(window, [Amount(shortages[0])])!;
         Check(title.EndsWith(" ≥ 1", StringComparison.Ordinal), "The shortage title must show the required cutting strength separately from copy count.");
-        Check(materials.Any(r => Id(Amount(r)) == "item:scraptube" && Prop<bool>(Amount(r), "IsCatalyst") && Units(r, "Craft") == 1),
-            "One tube from the two-tube batch is consumed; the spare satisfies the separate hammering 0.2 slot.");
+        Check(materials.Any(r => Id(Amount(r)) == hammer && Prop<bool>(Amount(r), "IsCatalyst") && Units(r, "Stored") == 1),
+            "Use the stored hammer instead of the planned tubes.");
         var book = New("BookmarkBook");
         var saved = PluginType("OrderShortageBookmarks").GetMethod("Sync", Static)!.Invoke(null, [book, "0", "item:lockpickingkit", 1, absent]);
         var entries = (IList)book.GetType().GetField("Entries", Members)!.GetValue(book)!;

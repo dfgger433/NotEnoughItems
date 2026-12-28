@@ -130,8 +130,12 @@ internal static class FavoriteOrderTests
                 Units(p, "ExternalShortages", "item:ore") == 1 && Units(p, "ExternalShortages", "item:tool") == 1,
                 "Ordinary and favorite fallback previews must both follow the acyclic recipe even when raw inputs are missing.");
         }
-        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1, ["finish"] = 1 }, []);
-        Check(Ready(p) && Recipes(p).SequenceEqual([feed, loop, finish]), "A real seed makes the first choice usable again.");
+        foreach (string[] preference in new[] { Array.Empty<string>(), new[] { "item:a-loop" } })
+        {
+            p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1, ["finish"] = 1 }, preference);
+            Check(Ready(p) && Recipes(p).SequenceEqual([safe, finish]) && Units(p, "Inputs", "item:finish") == 0,
+                "Even a favorite must not spend existing copies of the result to make itself.");
+        }
 
         Item("additive", "additives");
         Recipe("make-additive", [new("finish")], [new("additive")]);
@@ -142,7 +146,7 @@ internal static class FavoriteOrderTests
 
         Item("finish", "return");
         Recipe("tag-loop", [Tag("return")], [new("a-loop")]);
-        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1 }, []);
+        p = Plan("finish", 1, new() { ["ore"] = 1, ["tool"] = 1, ["finish"] = 4 }, ["item:finish"]);
         Check(Ready(p) && Recipes(p).SequenceEqual([safe, finish]),
             "A nested tag whose only candidate is the active result is also a cycle.");
         Recipe("other-loop", [new("finish")], [new("b-safe")]);
@@ -161,6 +165,21 @@ internal static class FavoriteOrderTests
         Check(Ready(p) && Recipes(p).SequenceEqual([cutter, cut]), "A tool cannot rely on the order's future scrap.");
         p = Plan("cut", 1, new() { ["scrap"] = 1 }, []);
         Check(Ready(p) && Recipes(p).SequenceEqual([recycle, cut]), "Stored scrap breaks the tool loop.");
+
+        Item("a-strip", "kindling"); Item("b-wood", "kindling");
+        var strips = Recipe("strips", [new("linen")], [new("a-strip", 3)]);
+        var fire = Recipe("fire", [Tag("kindling")], [new("fire")]);
+        var kit = Recipe("kit", [new("a-strip"), new("fire")], [new("kit")]);
+        p = Plan("kit", 1, new() { ["linen"] = 1, ["b-wood"] = 1 }, ["item:a-strip"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([strips, fire, kit]) && Units(p, "Surplus", "item:a-strip") == 2 &&
+            Pins(Rows(p, "Steps")[1]).Single() == "item:b-wood", "Do not burn another branch's intermediate as favorite kindling.");
+        p = Plan("kit", 1, new() { ["linen"] = 1 }, []);
+        Check(!Ready(p) && Units(p, "Surplus", "item:a-strip") == 2 && Rows(p, "Links").Count(l =>
+            Prop<string>(l, "ItemId") == "item:a-strip") == 1, "A missing substitute cannot unlock reserved leftovers.");
+        var reversed = Recipe("reversed", [new("fire"), new("a-strip")], [new("reversed")]);
+        p = Plan("reversed", 1, new() { ["a-strip"] = 1, ["b-wood"] = 1, ["linen"] = 1 }, ["item:a-strip"]);
+        Check(Ready(p) && Recipes(p).SequenceEqual([fire, reversed]) && Units(p, "Inputs", "item:b-wood") == 1,
+            "The earlier fire must not consume the later fixed slot's stock and force another strip batch.");
 
         // Uneven multimaterial provider batches need immutable, executable pin runs rather
         // than an invented single mixed pin or an invocation/route entry per batch.

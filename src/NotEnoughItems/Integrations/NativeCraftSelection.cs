@@ -42,7 +42,7 @@ internal static class NativeCraftSelection
                 if (!claims.CanUse(item, consumesItem)) continue;
                 if (input.isLiquid)
                 {
-                    if (!Liquid(input, item, out string liquid, out float amount) ||
+                    if (!Liquid(input, item, amountsUsed, out string liquid, out float amount) ||
                         (pin != null && !string.Equals(pin, "liquid:" + liquid, StringComparison.OrdinalIgnoreCase))) continue;
                     matches.Add((item, liquid, amount, preferred.Contains("liquid:" + liquid)));
                     continue;
@@ -72,34 +72,35 @@ internal static class NativeCraftSelection
             return false;
         }
 
-        bool Liquid(RecipeItem input, Item item, out string id, out float amount)
-        {
-            id = string.Empty;
-            amount = 0f;
-            if (!item.TryGetComponent<WaterContainerItem>(out var vessel) || vessel.stack == null) return false;
-            if (input.specific)
-            {
-                id = input.specificId;
-                amount = input.minimumCondition;
-                return amount > 0f && Available(vessel.AmountOf(id), id) >= amount;
-            }
-            foreach (var stack in vessel.stack)
-            {
-                if (stack == null || !Liquids.Registry.TryGetValue(stack.liquidId, out var type)) continue;
-                float volume = Available(stack.amount, stack.liquidId);
-                if (volume <= 0f) continue;
-                var quality = Item.GetQualityThatMeetsCriteria(input.quality, type.GetScaledQualities(volume));
-                if (quality == null || quality.amount <= 0f) continue;
-                // UseItem drains the first eligible stack in the vessel, not any
-                // alternative stack that happens to match the selected favorite.
-                id = stack.liquidId;
-                amount = volume * Math.Min(1f, input.quality.amount / quality.amount);
-                return amount > 0f;
-            }
-            return false;
+    }
 
-            float Available(float total, string liquid) => total - (amountsUsed.TryGetValue((item, liquid), out float value) ? value : 0f);
+    internal static bool Liquid(RecipeItem input, Item item, Dictionary<(Item Vessel, string Id), float> amountsUsed,
+        out string id, out float amount)
+    {
+        id = string.Empty;
+        amount = 0f;
+        if (!item.TryGetComponent<WaterContainerItem>(out var vessel) || vessel.stack == null) return false;
+        if (input.specific)
+        {
+            id = input.specificId;
+            amount = input.minimumCondition;
+            return amount > 0f && Available(vessel.AmountOf(id), id) >= amount;
         }
+        foreach (var stack in vessel.stack)
+        {
+            if (stack == null || !Liquids.Registry.TryGetValue(stack.liquidId, out var type)) continue;
+            float volume = Available(stack.amount, stack.liquidId);
+            if (volume <= 0f) continue;
+            var quality = Item.GetQualityThatMeetsCriteria(input.quality, type.GetScaledQualities(volume));
+            if (quality == null || quality.amount <= 0f) continue;
+            // UseItem drains the first eligible stack, not any matching favorite in the vessel.
+            id = stack.liquidId;
+            amount = volume * Math.Min(1f, input.quality.amount / quality.amount);
+            return amount > 0f;
+        }
+        return false;
+
+        float Available(float total, string liquid) => total - (amountsUsed.TryGetValue((item, liquid), out float value) ? value : 0f);
     }
 }
 

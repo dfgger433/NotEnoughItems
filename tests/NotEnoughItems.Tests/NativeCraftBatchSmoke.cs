@@ -35,6 +35,11 @@ internal static class NativeCraftBatchSmoke
             Equals(Read(online.GetValue(1), "Quantity"), 3) && Equals(Read(online.GetValue(1), "ShowRecipe"), true) &&
             Equals(Read(online.GetValue(1), "PreferredRecipe"), true) && ReferenceEquals(Read(route.GetValue(1), "PreferredIngredients"), pins),
             "Together planning clears pins only in the execution snapshot and preserves order metadata.");
+        var allowed = craft.GetMethod("AllowedOrderSelection", Static)!.CreateDelegate<Func<string, string, HashSet<string>, bool>>();
+        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "item:bandage", "item:roll", "liquid:glue" };
+        Check(allowed("item:roll", "ITEM:ROLL", reserved) && allowed("item:roll", "item:fabric", reserved) &&
+            !allowed("item:roll", "item:bandage", reserved) && !allowed("liquid:water", "LIQUID:GLUE", reserved),
+            "Do not submit an automatic replacement that spends another order slot's material or the result.");
     }
 
     private static void VerifySlotClaims()

@@ -28,7 +28,7 @@ internal static class BookmarkCrafting
             NeiDiagnostics.CaptureAction("order.execute", () => FormattableString.Invariant(
                 $"phase=queued order={order} target={NeiDiagnostics.Value(patternRequest.ItemId)} quantity={patternRequest.Quantity:R} unit={(patternRequest.IsLiquid ? "ml" : "items")} surface={(backpack ? "backpack" : "craft_panel")}"));
         var summary = new CraftSummary(order, backpack);
-        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary);
+        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary, patternRequest != null);
         return CaptureSummary(core, summary);
     }
 
@@ -87,7 +87,7 @@ internal static class BookmarkCrafting
 
     private static IEnumerator ExecuteCore(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
         Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
-        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, CraftSummary summary)
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, CraftSummary summary, bool patternOrder)
     {
         string L(string key, params object[] args) => NeiText.Get(key, Plugin.Instance?.Chinese == true, args);
         int order = summary.OrderId;
@@ -173,6 +173,8 @@ internal static class BookmarkCrafting
         }
         if (together != null && plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0))
             completed(L("bookmark.craft.together_auto_materials"));
+        var reserved = together != null && patternOrder ? new HashSet<string>(plan.Steps
+            .SelectMany(s => s.Outputs.Concat(s.Inputs)).Select(a => a.ItemId), StringComparer.OrdinalIgnoreCase) : null;
         Log($"phase=execute_start together={together != null} backpack={backpack} steps={plan.Steps.Count} fallback={fallback}");
         int made = 0, attempts = 0;
         string reason = "";
@@ -235,11 +237,13 @@ internal static class BookmarkCrafting
                             break;
                         }
                     }
-                    // Together owns selection. Do not submit a repair if its synchronized
-                    // preview would consume an already sufficient copy.
-                    if (repair != null && (native.GetItemsForRecipe() is not { } selected ||
-                        repair.IngredientIndex >= selected.Count || !selected[repair.IngredientIndex] ||
-                        !repair.Ingredient!.AcceptsCondition(selected[repair.IngredientIndex].condition)))
+                    // Together owns selection. Check its live preview before submitting, without
+                    // sending pins or changing how the server picks materials for bookmark jobs.
+                    bool checkOrder = reserved != null && route[step.EntryIndex].PreferredIngredients?.Count > 0;
+                    if ((repair != null || checkOrder) && (native.GetItemsForRecipe() is not { } selected ||
+                        (repair != null && (repair.IngredientIndex >= selected.Count || !selected[repair.IngredientIndex] ||
+                            !repair.Ingredient!.AcceptsCondition(selected[repair.IngredientIndex].condition))) ||
+                        (checkOrder && !RespectsOrder(step, native, selected, reserved!))))
                     {
                         summary.Stop("missing_inputs");
                         reason = L("bookmark.craft.missing_inputs", step.Recipe.Name);
@@ -384,6 +388,31 @@ internal static class BookmarkCrafting
             _ => L("bookmark.craft.together_rejected", recipe),
         };
     }
+
+    private static bool RespectsOrder(BookmarkChainBalanceStep step, global::Recipe native, IReadOnlyList<Item> selected, HashSet<string> reserved)
+    {
+        var used = new Dictionary<(Item, string), float>();
+        foreach (var slot in step.Inputs)
+        {
+            if (!slot.IsLiquid && slot.Ingredient?.MatchesAny != true) continue;
+            int index = slot.IngredientIndex;
+            if ((uint)index >= (uint)selected.Count || index >= native.items.Count || !selected[index]) return false;
+            var item = selected[index];
+            string actual = "item:" + item.id;
+            if (slot.IsLiquid)
+            {
+                if (!NativeCraftSelection.Liquid(native.items[index], item, used, out string liquid, out float amount)) return false;
+                used.TryGetValue((item, liquid), out float prior);
+                used[(item, liquid)] = prior + amount;
+                actual = "liquid:" + liquid;
+            }
+            if (!AllowedOrderSelection(slot.ItemId, actual, reserved)) return false;
+        }
+        return true;
+    }
+
+    private static bool AllowedOrderSelection(string planned, string actual, HashSet<string> reserved) =>
+        !reserved.Contains(actual) || StringComparer.OrdinalIgnoreCase.Equals(planned, actual);
 
     private sealed class CraftSummary(int orderId, bool backpack)
     {
