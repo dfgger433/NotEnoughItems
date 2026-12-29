@@ -189,15 +189,13 @@ internal sealed partial class BookmarkBook
         }
         else
         {
-            // Older saves may lack the leader or have been forced into a one-row preview.
+            // Older saves may lack the leader. Keep the group's existing display settings.
             if (existing[0] != targetEntry) changed |= Move(targetEntry, existing[0], reorderOnly: true, before: true);
             foreach (var entry in existing.Where(entry => entry.ShortageOrder.HasValue))
             {
                 entry.ShortageOrder = null;
                 changed = true;
             }
-            if (IsCollapsed(page, saved.Group) && !IsChainEnabled(page, saved.Group) && !existing.Any(entry => entry.IsRecipe))
-                changed |= ToggleCollapsed(page, saved.Group);
         }
 
         var tail = existing.LastOrDefault(entry => entry != targetEntry) ?? targetEntry;

@@ -157,7 +157,6 @@
   "bookmark.help.group.disable_chain": "Right click: disable chain",
   "bookmark.help.group.enable_chain": "Right click: enable chain",
   "bookmark.help.group.extend_range": "Left drag: extend group range",
-  "bookmark.help.group.fold_items": "Left click: fold / unfold item group",
   "bookmark.help.group.inspect_tree": "T: inspect the crafting tree",
   "bookmark.help.group.reorder": "Shift+left drag: reorder groups",
   "bookmark.help.group.shrink_range": "Right drag: shrink group range",

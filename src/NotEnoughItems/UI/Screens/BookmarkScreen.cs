@@ -40,10 +40,9 @@ internal sealed partial class NeiWindow
         internal (string Id, double Amount) At(int phase) => candidates[RecipeGridLayout.CandidateIndex(phase, candidates.Length)];
     }
 
-    private sealed class BookmarkRow(string group, bool itemGroup)
+    private sealed class BookmarkRow(string group)
     {
         internal string Group { get; } = group;
-        internal bool ItemGroup { get; } = itemGroup;
         internal readonly List<BookmarkCell> Cells = new();
     }
 
@@ -179,15 +178,9 @@ internal sealed partial class NeiWindow
             int end = start + 1;
             while (end < entries.Length && entries[end].Group == group) end++;
 
-            // Orders are saved as ordinary target-first groups, including in existing saves.
-            // Item groups preview one row when folded and wrap all members when expanded.
-            bool itemGroup = group.Length > 0 && !_book.IsChainEnabled(_group, group);
-            for (int i = start; itemGroup && i < end; i++) itemGroup = !entries[i].IsRecipe;
-            bool compact = itemGroup || _book.IsCompact(_group, group);
-            bool collapsed = _book.IsCollapsed(_group, group);
-            if (collapsed)
+            if (_book.IsCollapsed(_group, group))
             {
-                var row = new BookmarkRow(group, itemGroup);
+                var row = new BookmarkRow(group);
                 var products = entries.Skip(start).Take(end - start)
                     .SelectMany(entry => CellsForBookmark(entry, compact: false))
                     .Where(cell => cell.Ingredient < 0);
@@ -201,12 +194,13 @@ internal sealed partial class NeiWindow
             }
             else
             {
+                bool compact = _book.IsCompact(_group, group);
+                bool pack = BookmarkBoardPaging.CanPackBookmarkRow(compact, group);
                 BookmarkRow? row = null;
                 for (int i = start; i < end; i++)
                 {
                     var entry = entries[i];
                     if (hidden.Contains(entry)) continue;
-                    bool pack = BookmarkBoardPaging.CanPackBookmarkRow(compact, group);
                     if (!pack) row = null;
                     bool foldedRecipe = entry.IsRecipeCollapsed && _book.IsChainEnabled(_group, group);
                     var cells = CellsForBookmark(entry, compact || foldedRecipe);
@@ -214,7 +208,7 @@ internal sealed partial class NeiWindow
                     {
                         if (row == null || row.Cells.Count >= columns)
                         {
-                            row = new BookmarkRow(group, itemGroup);
+                            row = new BookmarkRow(group);
                             result.Add(row);
                         }
                         row.Cells.Add(cell);
@@ -301,7 +295,7 @@ internal sealed partial class NeiWindow
             if (onBracket)
             {
                 header = line.Group;
-                if (!moving) BookmarkBracketTip(line.Group, SelectionShiftHeld, bracket, line.ItemGroup);
+                if (!moving) BookmarkBracketTip(line.Group, SelectionShiftHeld, bracket);
                 if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1 && line.Group.Length > 0))
                 {
                     BookmarkGesture gesture;
@@ -381,7 +375,7 @@ internal sealed partial class NeiWindow
             var tailRow = layout[pageEnd - 1];
             var tailCell = tailRow.Cells[^1];
             tailCollapsed = _book.IsCollapsed(_group, tailRow.Group);
-            bool canPack = !tailCollapsed && BookmarkBoardPaging.CanPackBookmarkRow(tailRow.ItemGroup || _book.IsCompact(_group, tailRow.Group), tailRow.Group);
+            bool canPack = !tailCollapsed && BookmarkBoardPaging.CanPackBookmarkRow(_book.IsCompact(_group, tailRow.Group), tailRow.Group);
             bool continues = pageEnd > 1 && layout[pageEnd - 2].Cells[^1].Entry == tailCell.Entry;
             if (BookmarkBoardPaging.EarlierGridDropBefore(drag.StartPage, _bookmarkPage, canPack, tailRow.Cells.Count, columns, continues) is { } insertBefore)
             {
@@ -482,7 +476,7 @@ internal sealed partial class NeiWindow
     }
 
     private bool ApplyBookmarkBracketClick(BookmarkRow row, int button, bool alt, bool control, bool shift) =>
-        BookmarkClicks.Bracket(button, alt, control, shift, row.ItemGroup) switch
+        BookmarkClicks.Bracket(button, alt, control, shift) switch
         {
             BookmarkBracketClick.Ungroup => _book.Ungroup(_group, row.Group),
             BookmarkBracketClick.ToggleChain => _book.ToggleChain(_group, row.Group),

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.13
+
+### English
+
+- Bookmarks added from crafting plans no longer force a horizontal layout. Item groups now use the standard layout with one bookmark per row. Left-click the bracket to switch to compact rows that wrap, or Ctrl+click to fold or unfold. Adding the plan again preserves both settings.
+
+### 中文
+
+- 修复从合成计划添加书签时强制横排的问题。纯物品组与普通书签组一样，默认每条书签占一行。左键点击括号可切换紧凑排列，放不下时自动换行；Ctrl＋左键可折叠或展开。再次添加计划会保留原组的布局和折叠状态。
+
 ## 0.9.12
 
 ### English

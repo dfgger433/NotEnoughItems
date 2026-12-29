@@ -670,7 +670,7 @@ internal sealed partial class NeiWindow
 
     private bool PageChainEnabled() => _book.IsChainEnabled(_group) || _book.Page(_group).Any(entry => _book.IsChainEnabled(_group, entry.Group));
 
-    private void BookmarkBracketTip(string group, bool details, Rect source, bool itemGroup)
+    private void BookmarkBracketTip(string group, bool details, Rect source)
     {
         if (group.Length == 0)
         {
@@ -679,9 +679,8 @@ internal sealed partial class NeiWindow
         }
         bool chain = _book.IsChainEnabled(_group, group);
         string title = chain ? L("chain.group_title") : L("bookmark.group.title");
-        if (ShowBookmarkHelp(title, page: false, hasEntries: true, chain, itemGroup: itemGroup)) return;
+        if (ShowBookmarkHelp(title, page: false, hasEntries: true, chain)) return;
         if (chain) BookmarkChainTip(title, new[] { group }, details, source, craftPage: false);
-        else if (itemGroup) Tip(title, L("bookmark.help.group.fold_items") + "\n" + BookmarkHelpPrompt);
         else Tip(title, BookmarkHelpPrompt);
     }
 
@@ -692,13 +691,13 @@ internal sealed partial class NeiWindow
 
     private bool BookmarkCraftInputAvailable => ShowLeft && !ModalOpen && _bookmarkDrag == null && !_plugin.NativePointerActive;
 
-    private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true, bool itemGroup = false)
+    private bool ShowBookmarkHelp(string title, bool page, bool hasEntries, bool chain, bool hasUngroupedEntries = true)
     {
         var e = Event.current;
         if (e.type != EventType.Repaint || !BookmarkHelpHeld(e)) return false;
         _bookmarkHelp = (title, BookmarkHelp.Rows(page, hasEntries, chain, _plugin.IsCrafting, _plugin.Chinese,
             BookmarkBinding, !page && ShowBookmarkSpawnHelp, hasUngroupedEntries,
-            showCraft: BookmarkCraftInputAvailable && BookmarkCraftSurfaceAvailable, itemGroup: itemGroup));
+            showCraft: BookmarkCraftInputAvailable && BookmarkCraftSurfaceAvailable));
         return true;
     }
 

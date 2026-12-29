@@ -2451,35 +2451,39 @@ static void ChainShortageVisualsAndBottleneckSteps()
         AssertStepHeading(invalidTip, invalidEntry, canComplete: false);
         AssertStepHeading(invalidTip, invalidConsumer, canComplete: false);
 
-        // Exercise the actual order sync, grid layout and mouse-release action, including a
-        // second click on a continuation row rather than on the first row of the group.
+        // Compare the actual grid and bracket actions for a plan and the same bookmarks grouped by hand.
         var sync = book.GetType().GetMethods(instance).Single(method => method.Name == "SyncOrderShortages" &&
             method.GetParameters()[3].ParameterType == typeof(IEnumerable<(string, double, bool, bool)>));
         var missing = new[] { ("item:plate", 1d, false, false), ("item:ore", 3d, false, false),
             ("item:ingot", 2d, false, false), ("liquid:oil", 40d, true, false) };
         Check(sync.Invoke(book, ["order-grid", "item:armor", 2, missing])!.ToString() == "Changed", "Save an order as bookmarks.");
-        windowType.GetMethod("SelectBookmarkGroup", instance)!.Invoke(window, ["order-grid"]);
+        string[] order = ["item:armor", "item:ingot", "item:ore", "item:plate", "liquid:oil"];
+        int[] amounts = [2, 2, 3, 1, 40];
+        var manual = order.Select((id, i) => addMethod.Invoke(book, ["manual-grid", id, amounts[i], "", true, null, true])!).ToArray();
+        Check((bool)book.GetType().GetMethod("GroupRange", instance)!.Invoke(book, [manual[0], manual[^1]])!, "Group counted bookmarks by hand.");
         object[] GridRows(int columns) => ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!
             .Invoke(window, [columns])!).Cast<object>().ToArray();
         object[] RowCells(object row) => ((System.Collections.IEnumerable)Field(row, "Cells")!).Cast<object>().ToArray();
-        bool ClickBracket(object row) => (bool)windowType.GetMethod("ApplyBookmarkBracketClick", instance)!
-            .Invoke(window, [row, 0, false, false, false])!;
-        string[] Preview(int columns) => RowCells(GridRows(columns).Single()).Select(cell => (string)Prop(cell, "Id")).ToArray();
-        string[] order = ["item:armor", "item:ingot", "item:ore", "item:plate", "liquid:oil"];
-        foreach (int columns in new[] { 1, 2, 3, 8 })
+        bool ClickBracket(object row, bool control = false) => (bool)windowType.GetMethod("ApplyBookmarkBracketClick", instance)!
+            .Invoke(window, [row, 0, false, control, false])!;
+        foreach (string pageName in new[] { "order-grid", "manual-grid" })
         {
-            var cells = GridRows(columns).SelectMany(RowCells).ToArray();
-            Check(cells.Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) &&
-                cells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(new[] { 2d, 2d, 3d, 1d, 40d }),
-                $"A newly saved order shows every bookmark and quantity before any click at {columns} columns.");
+            windowType.GetMethod("SelectBookmarkGroup", instance)!.Invoke(window, [pageName]);
+            foreach (int columns in new[] { 1, 2, 3, 8 })
+            {
+                var cells = GridRows(columns).Select(row => RowCells(row).Single()).ToArray();
+                Check(cells.Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) &&
+                    cells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(amounts.Select(amount => (double)amount)),
+                    $"{pageName} defaults to one counted bookmark per row even at {columns} columns.");
+            }
+            Check(ClickBracket(GridRows(2)[^1]) && GridRows(2).Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
+                GridRows(2).SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) && GridRows(1).Length == 5,
+                $"{pageName}: left click on a continuation row switches to compact wrapping without folding.");
+            Check(ClickBracket(GridRows(2)[^1], control: true) && RowCells(GridRows(3).Single()).Length == 3 &&
+                ClickBracket(GridRows(3).Single(), control: true) && GridRows(3).Select(row => RowCells(row).Length).SequenceEqual(new[] { 3, 2 }) &&
+                ClickBracket(GridRows(3)[0]) && GridRows(8).Length == 5,
+                $"{pageName}: Ctrl+click folds and reopens the group independently of the chosen layout.");
         }
-        var expandedRows = GridRows(2);
-        Check(expandedRows.Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
-            expandedRows.SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) && GridRows(1).Length == 5,
-            "All order materials wrap in the available columns, even on a one-column sidebar.");
-        Check(ClickBracket(expandedRows[^1]) && Preview(3).SequenceEqual(order.Take(3)) &&
-            ClickBracket(GridRows(2).Single()) && GridRows(3).Select(row => RowCells(row).Length).SequenceEqual(new[] { 3, 2 }),
-            "Clicking the last row folds the whole order; reopening after resizing restores every material.");
     }
     finally { if (File.Exists(path)) File.Delete(path); }
 }
