@@ -67,8 +67,10 @@ internal static class CheatPermission
         var budget = new Budget(chain);
         foreach (var row in items)
         {
-            if (!budget.Accept(row)) return null;
-            var json = row.Data?.Json ?? string.Empty;
+            var snapshot = row.Data?.Open();
+            if (snapshot != null) StripLocalProviders(snapshot);
+            if (!budget.Accept(row, snapshot)) return null;
+            var json = snapshot?.ToString(Formatting.None) ?? string.Empty;
             int length = Utf8.GetByteCount(json);
             if (stream.Length + 8 + row.Id.Length + length > MaxPacketBytes) return null;
             writer.Write(row.Liquid);
@@ -79,6 +81,14 @@ internal static class CheatPermission
             if (length != 0) writer.Write(Utf8.GetBytes(json));
         }
         return stream.Length > 1 ? stream.ToArray() : null;
+    }
+
+    // Only edit the outgoing copy. Provider payloads can contain local owner references
+    // and are never restored by the host, including on items inside a saved container.
+    private static void StripLocalProviders(JObject item)
+    {
+        ((JObject)item["providers"]!).RemoveAll();
+        foreach (JObject child in (JArray)item["contents"]!) StripLocalProviders(child);
     }
 
     internal static List<Row>? Decode(byte[] packet, out bool chain)
@@ -102,7 +112,7 @@ internal static class CheatPermission
                 if (size > stream.Length - stream.Position) return null;
                 var data = size == 0 ? null : BookmarkItemData.Parse("item:" + id, Utf8.GetString(reader.ReadBytes(size)));
                 var row = new Row(id, amount, kind == 1, data);
-                if (!budget.Accept(row)) return null;
+                if (!budget.Accept(row, data?.Open())) return null;
                 rows.Add(row);
             }
             return rows;
@@ -117,20 +127,22 @@ internal static class CheatPermission
     {
         private int _rows, _ordinary = MaxItems, _saved = BookmarkItemData.MaxItems;
 
-        internal bool Accept(Row row)
+        internal bool Accept(Row row, JObject? snapshot)
         {
             if (++_rows > BookmarkItemData.MaxItems || !IsResourceId(row.Id) || row.Amount < 1 ||
                 (!chain && (_ordinary -= row.Amount) < 0)) return false;
-            if (row.Data == null) return true;
+            if (row.Data == null) return snapshot == null;
             // Include every nested copy in the budget, even for an inventory-only chain.
-            return !row.Liquid && row.Data.BrowseId == "item:" + row.Id && AcceptItem(row.Data.Open(), row.Amount);
+            return !row.Liquid && row.Data.BrowseId == "item:" + row.Id && snapshot != null && AcceptItem(snapshot, row.Amount);
         }
 
         private bool AcceptItem(JObject item, int copies)
         {
+            // Dry items use -1000. The game's swatch is an Int32 (checked by Parse), not a byte.
+            float wetTime = (float)item["wetTime"]!;
             if ((_saved -= copies) < 0 || !IsResourceId((string?)item["id"]) ||
-                (float)item["condition"]! is < 0 or > 1 || (float)item["wetTime"]! < 0 || (float)item["decayMultiplier"]! < 0 ||
-                (int)item["swatch"]! is < -1 or > 255 || (string?)item["label"] is { Length: > 256 } ||
+                (float)item["condition"]! is < 0 or > 1 || (wetTime < 0 && wetTime != -1000f) || (float)item["decayMultiplier"]! < 0 ||
+                (int)item["swatch"]! < -1 || (string?)item["label"] is { Length: > 256 } ||
                 (string?)item["nameAppend"] is { Length: > 256 } || item["providers"] is JObject { Count: > 0 }) return false;
             foreach (JObject child in (JArray)item["contents"]!)
                 if (!AcceptItem(child, copies)) return false;

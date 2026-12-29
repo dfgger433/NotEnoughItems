@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.1
+
+### English
+
+- Fixed multiplayer spawning incorrectly rejecting dry items, large color swatches and gravity bags containing items with mod save data. Third-party save provider data stays local. Update NEI on both ends; existing bookmarks work without being recreated.
+
+### 中文
+
+- 修复联机刷取干燥物品、色号较大的物品或装有模组物品的重力袋时误报「书签数据过大或联机不支持」的问题。第三方存档提供器的数据保留在本地，不再阻止刷取。房主和客机请同时更新，无需重新收藏。
+
 ## 0.9.0
 
 ### English

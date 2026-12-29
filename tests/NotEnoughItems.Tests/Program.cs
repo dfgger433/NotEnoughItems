@@ -148,6 +148,7 @@ static int RunTests()
         ("Together request receipts are owned, matched and collected at most once", TogetherCraftRequestTests.Run),
         ("Together cheat grants are server-session and player-instance scoped", MultiplayerPermissions),
         ("NEI spawn packets preserve bounded item snapshots, liquid rows and inventory-only bills", MultiplayerGivePackets),
+        ("saved dry containers keep their swatches and contents without sharing mod save data", MultiplayerSavedContainer),
         ("neiadmin matches one exact player or numeric ID and rejects ambiguous names", MultiplayerPlayerSelection),
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
@@ -1209,10 +1210,10 @@ static void MultiplayerGivePackets()
     Check(CheatPermission.Encode([new("bag", 1, true, saved)], false) == null &&
         CheatPermission.Encode([new("rope", 1, false, saved)], false) == null, "Saved state is bound to its solid ID.");
     foreach (var invalid in new[] { json.Replace("clip", "../clip"), json.Replace("0.45", "1.1"),
-        json.Replace("\"providers\":{}", "\"providers\":{\"mod\":{\"version\":1,\"payload\":true}}"),
+        json.Replace("\"wetTime\":0", "\"wetTime\":-1001"), json.Replace("\"swatch\":2", "\"swatch\":-2"),
         json.Replace("\"components\":{}", "\"components\":{\"test\":{\"payload\":\"" + new string('x', 62000) + "\"}}") })
         Check(CheatPermission.Encode([new("bag", 1, false, BookmarkItemData.Parse("item:bag", invalid))], false) == null,
-            "Reject unsupported providers, invalid nested IDs, oversized data and out-of-range condition.");
+            "Reject invalid nested IDs, oversized data and out-of-range item fields.");
     var one = CheatPermission.Encode([new("bag", 1, false, saved)], false)!;
     foreach (var (index, value) in new[] { (0, 3), (1, 1), (1, 2), (2, 0), (2, 65), (7, 255), (7, 120), (12, 255), (12, 91) })
     {
@@ -1222,6 +1223,51 @@ static void MultiplayerGivePackets()
     }
     foreach (byte[] malformed in new byte[][] { [], [0], [0, 1], [65], one[..^1], bill[..^1], [.. batch, 42], new byte[CheatPermission.MaxPacketBytes + 1] })
         Check(CheatPermission.Decode(malformed, out _) == null, "Reject queries, truncated, oversized and trailing data.");
+}
+
+static void MultiplayerSavedContainer()
+{
+    const string json = """
+        {"id":"gravbag","condition":0.9995077,"label":"","swatch":955600,"favourited":false,"wetTime":-1000.0,
+         "decayMultiplier":1,"nameAppend":"","components":{},"providers":{},"contents":[
+          {"id":"eldertracker","condition":0.998866558,"label":"","swatch":0,"favourited":false,"wetTime":-1000.0,
+           "decayMultiplier":1,"nameAppend":"","components":{"BatteryItem:0":{"batteryType":"smallbattery"}},
+           "providers":{"cucorelib.itemRuntime":{"version":2,"payload":{"lightEnabled":true}},
+                        "doublebomb.items":{"version":3,"payload":{"ownerKey":"Body"}}},"contents":[]},
+          {"id":"antigravedevice","condition":1,"label":"","swatch":0,"favourited":false,"wetTime":-1000.0,
+           "decayMultiplier":0,"nameAppend":"（关闭）","components":{},"providers":{},"contents":[]}]}
+        """;
+    var saved = BookmarkItemData.Parse("item:gravbag", json);
+    var expected = saved.Open();
+    expected["contents"]![0]!["providers"] = new Newtonsoft.Json.Linq.JObject();
+    foreach (bool chain in new[] { false, true })
+    {
+        var packet = CheatPermission.Encode([new("gravbag", 1, false, saved)], chain);
+        Check(packet != null && CheatPermission.Decode(packet, out bool decodedChain) is [{ Data: { } data }] &&
+            chain == decodedChain && Newtonsoft.Json.Linq.JToken.DeepEquals(expected, data.Open()),
+            "Keep the dry marker, large swatch, condition, suffix and nested slot order on both spawn paths.");
+    }
+    Check(saved.Json.Contains("doublebomb.items"), "Networking must not change the offline bookmark.");
+
+    var large = saved.Open();
+    large["providers"]!["local"] = Newtonsoft.Json.Linq.JObject.FromObject(new { version = 1, payload = new string('x', 62000) });
+    var local = BookmarkItemData.Parse(saved.BrowseId, large.ToString());
+    var trimmed = CheatPermission.Encode([new("gravbag", 1, false, local)], false);
+    Check(trimmed != null && CheatPermission.Decode(trimmed, out _) is [{ Data: { } remote }] &&
+        Newtonsoft.Json.Linq.JToken.DeepEquals(expected, remote.Open()), "Remove local providers before counting packet bytes.");
+    Check(CheatPermission.Encode([new("gravbag", 86, false, local)], true) == null, "Still count all three items per copy.");
+
+    // Construct a raw incoming row, bypassing the sender's provider filtering.
+    using var stream = new MemoryStream();
+    using var writer = new BinaryWriter(stream);
+    writer.Write((byte)1);
+    writer.Write(false);
+    writer.Write(1);
+    writer.Write("gravbag");
+    var bytes = System.Text.Encoding.UTF8.GetBytes(saved.Json);
+    writer.Write((ushort)bytes.Length);
+    writer.Write(bytes);
+    Check(CheatPermission.Decode(stream.ToArray(), out _) == null, "Reject provider payloads sent directly to the host.");
 }
 
 static void MultiplayerPlayerSelection()
