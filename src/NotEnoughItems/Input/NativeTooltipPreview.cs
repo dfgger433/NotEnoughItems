@@ -74,7 +74,11 @@ internal static class NativeTooltipPreview
             {
                 var snapshot = data.Open();
                 BookmarkItemState.Apply(preview, snapshot);
-                if (container) PopulatePreviewContents(container, snapshot);
+                if (container)
+                {
+                    BookmarkItemState.RestorePreviewLimits(container, snapshot);
+                    PopulatePreviewContents(container, snapshot);
+                }
             }
             return _preview = preview;
         }

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.8.3
+
+### English
+
+- With item data saving enabled, container bookmarks now show the total and per-item weight limits at the time of bookmarking. Re-bookmark existing containers to capture these limits.
+
+### 中文
+
+- 开启保存物品数据后，容器书签会显示收藏时的总承重和单件上限。已有书签需重新收藏才能记录这些数值。
+
 ## 0.8.2
 
 ### English

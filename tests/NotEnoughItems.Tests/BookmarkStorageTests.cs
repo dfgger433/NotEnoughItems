@@ -112,6 +112,44 @@ internal static class BookmarkStorageTests
         serializer.Populate(bottleReader, bottle);
         Check(ammo.rounds == 3 && ammo.maxRounds == 15 && bottle.stack.Count == 1 && bottle.stack[0].amount == 12.5f,
             "Restoration replaces default liquid stacks and ammo counts, rather than appending or refilling.");
+        ContainerLimitsRoundTrip(state, flags, item);
+    }
+
+    private static void ContainerLimitsRoundTrip(Type state, BindingFlags flags, Item item)
+    {
+        var fields = (JObject)state.GetMethod("CaptureFields", flags)!.Invoke(null, [item, new JObject(), new JObject(), new JArray()])!;
+        var container = (Container)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Container));
+        var capture = state.GetMethod("CaptureContainerLimits", flags)!;
+        var restore = state.GetMethod("RestorePreviewLimits", flags)!;
+        BookmarkItemData Snapshot() => BookmarkItemData.Parse("item:test", fields.ToString());
+        var legacy = Snapshot();
+        container.maxWeight = 10.001f;
+        container.maxWeightPerItem = 4.001f;
+        capture.Invoke(null, [container, fields]);
+        Check(Snapshot().ReadPreview() is { IsContainer: true, Slots.Count: 0 }, "An empty container can have a custom limit.");
+        var battery = legacy.Open();
+        battery["id"] = "battery";
+        fields["contents"] = new JArray(battery);
+        var upgraded = Snapshot();
+        container.maxWeight = 5.001f;
+        container.maxWeightPerItem = 2.001f;
+        capture.Invoke(null, [container, fields]);
+        var book = new BookmarkBook();
+        book.Toggle("0", "item:test", 1, "", data: upgraded);
+        book.Toggle("0", "item:test", 1, "", data: Snapshot());
+        var rows = BookmarkBook.FromJson(book.ToJson()).Entries;
+        Check(rows.Count == 2 && rows.All(row => row.ItemData!.ReadPreview().Slots.Single().Id == "item:battery"),
+            "Containers with the same contents but different weight limits must remain distinct after reload.");
+        restore.Invoke(null, [container, legacy.Open()]);
+        Check(container.maxWeight == 5.001f && container.maxWeightPerItem == 2.001f, "Old snapshots keep the prefab limits.");
+        restore.Invoke(null, [container, rows[0].ItemData!.Open()]);
+        Check(container.maxWeight == 10.001f && container.maxWeightPerItem == 4.001f,
+            "Compact and expanded previews use the captured limits without applying the Awake allowance twice.");
+        restore.Invoke(null, [container, rows[1].ItemData!.Open()]);
+        Check(container.maxWeight == 5.001f && container.maxWeightPerItem == 2.001f, "The second bookmark retains its own limits.");
+        fields["container"] = new JObject { ["maxWeight"] = -1, ["maxWeightPerItem"] = "invalid" };
+        restore.Invoke(null, [container, Snapshot().Open()]);
+        Check(container.maxWeight == 5.001f && container.maxWeightPerItem == 2.001f, "Invalid limits leave preview defaults alone.");
     }
 
     internal static void ContainerLookup()

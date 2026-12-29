@@ -62,7 +62,7 @@ internal sealed record BookmarkItemData
         static string? Rounds(JToken? component, string current, string maximum) =>
             component?[current]?.Type == JTokenType.Integer && component[maximum]?.Type == JTokenType.Integer
                 ? $"{component[current]}/{component[maximum]}" : null;
-        return new ItemPreview(slots, vessel != null || slots.Count > 0, (string?)root["label"], (string?)root["nameAppend"],
+        return new ItemPreview(slots, root["container"] is JObject || vessel != null || slots.Count > 0, (string?)root["label"], (string?)root["nameAppend"],
             Rounds(components["AmmoScript:0"], "rounds", "maxRounds") ?? Rounds(components["GunScript:0"], "roundsInMag", "magCapacity"));
     }
 

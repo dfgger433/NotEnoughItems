@@ -59,10 +59,14 @@ internal static class BookmarkItemState
                     if (pair.Value.Capture(source, source.id) is { Type: not JTokenType.Null } payload)
                         providers[pair.Key] = new JObject { ["version"] = pair.Value.GetVersion(), ["payload"] = payload.DeepClone() };
             var contents = new JArray();
+            var snapshot = CaptureFields(source, components, providers, contents);
             if (source.container)
+            {
+                CaptureContainerLimits(source.container, snapshot);
                 foreach (Transform child in source.container.transform)
                     if (child.TryGetComponent<Item>(out var nested)) contents.Add(CaptureItem(nested, depth + 1));
-            return CaptureFields(source, components, providers, contents);
+            }
+            return snapshot;
         }
         return BookmarkItemData.Parse("item:" + item.id, CaptureItem(item, 0).ToString(Formatting.None));
     }
@@ -73,6 +77,26 @@ internal static class BookmarkItemState
         ["favourited"] = item.favourited, ["wetTime"] = item.wetTime, ["decayMultiplier"] = item.decayMultiplier,
         ["nameAppend"] = item.nameAppend, ["components"] = components, ["providers"] = providers, ["contents"] = contents
     };
+
+    // Container isn't a save component. Keep its effective limits outside component state:
+    // they describe the tooltip, not the rules used to load items into a spawned container.
+    internal static void CaptureContainerLimits(Container container, JObject snapshot)
+    {
+        var limits = new JObject();
+        if (float.IsFinite(container.maxWeight) && container.maxWeight >= 0f) limits["maxWeight"] = container.maxWeight;
+        if (float.IsFinite(container.maxWeightPerItem) && container.maxWeightPerItem >= 0f) limits["maxWeightPerItem"] = container.maxWeightPerItem;
+        snapshot["container"] = limits;
+    }
+
+    internal static void RestorePreviewLimits(Container container, JObject snapshot)
+    {
+        if (snapshot["container"] is not JObject limits) return;
+        static float Limit(JToken? value, float fallback) =>
+            value?.Type is JTokenType.Integer or JTokenType.Float && (double)value is >= 0 and <= float.MaxValue
+                ? (float)value : fallback;
+        container.maxWeight = Limit(limits["maxWeight"], container.maxWeight);
+        container.maxWeightPerItem = Limit(limits["maxWeightPerItem"], container.maxWeightPerItem);
+    }
 
     internal static void RestoreFields(Item item, JObject data)
     {
