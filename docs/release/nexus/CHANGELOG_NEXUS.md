@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.4
+
+### English
+
+- The Container contents tab now uses the gravity bag icon directly from the game. The custom storage box fallback has been removed.
+
+### 中文
+
+- 「容器内容」页签直接使用游戏中的重力袋物品贴图，移除了自绘的收纳箱备用图标。
+
 ## 0.9.3
 
 ### English

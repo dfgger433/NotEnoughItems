@@ -329,7 +329,6 @@ internal sealed partial class NeiWindow
             if (!icon) icon = candidate.Icon;
             if (!icon && candidate.Id == RecipeMethods.CraftingId) icon = NativeCraftingButtonSprite();
             if (TryDrawSprite(inner, icon, iconItem?.IconTint ?? Color.white)) continue;
-            if (candidate.Id == RecipeMethods.ContainerId && NeiSkin.TryIcon(inner, "container_contents")) continue;
             NeiSkin.RecipeTabLabel(rect, candidate.TabLabel, i == selected);
         }
         return selected;

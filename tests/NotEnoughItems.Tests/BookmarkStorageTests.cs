@@ -258,7 +258,9 @@ internal static class BookmarkStorageTests
         Call("Back");
         Check(ReferenceEquals(Field("_lookupData").GetValue(window), a) && Equals(Field("_recipeIndex").GetValue(window), 12) &&
             Equals(Field("_method").GetValue(window), RecipeMethods.ContainerId), "Return to the original snapshot, tab and grid position.");
-        Check(ModernityFrames.Find("container_contents") is { Width: 16, Height: 16 }, "The method needs a dedicated tab icon.");
+        var tab = ((Array)Call("GetRecipeMethods")!).GetValue(0)!;
+        Check(Equals(tab.GetType().GetProperty(nameof(RecipeMethod.TabIconItemId), Instance)!.GetValue(tab), "gravbag"),
+            "The restored container tab should use the gravity bag item icon.");
     }
 
     private static void CheckLocalDirectory()
