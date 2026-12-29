@@ -91,7 +91,7 @@ internal sealed partial class NeiWindow
         e.Use();
     }
 
-    private readonly Dictionary<RecipeIngredient, CatalogItem?> _requirementPreviews = new();
+    private readonly Dictionary<RecipeIngredient, IReadOnlyList<CatalogItem>> _requirementPreviews = new();
     private int _requirementPreviewRevision = -1;
 
     private CatalogItem? RequirementPreview(RecipeIngredient ingredient)
@@ -101,16 +101,12 @@ internal sealed partial class NeiWindow
             _requirementPreviewRevision = _catalog.Revision;
             _requirementPreviews.Clear();
         }
-        if (!_requirementPreviews.TryGetValue(ingredient, out var preview))
+        if (!_requirementPreviews.TryGetValue(ingredient, out var candidates))
         {
-            // This is only artwork, not a material allocation. The chain plan can leave
-            // a slot generic when neither inventory nor a producer supplies an item.
-            var matches = _catalog.GetMatchingItems(ingredient, includeBelowRequirement: true);
-            preview = matches.FirstOrDefault(candidate => candidate.Icon && ingredient.Matches(candidate)) ??
-                matches.FirstOrDefault(candidate => candidate.Icon);
-            _requirementPreviews.Add(ingredient, preview);
+            candidates = _catalog.GetMatchingItems(ingredient);
+            _requirementPreviews.Add(ingredient, candidates);
         }
-        return preview;
+        return candidates.Count == 0 ? null : candidates[RecipeGridLayout.CandidateIndex(_candidateCycleStep, candidates.Count)];
     }
 
     private void DrawItemSprite(Rect rect, string id, CatalogItem? item, string? fallback,
@@ -141,10 +137,15 @@ internal sealed partial class NeiWindow
         item is { Kind: CatalogItemKind.Item or CatalogItemKind.Liquid, IsVirtual: false } &&
         !id.StartsWith("recipe/", StringComparison.Ordinal);
 
-    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null)
+    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null, bool chain = false)
     {
         // Catalog, history and item bookmarks stay interactive beside the inspector.
         if (PlayerCamera.main && PlayerCamera.main.dragItem) return;
+        if (chain && bookmarkQuantity is double units)
+        {
+            if (button == 1 || units > 0) Status(NeiActions.GiveChainSlot(item, button, units));
+            return;
+        }
         if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, bookmarkQuantity,
                 out int amount, out var error, out int dropped, out bool submitted, out bool ivBag)) return;
         if (NeiDiagnostics.Enabled)

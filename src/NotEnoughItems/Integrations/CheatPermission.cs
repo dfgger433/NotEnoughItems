@@ -46,6 +46,7 @@ internal static class CheatPermission
     internal const int MaxItems = 64;
     private const int MaxIdLength = 128;
     private const byte GiveLiquid = MaxItems + 1;
+    private const byte GiveChain = GiveLiquid + 1;
     internal const int MaxPacketBytes = 1 + MaxItems * (1 + MaxIdLength);
 
     // Give packets consist only of a total item count, then length-prefixed
@@ -109,6 +110,45 @@ internal static class CheatPermission
             packet[2] != packet.Length - 3) return null;
         string id = Encoding.ASCII.GetString(packet, 3, packet[2]);
         return IsResourceId(id) ? (id, packet[1]) : null;
+    }
+
+    // A chain is a compact bill, never an array sized by the requested object count.
+    // Retain the same wire-size bound and keep old give and query messages distinct.
+    internal static byte[]? EncodeChain(IEnumerable<(string Id, int Amount, bool Liquid)> items)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.ASCII);
+        writer.Write(GiveChain);
+        foreach (var (id, amount, liquid) in items)
+        {
+            if (!IsResourceId(id) || amount < 1 || stream.Length + 6 + id.Length > MaxPacketBytes) return null;
+            writer.Write(liquid);
+            writer.Write(amount);
+            writer.Write((byte)id.Length);
+            writer.Write(Encoding.ASCII.GetBytes(id));
+        }
+        return stream.Length > 1 ? stream.ToArray() : null;
+    }
+
+    internal static List<(string Id, int Amount, bool Liquid)>? DecodeChain(byte[] packet)
+    {
+        if (packet.Length is < 8 or > MaxPacketBytes || packet[0] != GiveChain) return null;
+        var rows = new List<(string, int, bool)>();
+        int offset = 1;
+        while (offset < packet.Length)
+        {
+            if (packet.Length - offset < 7 || packet[offset] > 1) return null;
+            bool liquid = packet[offset++] == 1;
+            int amount = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(offset, 4));
+            offset += 4;
+            int length = packet[offset++];
+            if (amount < 1 || length is < 1 or > MaxIdLength || length > packet.Length - offset) return null;
+            string id = Encoding.ASCII.GetString(packet, offset, length);
+            if (!IsResourceId(id)) return null;
+            rows.Add((id, amount, liquid));
+            offset += length;
+        }
+        return rows;
     }
 
     private static bool IsResourceId(string? id)

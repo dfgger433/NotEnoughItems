@@ -48,21 +48,23 @@ internal static class MissingMaterialSpawnPolicy
     }
 
     // A null capacity provider means this session cannot deliver filled bottles.
-    internal static string? Build(Catalog catalog, BookmarkChainBalanceResult plan, int maximum, Func<float>? getBottleCapacity,
+    internal static string? Build(Catalog catalog, BookmarkChainBalanceResult plan, Func<float>? getBottleCapacity,
         Func<string, object[], string> text, out List<MissingMaterialSpawn> batch)
     {
         batch = new();
-        if (plan.Missing.Any(row => row.IsRequirement)) return text("chain.spawn.choose_material", Array.Empty<object>());
+        // Consumables are already net of upstream outputs. Retained tools also list
+        // copies produced inside the chain; only external copies should be given.
+        var inputs = plan.Inputs.Where(row => row.Quantity > row.PlannedSupply).ToArray();
+        if (inputs.Any(row => row.IsRequirement)) return text("chain.spawn.choose_material", Array.Empty<object>());
         if (plan.Diagnostics.Any(issue => issue.Code != BookmarkChainDiagnosticCode.MissingMaterial))
             return text("chain.spawn.invalid_plan", Array.Empty<object>());
-        if (plan.Missing.Count == 0) return text("chain.spawn.nothing_missing", Array.Empty<object>());
-        if (getBottleCapacity == null && plan.Missing.Any(row => row.IsLiquid))
+        if (inputs.Length == 0) return text("chain.spawn.nothing_missing", Array.Empty<object>());
+        if (getBottleCapacity == null && inputs.Any(row => row.IsLiquid))
             return text("chain.spawn.together_liquid", Array.Empty<object>());
 
         var prepared = new List<MissingMaterialSpawn>();
-        int remaining = maximum;
         float? bottleCapacity = null;
-        foreach (var rows in plan.Missing.GroupBy(row => row.ItemId, StringComparer.OrdinalIgnoreCase))
+        foreach (var rows in inputs.GroupBy(row => row.ItemId, StringComparer.OrdinalIgnoreCase))
         {
             bool liquid = rows.First().IsLiquid;
             var kind = liquid ? CatalogItemKind.Liquid : CatalogItemKind.Item;
@@ -70,14 +72,14 @@ internal static class MissingMaterialSpawnPolicy
                 return text("chain.spawn.unsupported_item", new object[] { rows.Key ?? string.Empty });
 
             // The summary retains only the first ingredient for each ID. Check each
-            // short slot so a later damaged-only slot cannot be masked by the first.
+            // external slot so a later damaged-only slot cannot be masked by the first.
             if (plan.Steps.SelectMany(step => step.Inputs).Any(input =>
                 string.Equals(input.ItemId, rows.Key, StringComparison.OrdinalIgnoreCase) &&
-                input.Quantity - input.AvailableQuantity > 1e-7 && input.Ingredient is { } ingredient &&
-                (!ingredient.Matches(item) || (!liquid && (ingredient.NoMaxCondition || !(ingredient.MinimumCondition <= 1f))))))
+                input.Quantity - input.PlannedSupply > 1e-7 && input.Ingredient is { } ingredient &&
+                (!ingredient.Matches(item) || (!liquid && !ingredient.AcceptsCondition(1f)))))
                 return text("chain.spawn.unsupported_item", new object[] { item.DisplayName });
 
-            double units = rows.Sum(row => row.Quantity);
+            double units = rows.Sum(row => row.Quantity - row.PlannedSupply);
             if (liquid)
             {
                 float capacity = bottleCapacity ??= getBottleCapacity!();
@@ -85,11 +87,9 @@ internal static class MissingMaterialSpawnPolicy
                     return text("actions.error.temporary_bottle_unavailable", Array.Empty<object>());
                 units /= capacity;
             }
-            // The cap counts physical objects, not mL. Every liquid bottle is full.
             double amount = Math.Ceiling(units);
-            if (!(amount >= 1 && amount <= remaining)) return text("chain.spawn.limit", new object[] { maximum });
+            if (!(amount >= 1 && amount <= int.MaxValue)) return text("chain.spawn.invalid_plan", Array.Empty<object>());
             prepared.Add(new MissingMaterialSpawn(item, (int)amount));
-            remaining -= (int)amount;
         }
         batch = prepared;
         return null;

@@ -353,7 +353,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal static ConfigEntry<bool> BindDebugSpawnMissingMaterials(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,
-        "Enable bookmark group spawning. Crafting chains spawn missing materials. Requires Cheat mode and permission.");
+        "Enable bookmark group spawning. Crafting chains spawn their full material bill. Requires Cheat mode and permission.");
 
     internal static ConfigEntry<bool> BindDebugRequireCraftingPanel(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugRequireCraftingPanel", false,

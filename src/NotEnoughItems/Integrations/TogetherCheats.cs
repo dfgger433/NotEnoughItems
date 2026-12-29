@@ -108,6 +108,18 @@ internal static class TogetherCheats
         return true;
     }
 
+    internal static bool SubmitChain(object? transport, Body body, byte[] packet, out int stowed, out bool submitted)
+    {
+        stowed = 0;
+        submitted = false;
+        if (_api is not { } api || Access(transport) == CheatAccess.Unavailable || _localPlayer is not { } player ||
+            api.Body(player) != body || CheatPermission.DecodeChain(packet) is not { } rows) return false;
+        if (_server) return DeliverChain(api, player, rows, remote: false, out stowed);
+        api.SendRequest(packet);
+        submitted = true;
+        return true;
+    }
+
     private static void RefreshSession(TogetherCheatApi api)
     {
         var transport = api.Transport;
@@ -136,7 +148,11 @@ internal static class TogetherCheats
         if (query) api.SendPermission(sender, true);
         else if (api.AllowsCheats(remote: true))
         {
-            try { Deliver(api, sender, packet, remote: true, out _); }
+            try
+            {
+                if (CheatPermission.DecodeChain(packet) is { } rows) DeliverChain(api, sender, rows, remote: true, out _);
+                else Deliver(api, sender, packet, remote: true, out _);
+            }
             catch (Exception error) { _log?.LogWarning($"NEI Together guest delivery failed: {error.GetBaseException().Message}"); }
         }
     }
@@ -189,6 +205,52 @@ internal static class TogetherCheats
         {
             if (!DeliverSolid(api, body, sources[id], remote, out bool leftOnGround)) return false;
             if (leftOnGround) dropped++;
+        }
+        return true;
+    }
+
+    private static bool DeliverChain(TogetherCheatApi api, object player, List<(string Id, int Amount, bool Liquid)> rows,
+        bool remote, out int stowed)
+    {
+        stowed = 0;
+        var world = WorldGeneration.world;
+        var body = api.Body(player);
+        if (!world || world.generatingWorld || world.cutsceneActive || !body || !body!.alive || !body.conscious ||
+            body.gameObject.scene != world.gameObject.scene || (remote && (!api.Loaded(player) || !api.CanRegisterWorldItem))) return false;
+
+        var prepared = new List<(SolidSpawn Source, int Amount, string? Liquid)>();
+        foreach (var row in rows)
+        {
+            if (row.Liquid)
+            {
+                if (!NeiActions.IsRegisteredLiquid(row.Id) || !api.SupportsLiquid(row.Id, remote) || !CanSpawnLiquidContainer()) return false;
+                prepared.Add((new SolidSpawn(LiquidContainerId), row.Amount, row.Id));
+            }
+            else if (ResolveSolid(api, row.Id, remote) is { } source) prepared.Add((source, row.Amount, null));
+            else return false;
+        }
+
+        NeiActions.MarkCheat(world);
+        foreach (var (source, amount, liquid) in prepared)
+        {
+            for (int i = 0; i < amount; i++)
+            {
+                var instance = source.ModFactory is { } create ? create(body.transform.position) : api.Spawn(source.NetworkId, body, give: false);
+                if (!instance) return false;
+                try
+                {
+                    if (!instance!.TryGetComponent<Item>(out var item) || (liquid != null && !TryFillBag(instance, liquid, out item)) ||
+                        (source.ModFactory != null && !CanPublishModItem(api, instance, source.NetworkId)) ||
+                        ((remote || source.ModFactory != null) && !api.RegisterWorldItem(instance))) return false;
+                    if (!NeiActions.TryStowCraftOutput(body, item)) return true;
+                    stowed++;
+                }
+                finally
+                {
+                    // A refused object must never become an extra ground drop.
+                    if (instance && !instance!.transform.IsChildOf(body.transform)) UnityEngine.Object.Destroy(instance);
+                }
+            }
         }
         return true;
     }

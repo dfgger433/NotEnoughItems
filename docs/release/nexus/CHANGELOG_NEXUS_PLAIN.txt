@@ -1,2 +1,2 @@
-Materials and tools now show required durability in the top-right corner of their slots, clear of counts, tool labels and shortage warnings. Hover for the full requirements.
-有耐久要求的材料和工具会在物品格右上角显示所需耐久百分比，避开数量、工具和缺料等标记。悬停可查看完整要求。
+Unpinned crafting chain ingredients and tools cycle through all eligible choices, with liquid volumes updated automatically. Chain spawning stops at inventory capacity instead of 64 items and gives the full bill regardless of stock.
+合成链中未指定的原料和工具会轮流显示所有可用候选，液体用量同步换算。合成链刷取不再限于 64 件，背包装不下时停止；整链按完整用量刷取，不扣除已有库存。

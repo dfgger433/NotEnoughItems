@@ -56,7 +56,7 @@ internal static class BookmarkParityTests
             ProductionKeepsVariantsOfDuplicateRecipes,
             ProductionDoesNotDoubleCountStock,
             CircularProductionReportsCycle,
-            MissingMaterialSpawnPolicyIsBoundedAndConservative,
+            ChainSpawnUsesFullExternalBill,
             OrdinaryGroupSpawnUsesSavedQuantities,
 #endif
         ];
@@ -1155,8 +1155,15 @@ internal static class BookmarkParityTests
         var stable = Cell(ordinary, false);
         Check(Displayed(stable, 1) == (strong.BrowseId, 100), "Non-display consumers of bookmark cells do not inherit the animation phase.");
         var chain = Cell(linked, true);
-        Check(Displayed(chain, 0) == (weak.BrowseId, 400) && Displayed(chain, 1) == (weak.BrowseId, 400), "Chain cells keep the planner's allocation.");
+        Check(Displayed(chain, 0) == (strong.BrowseId, 100) && Displayed(chain, 1) == (weak.BrowseId, 400) &&
+            Displayed(chain, 2) == (strong.BrowseId, 100), "Unpinned chain liquids rotate even when one is stocked.");
+        Check(Displayed(Cell(linked, false), 0) == (weak.BrowseId, 400), "Crafting retains its concrete stock allocation.");
         Check((string)save.Invoke(book, [null])! == saved, "Automatic cycling does not alter any saved bookmark fields.");
+        pin.Invoke(book, [linked, 0, strong.BrowseId]);
+        windowType.GetMethod("InvalidateBookmarkView", instance)!.Invoke(window, null);
+        var fixedChain = Cell(linked, true);
+        Check(Displayed(fixedChain, 0) == (strong.BrowseId, 100) && Displayed(fixedChain, 1) == (strong.BrowseId, 100),
+            "A saved chain selection freezes both the liquid and its batch volume.");
 
         pin.Invoke(book, [ordinary, 0, weak.Id]); // old raw-ID pin; its ID is also used by a solid
         string legacy = (string)save.Invoke(book, [null])!;
@@ -1413,7 +1420,7 @@ internal static class BookmarkParityTests
         Amount(production, "Missing", "item:part", 3);
     }
 
-    private static void MissingMaterialSpawnPolicyIsBoundedAndConservative()
+    private static void ChainSpawnUsesFullExternalBill()
     {
         const string oreId = "parity-spawn-ore";
         var catalog = new Catalog();
@@ -1422,14 +1429,14 @@ internal static class BookmarkParityTests
         object Plan(ProviderRecipe recipe, Dictionary<string, int>? carried = null, Dictionary<string, int>? nearby = null) => PlanCraft(catalog,
             Entries(BalanceEntry("item:" + recipe.Outputs[0].ItemId, 1, recipe)), 0, topUp: false,
             carried ?? new Dictionary<string, int>(), nearby: nearby);
-        string? CheckPlan(object plan, int maximum, out (string Id, int Amount)[] batch, Func<float>? getCapacity = null)
+        string? CheckPlan(object plan, out (string Id, int Amount)[] batch, Func<float>? getCapacity = null)
         {
             var policy = PluginType("MissingMaterialSpawnPolicy");
             var method = policy.GetMethod("Build", BindingFlags.Static | BindingFlags.NonPublic)!;
-            object?[] args = [catalog, plan, maximum, getCapacity,
+            object?[] args = [catalog, plan, getCapacity,
                 (Func<string, object[], string>)((key, _) => key), null];
             string? error = (string?)method.Invoke(null, args);
-            batch = ((IEnumerable)args[5]!).Cast<object>().Select(row =>
+            batch = ((IEnumerable)args[4]!).Cast<object>().Select(row =>
             {
                 var type = row.GetType();
                 var item = (CatalogItem)type.GetProperty("Item", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(row)!;
@@ -1441,10 +1448,12 @@ internal static class BookmarkParityTests
 
         var target = Recipe("spawn-target", [new RecipeIngredient(oreId, 2)], [new RecipeOutput("spawn-result")]);
         var plan = Plan(target);
-        Check(CheckPlan(plan, 64, out var batch) == null && batch.SequenceEqual(new[] { (oreId, 2) }),
-            "A concrete normally-conditioned shortage becomes one bounded spawn entry.");
-        Check(CheckPlan(plan, 1, out batch) == "chain.spawn.limit" && batch.Length == 0,
-            "A shortage over the action cap is rejected atomically.");
+        Check(CheckPlan(plan, out var batch) == null && batch.SequenceEqual(new[] { (oreId, 2) }),
+            "A concrete external input becomes one spawn entry.");
+        var bulk = Recipe("bulk", [new RecipeIngredient(oreId, 137)], [new RecipeOutput("bulk-result")]);
+        var stocked = Plan(bulk, new() { ["item:" + oreId] = 100 }, new() { ["item:" + oreId] = 37 });
+        Check(!Rows(stocked, "Missing").Any() && CheckPlan(stocked, out batch) == null && batch.SequenceEqual(new[] { (oreId, 137) }),
+            "Even a fully supplied chain gives the entire bill above 64, without crediting nearby or carried items.");
 
         var liquid = Recipe("spawn-liquid-target",
             [new RecipeIngredient(oreId, 2), new RecipeIngredient(fluidId, 1000, isLiquid: true),
@@ -1453,38 +1462,32 @@ internal static class BookmarkParityTests
         var nearby = new Dictionary<string, int> { [fluidKey] = 150 };
         var liquidPlan = Plan(liquid, carried, nearby);
         Amount(liquidPlan, "Missing", fluidKey, 1501);
-        Check(CheckPlan(liquidPlan, 64, out batch, () => 750f) == "chain.spawn.unsupported_item" && batch.Length == 0,
+        Check(CheckPlan(liquidPlan, out batch, () => 750f) == "chain.spawn.unsupported_item" && batch.Length == 0,
             "Do not guess a bottle for an unknown liquid or spawn the solids from the same batch.");
         catalog.RegisterItem(new CatalogItem(fluidId, "Spawn fluid", kind: CatalogItemKind.Liquid));
-        Check(CheckPlan(liquidPlan, 64, out batch, () => 750f) == null &&
+        Check(CheckPlan(liquidPlan, out batch, () => 750f) == null &&
             batch.Contains((oreId, 2)) && batch.Contains((fluidId, 3)) && batch.Length == 2,
-            "Aggregate a concrete liquid's remaining mL after carried and nearby stock and round up by the actual bottle capacity.");
-        nearby[fluidKey] = 151;
-        Check(CheckPlan(Plan(liquid, carried, nearby), 4, out batch, () => 750f) == null && batch.Contains((fluidId, 2)),
-            "An exact multiple fits in that many bottles, and bottles and solids share the same cap.");
-        Check(CheckPlan(liquidPlan, 4, out batch, () => 750f) == "chain.spawn.limit" && batch.Length == 0,
-            "A combined solid/liquid batch beyond the object cap is rejected atomically.");
-        Check(CheckPlan(liquidPlan, 64, out batch) == "chain.spawn.together_liquid" && batch.Length == 0,
-            "Together rejects a mixed batch without giving even the solids.");
+            "Aggregate the full liquid volume before rounding up to bottles.");
+        Check(CheckPlan(liquidPlan, out batch, () => 20f) == null && batch.Contains((fluidId, 93)),
+            "A mixed bill can include more than 64 containers.");
+        Check(CheckPlan(liquidPlan, out batch) == "chain.spawn.together_liquid" && batch.Length == 0,
+            "A session without liquid containers cannot partially deliver a mixed batch.");
         foreach (float badCapacity in new[] { 0f, -1f, float.NaN, float.PositiveInfinity })
-            Check(CheckPlan(liquidPlan, 64, out batch, () => badCapacity) == "actions.error.temporary_bottle_unavailable" && batch.Length == 0,
+            Check(CheckPlan(liquidPlan, out batch, () => badCapacity) == "actions.error.temporary_bottle_unavailable" && batch.Length == 0,
                 "An unusable bottle capacity must stop the entire batch.");
-        carried[fluidKey] = 1850;
-        Check(CheckPlan(Plan(liquid, carried), 3, out batch, () => 750f) == null && batch.Contains((fluidId, 1)),
-            "A positive shortage smaller than a bottle still gets one full bottle.");
         carried[fluidKey] = 1851;
-        Check(CheckPlan(Plan(liquid, carried), 64, out batch) == null && batch.SequenceEqual(new[] { (oreId, 2) }),
-            "Together may give solids when the required liquid is already present.");
+        Check(CheckPlan(Plan(liquid, carried), out batch, () => 750f) == null && batch.Contains((fluidId, 3)),
+            "Already having all the liquid does not remove it from the bill.");
 
         var generic = Recipe("spawn-generic-target", [new RecipeIngredient("", requiredTag: "unselected-tag")],
             [new RecipeOutput("spawn-generic-result")]);
-        Check(CheckPlan(Plan(generic), 64, out batch) == "chain.spawn.choose_material" && batch.Length == 0,
+        Check(CheckPlan(Plan(generic), out batch) == "chain.spawn.choose_material" && batch.Length == 0,
             "Unresolved generic requirements are not guessed or partially spawned.");
 
         var damagedOnly = new RecipeIngredient(oreId, 1, minimumCondition: .5f);
         typeof(RecipeIngredient).GetProperty("NoMaxCondition", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(damagedOnly, true);
         var damaged = Recipe("spawn-damaged-target", [damagedOnly], [new RecipeOutput("spawn-damaged-result")]);
-        Check(CheckPlan(Plan(damaged), 64, out batch) == "chain.spawn.unsupported_item" && batch.Length == 0,
+        Check(CheckPlan(Plan(damaged), out batch) == "chain.spawn.unsupported_item" && batch.Length == 0,
             "A spawned full-condition item cannot satisfy a damaged-only requirement.");
 
         var tool = Recipe("spawn-tool-target", [new RecipeIngredient(oreId, 1, isCatalyst: true)],
@@ -1492,8 +1495,8 @@ internal static class BookmarkParityTests
         var toolPlan = Plan(tool);
         Check(Rows(toolPlan, "Missing").Any(row => Property<string>(row, "ItemId") == "item:" + oreId),
             "A missing retained tool is reported as a spawnable external shortage.");
-        Check(CheckPlan(toolPlan, 64, out batch) == null && batch.SequenceEqual(new[] { (oreId, 1) }),
-            "A concrete retained tool shortage can be included in a bounded spawn batch.");
+        Check(CheckPlan(toolPlan, out batch) == null && batch.SequenceEqual(new[] { (oreId, 1) }),
+            "A concrete retained tool can be included in a chain bill.");
 
         const string hammerId = "spawn-quality-hammer";
         catalog.RegisterItem(new CatalogItem(hammerId, "Spawn hammer", qualities: [new CraftingQuality("hammering", 4)]));
@@ -1502,7 +1505,7 @@ internal static class BookmarkParityTests
             [new RecipeOutput("spawn-quality-tool-result")]);
         var qualityPlan = Plan(qualityTool);
         Amount(qualityPlan, "Missing", "item:" + hammerId, 1);
-        Check(CheckPlan(qualityPlan, 64, out batch) == null && batch.SequenceEqual(new[] { (hammerId, 1) }),
+        Check(CheckPlan(qualityPlan, out batch) == null && batch.SequenceEqual(new[] { (hammerId, 1) }),
             "A spawned retained tool is one copy; its quality amount is not a quantity of items.");
     }
 

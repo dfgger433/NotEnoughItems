@@ -9,7 +9,7 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private sealed class BookmarkCell(BookmarkBook.Entry entry, string id, int ingredient, double amount, string? multiplier,
-        Color? tint = null, Func<string>? details = null, BookmarkLiquidPreview? liquidPreview = null,
+        Color? tint = null, Func<string>? details = null, BookmarkPreview? preview = null,
         bool isNetProduct = false, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool isRequirement = false, bool isMissingItem = false)
     {
         internal BookmarkBook.Entry Entry { get; } = entry;
@@ -26,8 +26,8 @@ internal sealed partial class NeiWindow
 
         internal void UpdatePreview(int phase)
         {
-            if (liquidPreview == null) return;
-            (Id, Amount) = liquidPreview.At(phase);
+            if (preview == null) return;
+            (Id, Amount) = preview.At(phase);
         }
     }
 
@@ -35,7 +35,7 @@ internal sealed partial class NeiWindow
     private double? TrackedBookmarkQuantity(BookmarkCell cell) =>
         cell.Entry.ShowQuantity || _book.IsChainEnabled(_group, cell.Entry.Group) ? cell.Amount : null;
 
-    private sealed class BookmarkLiquidPreview((string Id, double Amount)[] candidates)
+    private sealed class BookmarkPreview((string Id, double Amount)[] candidates)
     {
         internal (string Id, double Amount) At(int phase) => candidates[RecipeGridLayout.CandidateIndex(phase, candidates.Length)];
     }
@@ -325,7 +325,7 @@ internal sealed partial class NeiWindow
             {
                 var current = line.Cells[col];
                 // Keep the row/cell identity (used by click and drag), but update the
-                // automatic liquid example and its volume together on repaint.
+                // automatic example and its quantity together on repaint.
                 if (repaint) current.UpdatePreview(_candidateCycleStep);
                 var slot = new Rect(rect.x + gutter + col * cell, y, cell - 1, cell - 1);
                 lastSlot = slot;

@@ -170,26 +170,44 @@ internal static class NeiActions
         Item.GlobalItems?.TryGetValue(id, out var info) == true && info is LiquidItemInfo bottle
             ? bottle.capacity : 0f;
 
-    private delegate string? PlanSpawn(Body body, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch);
+    private delegate string? PlanSpawn(Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch);
 
-    internal static string SpawnMissingMaterials(Catalog catalog, Func<Body, BookmarkChainBalanceResult> calculate) =>
-        SpawnBookmarkBatch(chain: true, (Body body, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
+    internal static string SpawnChainMaterials(Catalog catalog, Func<BookmarkChainBalanceResult> calculate) =>
+        SpawnBookmarkBatch(chain: true, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
         {
-            var plan = calculate(body);
-            var error = MissingMaterialSpawnPolicy.Build(catalog, plan, MaxGiveAmount, getBottleCapacity, Text, out batch);
+            var plan = calculate();
+            var error = MissingMaterialSpawnPolicy.Build(catalog, plan, getBottleCapacity, Text, out batch);
             if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=plan missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} steps={plan.Steps.Count} batch={batch.Count} error={NeiDiagnostics.Value(error)}");
+                NeiDiagnostics.CaptureAction("chain.spawn", $"phase=plan inputs={plan.Inputs.Count} diagnostics={plan.Diagnostics.Count} steps={plan.Steps.Count} batch={batch.Count} error={NeiDiagnostics.Value(error)}");
             return error;
         });
 
+    internal static string GiveChainSlot(CatalogItem item, int button, double quantity) =>
+        SpawnBookmarkBatch(chain: true, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
+        {
+            batch = new();
+            if (item.IsVirtual || item.Kind is not (CatalogItemKind.Item or CatalogItemKind.Liquid))
+                return Text("actions.error.entry_cannot_give");
+            double count = button == 1 ? 1 : quantity;
+            if (button != 1 && item.IsLiquid)
+            {
+                float capacity = getBottleCapacity!();
+                if (!float.IsFinite(capacity) || capacity <= 0f) return Text("actions.error.temporary_bottle_unavailable");
+                count /= capacity;
+            }
+            if (!(count > 0 && count <= int.MaxValue)) return Text("chain.spawn.invalid_plan");
+            batch.Add(new(item, (int)Math.Ceiling(count)));
+            return null;
+        }, singleSlot: true);
+
     internal static string SpawnGroupItems(Catalog catalog, Func<IEnumerable<(string Id, double Quantity)>> entries) =>
-        SpawnBookmarkBatch(chain: false, (Body _, Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
+        SpawnBookmarkBatch(chain: false, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
             MissingMaterialSpawnPolicy.BuildGroup(catalog, entries(), MaxGiveAmount, getBottleCapacity, Text, out batch));
 
-    private static string SpawnBookmarkBatch(bool chain, PlanSpawn plan)
+    private static string SpawnBookmarkBatch(bool chain, PlanSpawn plan, bool singleSlot = false)
     {
         string action = chain ? "chain.spawn" : "bookmark.spawn";
-        if (Plugin.Instance?.DebugSpawnMissingMaterials != true)
+        if (!singleSlot && Plugin.Instance?.DebugSpawnMissingMaterials != true)
         {
             if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction(action, "phase=stop reason=opt_in_required");
             return Text("chain.spawn.opt_in_required", Text("options.debug.spawn_missing_materials"));
@@ -209,10 +227,20 @@ internal static class NeiActions
         try
         {
             bool offline = session.Access == CheatAccess.Offline;
-            var error = plan(camera.body, offline ? GetTemporaryBottleCapacity : null, out var batch);
+            Func<float>? capacity = offline ? GetTemporaryBottleCapacity : chain ? () => LiquidContainerCapacity(TogetherCheats.LiquidContainerId) : null;
+            var error = plan(capacity, out var batch);
             if (error != null) return error;
             if (!offline)
             {
+                if (chain)
+                {
+                    var request = CheatPermission.EncodeChain(batch.Select(row => (row.Item.Id, row.Amount, row.Item.IsLiquid)));
+                    if (request == null) return Text("actions.error.invalid_multiplayer_item");
+                    if (!TogetherCheats.SubmitChain(session.Transport, camera.body, request, out int stowed, out bool sent))
+                        return Text("chain.spawn.partial", stowed, Text("actions.error.submit_failed"));
+                    if (sent) return Text("item.give_submitted");
+                    return Text(stowed < batch.Sum(row => (long)row.Amount) ? "chain.spawn.full" : "chain.spawn.complete", stowed);
+                }
                 var packet = CheatPermission.EncodeGive(batch.Select(row => (row.Item.Id, row.Amount)));
                 if (packet == null) return Text("actions.error.invalid_multiplayer_item");
                 foreach (var row in batch)
@@ -236,20 +264,21 @@ internal static class NeiActions
             int delivered = 0, dropped = 0;
             foreach (var (item, amount, prefabId, custom) in prepared)
             {
-                error = GiveOffline(camera, item, amount, prefabId, custom, out int given, out int left);
+                error = GiveOffline(camera, item, amount, prefabId, custom, out int given, out int left, inventoryOnly: chain);
                 delivered += given;
                 dropped += left;
-                if (error != null) return Text(action + ".partial", delivered, dropped, error);
+                if (error != null) return chain ? Text("chain.spawn.partial", delivered, error) : Text("bookmark.spawn.partial", delivered, dropped, error);
+                if (chain && given < amount) return Text("chain.spawn.full", delivered);
             }
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction(action, $"phase=complete batch={prepared.Count} delivered={delivered} dropped={dropped}");
-            return Text(action + ".complete", delivered, dropped);
+            return chain ? Text("chain.spawn.complete", delivered) : Text("bookmark.spawn.complete", delivered, dropped);
         }
         catch (Exception error)
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction(action, $"phase=exception type={NeiDiagnostics.Value(error.GetType().FullName)} message={NeiDiagnostics.Value(error.GetBaseException().Message)}");
-            LogFailure(chain ? "Spawn missing materials" : "Spawn bookmark group", error);
+            LogFailure(chain ? "Spawn chain items" : "Spawn bookmark group", error);
             return Text(action + ".failed");
         }
     }
@@ -319,23 +348,32 @@ internal static class NeiActions
         }
     }
 
+    // Count only accepted items. Do not allocate an array or attempt the rest of a
+    // potentially large chain request after the first placement refusal.
+    internal static void DeliverToCapacity(int requested, Func<int, bool> tryGive, out int delivered)
+    {
+        for (delivered = 0; delivered < requested; delivered++)
+            if (!tryGive(delivered)) break;
+    }
+
     private static string? GiveOffline(PlayerCamera camera, CatalogItem entry, int amount, string prefabId, bool custom,
-        out int delivered, out int dropped)
+        out int delivered, out int dropped, bool inventoryOnly = false)
     {
         var world = WorldGeneration.world;
         var body = camera.body;
         string itemId = entry.Id;
         GameObject? instance = null;
-        delivered = dropped = 0;
+        int leftNearby = 0;
+        delivered = 0;
         try
         {
             // Follow `spawn … player` in single-player without opening or writing to the console.
-            bool vanilla = UsesVanillaPickup(Plugin.Instance?.ItemSpawnMode ?? SpawnMode.Nei, entry.Kind);
+            bool vanilla = !inventoryOnly && UsesVanillaPickup(Plugin.Instance?.ItemSpawnMode ?? SpawnMode.Nei, entry.Kind);
             Vector2 playerPosition = vanilla ? (Vector2)body.transform.position : default;
             MarkCheat(world);
-            for (; delivered < amount; delivered++)
+            DeliverToCapacity(amount, index =>
             {
-                var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, delivered, vanilla);
+                var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, index, vanilla);
                 var compatibilityFactory = entry.CompatibilityFactory;
                 Item? item;
                 if (compatibilityFactory != null)
@@ -368,9 +406,15 @@ internal static class NeiActions
                         ammo.rounds = ammo.maxRounds;
                 }
 
-                if (!(vanilla ? TryVanillaPickup(body, item!) : TryStow(body, item!))) dropped++;
+                if (inventoryOnly && !TryStowCraftOutput(body, item!))
+                {
+                    UnityEngine.Object.Destroy(instance);
+                    return false;
+                }
+                if (!inventoryOnly && !(vanilla ? TryVanillaPickup(body, item!) : TryStow(body, item!))) leftNearby++;
                 instance = null; // This instance is now with the player or deliberately left nearby.
-            }
+                return true;
+            }, out delivered);
             return null;
         }
         catch (Exception error)
@@ -381,6 +425,7 @@ internal static class NeiActions
         }
         finally
         {
+            dropped = leftNearby;
             // Even a partially completed batch may already have changed the inventory.
             Plugin.Instance?.QueueInventoryRefresh(camera);
         }

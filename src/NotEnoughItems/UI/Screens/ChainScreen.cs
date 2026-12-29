@@ -336,11 +336,16 @@ internal sealed partial class NeiWindow
             var selected = SelectedRequirementCandidate(entry, requirement);
             string id = selected?.BrowseId ?? entry.Id;
             double amount = RequirementBookmarkAmount(entry, requirement, selected);
+            BookmarkPreview? reminder = null;
+            if (chain && previewCarried && selected == null && requirement is { MatchesAny: true } &&
+                _catalog.GetMatchingItems(requirement) is { Count: > 0 } matches)
+                reminder = new BookmarkPreview(matches.Select(item =>
+                    (item.BrowseId, RequirementBookmarkAmount(entry, requirement, item))).ToArray());
             yield return new BookmarkCell(entry, id, -1, amount, null,
                 tint: entry.IsRecipe ? BookmarkShortageTint : null,
                 details: entry.IsRecipe ? () => DescribeUnavailableProduct(L("chain.status.saved_recipe"), L("bookmark.saved_recipe_unavailable")) :
                     requirement != null ? () => BookmarkIngredientDetails(requirement) : null,
-                alert: entry.IsRecipe ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None,
+                preview: reminder, alert: entry.IsRecipe ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None,
                 isRequirement: entry.IsRequirement && selected == null);
             yield break;
         }
@@ -401,21 +406,20 @@ internal sealed partial class NeiWindow
                 ? SelectedBookmarkVariant(entry, index, ingredient, previewCarried && !chain) : ingredient.BrowseId);
             int copies = ingredient.IsCatalyst ? 1 : batches;
             double unit = ingredient.MatchesAny && !ingredient.IsLiquid ? 1 : ingredient.Amount;
-            BookmarkLiquidPreview? liquidPreview = null;
-            if (planned == null && ingredient is { MatchesAny: true, IsLiquid: true })
-            {
-                if (_catalog.TryGetItem(id, out var liquid)) unit = LiquidInputVolume(ingredient, liquid) ?? unit;
-                // The cyclic example is presentation only, never a craft allocation or a saved pin.
-                if (previewCarried && !chain)
-                {
-                    var candidates = DiagramAlternatives(recipe, index, ingredient).Eligible;
-                    string? pin = BookmarkVariantId(entry, index, ingredient);
-                    if (candidates.Count > 1 && !candidates.Any(candidate => SameId(candidate.BrowseId, pin)))
-                        liquidPreview = new BookmarkLiquidPreview(OrderedCandidates(recipe, index, candidates)
-                            .Select(candidate => (candidate.BrowseId, (LiquidInputVolume(ingredient, candidate) ?? unit) * copies)).ToArray());
-                }
-            }
+            if (planned == null && ingredient is { MatchesAny: true, IsLiquid: true } && _catalog.TryGetItem(id, out var liquid))
+                unit = LiquidInputVolume(ingredient, liquid) ?? unit;
             double amount = planned?.Quantity ?? (group.Length == 1 ? unit : group.Sum(slot => (double)recipe.Inputs[slot].Amount)) * copies;
+            // Only a saved choice pins the artwork. Inventory or a producer can select a
+            // concrete input for crafting without restricting the alternatives on display.
+            BookmarkPreview? preview = null;
+            if (previewCarried && ingredient.MatchesAny && (chain || ingredient.IsLiquid))
+            {
+                var candidates = DiagramAlternatives(recipe, index, ingredient).Eligible;
+                string? pin = BookmarkVariantId(entry, index, ingredient);
+                if (candidates.Count > 0 && !candidates.Any(candidate => SameId(candidate.BrowseId, pin)))
+                    preview = new BookmarkPreview(OrderedCandidates(recipe, index, candidates)
+                        .Select(candidate => (candidate.BrowseId, LiquidInputVolume(ingredient, candidate) * copies ?? amount)).ToArray());
+            }
             var inputAlert = BookmarkChainStatus.MaterialAlert(assessment);
             bool shortInput = inputAlert == BookmarkSlotAlert.Missing;
             Func<string>? details = null;
@@ -433,7 +437,7 @@ internal sealed partial class NeiWindow
             // A generic slot may draw an example icon even with no concrete allocation.
             bool isRequirement = assessment?.IsRequirement ?? (ingredient.MatchesAny &&
                 !SameId(BookmarkVariantId(entry, index, ingredient), id));
-            yield return new BookmarkCell(entry, id, index, amount, null, ChainSlotTint(inputAlert), details, liquidPreview,
+            yield return new BookmarkCell(entry, id, index, amount, null, ChainSlotTint(inputAlert), details, preview,
                 alert: inputAlert, isRequirement: isRequirement);
         }
     }
@@ -598,7 +602,7 @@ internal sealed partial class NeiWindow
         }
         if (!_orderMode && BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
         {
-            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell));
+            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), chain: _book.IsChainEnabled(_group, entry.Group));
             return;
         }
         if (entry.IsRecipe && button == 0)
@@ -883,7 +887,7 @@ internal sealed partial class NeiWindow
             ClearChainTip();
             // Shift holds the popup open; it is not the sidebar's lookup modifier here.
             if (ChainTipGiveItem(target.Id, target.Amount.IsRequirement, e.button, AltHeld(e), NeiActions.CanGive) is { } item)
-                GiveSlot(item, e.button, "chain.tooltip", target.Amount.Quantity);
+                GiveSlot(item, e.button, "chain.tooltip", target.Amount.Quantity, chain: true);
             else if (e.button != 0 || target.Entry is not { } entry || !OpenBookmarkRequirement(entry, target.Amount.IngredientIndex))
                 Lookup(target.Id, usage: e.button == 1);
             e.Use();

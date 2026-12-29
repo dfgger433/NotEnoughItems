@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -6,8 +7,7 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     /// <summary>
-    /// Ctrl+Shift+M: spawn the bookmarked quantities of a group, or the missing materials
-    /// of the selected crafting chain.
+    /// Ctrl+Shift+M: spawn saved group quantities or the chain's full external bill.
     /// </summary>
     internal bool HandleBookmarkSpawnMissing(Vector2 pointer)
     {
@@ -62,11 +62,38 @@ internal sealed partial class NeiWindow
             Status(L("chain.spawn.nothing_missing"));
             return;
         }
-        string result = NeiActions.SpawnMissingMaterials(_catalog, body => BookmarkChainBalance.PlanCraft(_catalog,
-            entries.Select(BalanceEntry).ToArray(), targetIndex: null, topUp: false,
-            NativeCraftStock.Quantities(body), PreferredMaterials, NativeCraftStock.Quantities(body, nearby: true)));
+        string result = NeiActions.SpawnChainMaterials(_catalog, () => ChainSpawnPlan(entries.Select(BalanceEntry).ToArray()));
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("chain.spawn", $"phase=result group={NeiDiagnostics.Value(group)} entries={entries.Length} message={NeiDiagnostics.Value(result)}");
         Status(result);
+    }
+
+    private BookmarkChainBalanceResult ChainSpawnPlan(BookmarkChainBalanceEntry[] entries)
+    {
+        // Even a stocked intermediate must expand to its raw materials. Resolve producers
+        // before choosing examples so we never replace a saved route with a preview.
+        BookmarkChainBalanceResult Plan() => BookmarkChainBalance.PlanCraft(_catalog, entries, null, false,
+            new Dictionary<string, int>(), PreferredMaterials);
+        var plan = Plan();
+        bool changed = false;
+        foreach (var step in plan.Steps)
+        {
+            var entry = entries[step.EntryIndex];
+            Dictionary<int, string>? choices = null;
+            foreach (var input in step.Inputs)
+            {
+                if (!input.IsRequirement || input.Ingredient is not { MatchesAny: true } ingredient) continue;
+                int slot = input.IngredientIndex;
+                var eligible = DiagramAlternatives(step.Recipe, slot, ingredient).Eligible;
+                if (CycleCandidate(step.Recipe, slot, eligible) is not { } candidate) continue;
+                choices ??= entry.PreferredIngredients?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? new();
+                choices[slot] = candidate.BrowseId;
+            }
+            if (choices == null) continue;
+            entries[step.EntryIndex] = new(entry.Id, entry.Quantity, entry.Recipe, entry.ShowRecipe, choices, entry.PreferredRecipe)
+                { SupplyOnly = entry.SupplyOnly };
+            changed = true;
+        }
+        return changed ? Plan() : plan;
     }
 }

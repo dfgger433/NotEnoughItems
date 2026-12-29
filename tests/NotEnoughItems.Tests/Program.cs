@@ -892,7 +892,7 @@ static void BookmarkShortcutHelp()
         "Ordinary bookmark groups advertise their own batch spawn action only when enabled.");
     Check(active.Contains("Right click: disable chain") && active.Contains("T: inspect the crafting tree") &&
         active.Contains("Hold Shift: pin totals and show steps") &&
-        active.Contains("Ctrl+Shift+M: spawn missing materials"), "Enabled chains retain shortcut help alongside their totals view.");
+        active.Contains("Ctrl+Shift+M: spawn all materials"), "Enabled chains retain shortcut help alongside their totals view.");
     Check(active.All(line => line.Count(character => character == ':') == 1) &&
         active.Contains("Alt+left click: ungroup without deleting") && active.Contains("Ctrl+right click: ungroup without deleting"),
         "Each gesture has a separate display row, even when two gestures do the same thing.");
@@ -903,7 +903,7 @@ static void BookmarkShortcutHelp()
     Check(page.Contains("右键：关闭未分组合成链") && page.Contains("Ctrl＋右键：切换整页合成链") &&
         page.Contains("Ctrl＋C：复制整页"), "Do not confuse ungrouped chain actions with entire-page actions.");
     Check(page.Contains("Shift＋C：制作未分组目标") && page.Contains("Ctrl＋Shift＋C：补齐未分组目标") &&
-        !page.Any(line => line.StartsWith("T：") || line.Contains("删除") || line.Contains("刷取缺失原料") || line.Contains("取料")),
+        !page.Any(line => line.StartsWith("T：") || line.Contains("删除") || line.Contains("刷取全部原料") || line.Contains("取料")),
         "Page crafting targets only the ungrouped lane; inspection, pulls, unbound actions and spawning are not shown.");
     var groupedOnly = BookmarkHelp.Rows(page: true, hasEntries: true, chain: true, crafting: true, chinese: false,
         bookmarkKey: "A", hasUngroupedEntries: false, showCraft: true);
@@ -913,7 +913,7 @@ static void BookmarkShortcutHelp()
         bookmarkKey: "Q", spawnMissingEnabled: true, showCraft: true).Split('\n');
     Check(backpack.Any(line => line.StartsWith("Shift+C:")) && backpack.Any(line => line.StartsWith("Ctrl+Shift+C:")) &&
         backpack.Contains("T: inspect the crafting tree") && backpack.Contains("V: show pull list") &&
-        backpack.Contains("Ctrl+Shift+M: spawn missing materials"), "Backpack craft hints coexist with non-production actions.");
+        backpack.Contains("Ctrl+Shift+M: spawn all materials"), "Backpack craft hints coexist with non-production actions.");
     Check(active.Contains("V: show pull list") && active.Contains("Shift+V: show pull list after carried stock") &&
         active.Contains("Ctrl+L or Ctrl+Shift+L: share group to clipboard") && !active.Any(line => line.StartsWith("Shift+C:")),
         "Use real pull and share shortcuts outside the crafting menu.");
@@ -1178,6 +1178,13 @@ static void MultiplayerGivePackets()
     Check(CheatPermission.EncodeGive([("rope", 0)]) == null && CheatPermission.EncodeGive([("rope", 64), ("cloth", 1)]) == null,
         "The aggregate item cap applies to both single- and mixed-item batches.");
     Check(CheatPermission.DecodeGive([0]) is { Length: 0 }, "A permission query contains no item IDs.");
+    var chainPacket = CheatPermission.EncodeChain([("ore", 129, false), ("water", 70, true)])!;
+    Check(CheatPermission.DecodeChain(chainPacket)?.SequenceEqual(new[] { ("ore", 129, false), ("water", 70, true) }) == true &&
+        CheatPermission.DecodeGive(chainPacket) == null && CheatPermission.DecodeLiquid(chainPacket) == null,
+        "A typed chain bill preserves quantities above 64 without expanding them into one ID per item.");
+    Check(CheatPermission.DecodeChain(chainPacket[..^1]) == null && CheatPermission.DecodeChain([0]) == null &&
+        CheatPermission.EncodeChain([("ore", 0, false)]) == null && CheatPermission.EncodeChain([("../ore", 1, true)]) == null,
+        "Incomplete chain bills, zero counts and invalid IDs are rejected before delivery.");
     foreach (byte[] malformed in new byte[][] { [], [0, 1], [65], [1, 0], [1, 2, (byte)'a'], [1, 1, 255], [1, 1, (byte)'a', 0], new byte[CheatPermission.MaxPacketBytes + 1] })
         Check(CheatPermission.DecodeGive(malformed) == null, "Truncated, oversized, non-ASCII and trailing payload data is rejected.");
 
@@ -1443,6 +1450,8 @@ static void ChainCheatClicks()
     var solid = new CatalogItem(sharedId, tags: [tag]);
     var liquid = new CatalogItem(sharedId, kind: CatalogItemKind.Liquid);
     foreach (var item in new[] { output, byproduct, solid, liquid }) catalog.RegisterItem(item);
+    var alternative = new CatalogItem("chain-alternative", tags: [tag]);
+    catalog.RegisterItem(alternative);
     var recipe = new ProviderRecipe("test.chain.give", "test.work",
         [new RecipeIngredient(sharedId), new RecipeIngredient(sharedId, 25, isLiquid: true), new RecipeIngredient("", requiredTag: tag)],
         [new RecipeOutput("result", 1), new RecipeOutput("byproduct", 2)]);
@@ -1486,6 +1495,14 @@ static void ChainCheatClicks()
     }
     Check(chainCells.Length == 5 && BookmarkItem(chainCells[^1]) == null && BookmarkItem(chainCells[^1], button: 1) == null,
         "An unresolved tag input may show an example icon but does not give it.");
+    string Preview(object cell, int phase)
+    {
+        cell.GetType().GetMethod("UpdatePreview", instance)!.Invoke(cell, [phase]);
+        return (string)cell.GetType().GetProperty("Id", instance)!.GetValue(cell)!;
+    }
+    var cycle = Enumerable.Range(0, 3).Select(phase => Preview(chainCells[^1], phase)).ToArray();
+    Check(cycle[0] == cycle[2] && cycle.ToHashSet().SetEquals([solid.BrowseId, alternative.BrowseId]),
+        "Unselected solid inputs cycle through every eligible item and wrap around.");
     Check(PopupItem(solid.BrowseId, requirement: true) == null && PopupItem(solid.BrowseId, alt: true) == null &&
         PopupItem(solid.BrowseId, canGive: false) == null && PopupItem(solid.BrowseId, button: 2) == null && PopupItem("item:missing") == null,
         "The popup rejects unresolved requirements, Alt, unauthorized sessions, middle clicks and missing items.");
@@ -1493,6 +1510,8 @@ static void ChainCheatClicks()
     bookType.GetMethod("SetVariant", instance)!.Invoke(book, [entry, 2, solid.BrowseId]);
     windowType.GetMethod("InvalidateBookmarkView", instance)!.Invoke(window, null);
     var selected = Cells()[^1];
+    Check(Preview(selected, 0) == solid.BrowseId && Preview(selected, 1) == solid.BrowseId,
+        "An explicit alternative stays fixed across candidate phases.");
     Check(ReferenceEquals(BookmarkItem(selected), solid) && BookmarkItem(selected, shift: true) == null,
         "An explicitly selected alternative is a concrete item; Shift still reaches the candidate lookup.");
 
@@ -1509,6 +1528,15 @@ static void SharedSlotGiveAmount()
 {
     var actions = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiActions", throwOnError: true)!;
     var slotAmount = actions.GetMethod("SlotGiveAmount", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+    var deliver = actions.GetMethod("DeliverToCapacity", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+    foreach (var (requested, room) in new[] { (137, 137), (137, 86), (int.MaxValue, 0) })
+    {
+        int attempts = 0;
+        object?[] args = [requested, (Func<int, bool>)(_ => attempts++ < room), null];
+        deliver.Invoke(null, args);
+        Check((int)args[2]! == room && attempts == (room < requested ? room + 1 : requested),
+            "Stop at the first inventory refusal without counting it or cutting off at 64.");
+    }
     int Amount(int button, int value) => (int)slotAmount.Invoke(null, [button, value])!;
     for (int count = 1; count <= 64; count++)
         Check(Amount(0, count) == count && Amount(1, count) == 1, "Left gives the selected count; right gives one.");

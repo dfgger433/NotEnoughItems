@@ -4,6 +4,18 @@
 
 ---
 
+## 0.5.16
+
+### English
+
+- Unpinned crafting chain ingredients and tools cycle through all eligible choices. Pin a choice to keep it visible. Liquid volumes update with each choice.
+- Chain spawning now stops at inventory capacity instead of 64 items. Spawning a whole chain gives the full materials and tools even when you already have enough.
+
+### 中文
+
+- 合成链中未指定的原料和工具会轮流显示所有可用候选，指定后固定显示。切换液体时会同步换算用量。
+- 合成链刷取不再限于 64 件，背包装不下时停止。整链刷取按完整用量发放原料和工具，即使已有足够库存也能再次刷取。
+
 ## 0.5.15
 
 ### English
