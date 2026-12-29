@@ -77,6 +77,7 @@ try {
     $fakeState = @{
         Existing = $false; Payload = $null; Uploads = @(); Calls = [System.Collections.Generic.List[string]]::new()
         Failures = @{}; Delays = [System.Collections.Generic.List[int]]::new(); LoseCreateResponse = $false
+        TagCommit = $target; Uploaded = @{}; LoseUploadResponse = $false
     }
     function Start-Sleep([int]$Seconds) {
         $fakeState.Delays.Add($Seconds)
@@ -87,6 +88,7 @@ try {
         $fakeState.Calls.Add($joined)
         $global:LASTEXITCODE = 0
         $operation = switch -Regex ($joined) {
+            '^api repos/.+/git/ref/tags/' { 'tag' }
             '^api repos/.+/releases/tags/' { 'lookup' }
             '^api --method POST ' { 'create' }
             '^api --method PATCH ' { 'update' }
@@ -96,6 +98,13 @@ try {
         if ($fakeState.Failures.ContainsKey($operation) -and $fakeState.Failures[$operation].Count -gt 0) {
             $global:LASTEXITCODE = 1
             return $fakeState.Failures[$operation].Dequeue()
+        }
+        if ($operation -eq 'tag') {
+            if (-not $fakeState.Existing) {
+                $global:LASTEXITCODE = 1
+                return 'gh: Not Found (HTTP 404)'
+            }
+            return (@{ object = @{ type = 'commit'; sha = $fakeState.TagCommit } } | ConvertTo-Json -Compress)
         }
         if ($joined -eq 'api repos/example/not-enough-items/releases/tags/v1.2.3') {
             if ($fakeState.Existing) {
@@ -109,26 +118,33 @@ try {
         }
         if ($joined -match '^api --method (POST|PATCH) repos/example/not-enough-items/releases(?:/\d+)? --input (.+)$') {
             $fakeState.Payload = Get-Content -LiteralPath $Matches[2] -Raw | ConvertFrom-Json
-            if ($Matches[1] -eq 'POST' -and $fakeState.LoseCreateResponse) {
+            if ($Matches[1] -eq 'POST') {
                 $fakeState.Existing = $true
-                $global:LASTEXITCODE = 1
-                return 'Post "https://api.github.com/repos/example/not-enough-items/releases": EOF'
+                if ($fakeState.LoseCreateResponse) {
+                    $global:LASTEXITCODE = 1
+                    return 'Post "https://api.github.com/repos/example/not-enough-items/releases": EOF'
+                }
             }
             $state = @{ id = 77; tag_name = 'v1.2.3'; name = $fakeState.Payload.name; draft = $fakeState.Payload.draft; prerelease = $fakeState.Payload.prerelease; body = $fakeState.Payload.body; html_url = 'https://example.invalid/release' }
             return ($state | ConvertTo-Json -Compress)
         }
         if ($ghArgs[0] -eq 'release' -and $ghArgs[1] -eq 'upload') {
-            $fakeState.Uploads = @($ghArgs)
+            $fakeState.Uploads += ,$ghArgs
+            $file = Get-Item -LiteralPath $ghArgs[3]
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $fakeState.Uploaded[$file.Name] = @{ name = $file.Name; size = $file.Length; state = 'uploaded'; digest = "sha256:$hash" }
+            if ($fakeState.LoseUploadResponse) {
+                $fakeState.LoseUploadResponse = $false
+                $global:LASTEXITCODE = 1
+                return 'Post: EOF'
+            }
             return 'uploaded'
         }
         if ($joined -eq 'api repos/example/not-enough-items/releases/77') {
             $state = @{
                 id = 77; tag_name = 'v1.2.3'; name = $fakeState.Payload.name; draft = $fakeState.Payload.draft
                 prerelease = $fakeState.Payload.prerelease; body = $fakeState.Payload.body; html_url = 'https://example.invalid/release'
-                assets = @(
-                    @{ name = 'NotEnoughItems-1.2.3.zip' },
-                    @{ name = 'NotEnoughItems-1.2.3.zip.sha256' }
-                )
+                assets = @($fakeState.Uploaded.Values)
             }
             return ($state | ConvertTo-Json -Depth 4 -Compress)
         }
@@ -142,8 +158,9 @@ try {
     if ($fakeState.Payload.target_commitish -ne $target -or $fakeState.Payload.body -notmatch 'Publish releases automatically') {
         throw 'New release payload is missing the target commit or changelog notes.'
     }
-    if (($fakeState.Uploads -join '|') -notmatch 'release\|upload\|v1\.2\.3\|.*NotEnoughItems-1\.2\.3\.zip\|.*\.sha256\|--repo\|example/not-enough-items\|--clobber') {
-        throw 'Release assets were not uploaded with overwrite enabled.'
+    if ($fakeState.Uploads.Count -ne 2 -or $fakeState.Uploaded.Count -ne 2 -or
+        @($fakeState.Uploads | Where-Object { $_.Count -eq 7 -and $_[-1] -eq '--clobber' }).Count -ne 2) {
+        throw 'Release assets must be uploaded separately with overwrite enabled.'
     }
 
     $fakeState.Existing = $true
@@ -155,16 +172,18 @@ try {
     if ($fakeState.Payload.draft -or -not $fakeState.Payload.make_latest -or -not ($fakeState.Calls -match '^api --method PATCH ')) {
         throw 'Existing releases must be updated in place, made public and marked latest.'
     }
+    if ($fakeState.Calls -match '^release upload ') { throw 'An intact upload must not be replaced on rerun.' }
     Write-Output 'PASS public release create and update payloads'
 
     $lookupEof = 'Get "https://api.github.com/repos/example/not-enough-items/releases/tags/v1.2.3": EOF'
     $fakeState.Existing = $false
+    $fakeState.Uploaded.Clear()
     $fakeState.Calls.Clear()
     $fakeState.Failures = @{
         lookup = [Collections.Generic.Queue[string]]::new([string[]]@($lookupEof, 'unexpected EOF'))
         create = [Collections.Generic.Queue[string]]::new([string[]]@('Post: EOF'))
         upload = [Collections.Generic.Queue[string]]::new([string[]]@('Post: EOF'))
-        verify = [Collections.Generic.Queue[string]]::new([string[]]@('Get: EOF'))
+        verify = [Collections.Generic.Queue[string]]::new([string[]]@('gh: Service Unavailable (HTTP 503)'))
     }
     & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
     if (($fakeState.Delays -join ',') -ne '2,4,2,2,2' -or @($fakeState.Calls -match '^api --method POST ').Count -ne 2) {
@@ -172,6 +191,7 @@ try {
     }
 
     $fakeState.LoseCreateResponse = $true
+    $fakeState.Existing = $false
     $fakeState.Delays.Clear()
     $fakeState.Calls.Clear()
     & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
@@ -180,6 +200,26 @@ try {
         throw 'A lost creation response must recover the release by tag, without a second POST.'
     }
     $fakeState.LoseCreateResponse = $false
+
+    $fakeState.Uploaded['NotEnoughItems-1.2.3.zip'].state = 'starter'
+    $fakeState.LoseUploadResponse = $true
+    $fakeState.Delays.Clear()
+    $fakeState.Calls.Clear()
+    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
+    if (($fakeState.Delays -join ',') -ne '2' -or @($fakeState.Calls -match '^release upload ').Count -ne 1) {
+        throw 'A partial upload must be repaired; a lost upload response must not replace the successful asset.'
+    }
+
+    $fakeState.TagCommit = '0' * 40
+    $fakeState.Calls.Clear()
+    try {
+        & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+        throw 'A release targeting a different commit unexpectedly proceeded.'
+    } catch {
+        if ($_.Exception.Message -notlike 'Remote tag * does not point at *') { throw }
+    }
+    if ($fakeState.Calls.Count -ne 1) { throw 'A mismatched remote tag must fail before any release changes.' }
+    $fakeState.TagCommit = $target
 
     $fakeState.Delays.Clear()
     $fakeState.Failures.update = [Collections.Generic.Queue[string]]::new([string[]]@('Patch: EOF'))
@@ -195,7 +235,7 @@ try {
     } catch {
         if ($_.Exception.Message -notlike "*Could not read the existing GitHub Release*${lookupEof}") { throw }
     }
-    if (($fakeState.Delays -join ',') -ne '2,4,8' -or $fakeState.Calls.Count -ne 4) {
+    if (($fakeState.Delays -join ',') -ne '2,4,8' -or @($fakeState.Calls -match '^api repos/.+/releases/tags/').Count -ne 4) {
         throw 'Persistent EOF must fail after exactly three retries.'
     }
 
@@ -208,8 +248,8 @@ try {
     } catch {
         if ($_.Exception.Message -notmatch 'HTTP 401') { throw }
     }
-    if ($fakeState.Delays.Count -ne 0 -or $fakeState.Calls.Count -ne 1) { throw 'HTTP 401 must fail without retries.' }
-    Write-Output 'PASS EOF retry, backoff limits, and recovery after lost creation response'
+    if ($fakeState.Delays.Count -ne 0 -or @($fakeState.Calls -match '^api repos/.+/releases/tags/').Count -ne 1) { throw 'HTTP 401 must fail without retries.' }
+    Write-Output 'PASS network retry, remote tag guarding, and recovery after lost create/upload responses'
     $fixtureSucceeded = $true
 } finally {
     $env:GH_TOKEN = $savedToken

@@ -28,9 +28,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out the release commit
+        id: release-checkout
+        continue-on-error: true
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Retry checkout after an initial failure
+        if: steps.release-checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Build, test and package
         shell: pwsh

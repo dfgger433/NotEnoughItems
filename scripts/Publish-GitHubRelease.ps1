@@ -118,16 +118,18 @@ function Invoke-PublishCommand {
         if ($AllowNotFound -and $message -match '\bHTTP 404\b') {
             return $null
         }
-        if ($attempt -ge $retryDelays.Count -or $message -notmatch '(?m)(?:^|[ :\t])(?:unexpected[ \t]+)?EOF[ \t]*\r?$') {
-            throw "$FailureMessage (gh exit $exitCode).`n$message"
+        $transient = $message -match '\bHTTP (?:408|429|500|502|503|504)\b|(?m)(?:^|[ :\t])(?:unexpected[ \t]+)?EOF[ \t]*\r?$|connection reset|connection timed out|i/o timeout|TLS handshake timeout|context deadline exceeded'
+        if ($transient -and $attempt -lt $retryDelays.Count) {
+            $delay = $retryDelays[$attempt]
+            Write-Warning "$FailureMessage (temporary network or GitHub API failure). Retrying in $delay seconds."
+            Start-Sleep -Seconds $delay
         }
-
-        $delay = $retryDelays[$attempt]
-        Write-Warning "$FailureMessage (GitHub CLI EOF). Retrying in $delay seconds."
-        Start-Sleep -Seconds $delay
-        if ($CheckBeforeRetry) {
+        if ($CheckBeforeRetry -and ($transient -or $message -match '\bHTTP 422\b')) {
             $recovered = & $CheckBeforeRetry
             if ($null -ne $recovered) { return $recovered }
+        }
+        if (-not $transient -or $attempt -ge $retryDelays.Count) {
+            throw "$FailureMessage (gh exit $exitCode).`n$message"
         }
     }
 }
@@ -135,6 +137,33 @@ function Invoke-PublishCommand {
 function Get-ExistingReleaseJson([string]$repo, [string]$tag) {
     Invoke-PublishCommand -FailureMessage "Could not read the existing GitHub Release $tag" `
         -Arguments @('api', "repos/$repo/releases/tags/$tag") -AllowNotFound
+}
+
+function Assert-RemoteTag([switch]$AllowMissing) {
+    $json = Invoke-PublishCommand -FailureMessage "Could not read the remote tag $tag" `
+        -Arguments @('api', "repos/$Repository/git/ref/tags/$tag") -AllowNotFound:$AllowMissing
+    if ($null -eq $json -and $AllowMissing) { return }
+    $object = (ConvertFrom-Json -InputObject $json).object
+    for ($depth = 0; $object.type -eq 'tag' -and $depth -lt 5; $depth++) {
+        if ($object.sha -notmatch '^[0-9a-f]{40}$') { throw "Invalid tag object for $tag." }
+        $annotated = Invoke-PublishCommand -FailureMessage "Could not resolve the annotated tag $tag" `
+            -Arguments @('api', "repos/$Repository/git/tags/$($object.sha)") | ConvertFrom-Json
+        $object = $annotated.object
+    }
+    if ($object.type -ne 'commit' -or $object.sha -ne $Target) {
+        throw "Remote tag $tag does not point at $Target. Refusing to publish or replace assets for another commit."
+    }
+}
+
+function Get-ReleaseById {
+    Invoke-PublishCommand -FailureMessage "Could not read GitHub Release $tag ($releaseId)" `
+        -Arguments @('api', "repos/$Repository/releases/$releaseId") | ConvertFrom-Json
+}
+
+function Test-UploadedAsset($Release, [string]$Name, [long]$Size, [string]$Digest) {
+    return @($Release.assets | Where-Object {
+        $_.name -ceq $Name -and $_.state -eq 'uploaded' -and $_.size -eq $Size -and $_.digest -eq $Digest
+    }).Count -eq 1
 }
 
 $version = Get-ProjectVersion
@@ -170,14 +199,12 @@ if ($PrepareOnly) {
 Assert-PublishPrerequisites
 $Target = $Target.ToLowerInvariant()
 
-$tagCommit = & git -C $ProjectRoot rev-parse --verify --quiet "refs/tags/$tag^{commit}" 2>$null
-if ($LASTEXITCODE -eq 0) {
-    $tagCommit = ($tagCommit | Select-Object -First 1).Trim().ToLowerInvariant()
-    if ($tagCommit -ne $Target) {
-        throw "Tag $tag already points to $tagCommit, not $Target. Bump the version instead of moving a published release tag."
-    }
+$checkout = & git -C $ProjectRoot rev-parse --verify HEAD
+if ($LASTEXITCODE -ne 0 -or $checkout -ne $Target) {
+    throw "The release checkout does not match the target commit $Target."
 }
 
+Assert-RemoteTag -AllowMissing
 $existing = Get-ExistingReleaseJson $Repository $tag
 if ($null -ne $existing) { $existing = ConvertFrom-Json -InputObject $existing }
 $payloadPath = Join-Path $OutputDirectory 'release-payload.json'
@@ -202,6 +229,7 @@ if ($null -eq $existing) {
     $release = $createdOutput | ConvertFrom-Json
     $action = 'Created'
 } else {
+    Assert-RemoteTag
     $release = $existing
     $payload = [ordered]@{
         name        = $title
@@ -222,21 +250,32 @@ if ($releaseId -notmatch '^\d+$') {
     throw 'GitHub did not return a numeric release id.'
 }
 
-$uploadArgs = @('release', 'upload', $tag) + $assets + @('--repo', $Repository, '--clobber')
-Invoke-PublishCommand -FailureMessage "Could not upload the release assets for $tag" -Arguments $uploadArgs | Out-Null
+Assert-RemoteTag
+$state = Get-ReleaseById
+$expectedAssets = foreach ($path in $assets) {
+    $file = Get-Item -LiteralPath $path
+    $digest = 'sha256:' + (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    [pscustomobject]@{ Path = $path; Name = $file.Name; Size = $file.Length; Digest = $digest }
+}
+foreach ($asset in $expectedAssets) {
+    if (Test-UploadedAsset $state $asset.Name $asset.Size $asset.Digest) { continue }
+    $uploadArgs = @('release', 'upload', $tag, $asset.Path, '--repo', $Repository, '--clobber')
+    Invoke-PublishCommand -FailureMessage "Could not upload $($asset.Name) for $tag" -Arguments $uploadArgs `
+        -CheckBeforeRetry {
+            if (Test-UploadedAsset (Get-ReleaseById) $asset.Name $asset.Size $asset.Digest) { return 'Already uploaded' }
+        } | Out-Null
+}
 
-$published = Invoke-PublishCommand -FailureMessage "Could not verify the published GitHub Release $tag" `
-    -Arguments @('api', "repos/$Repository/releases/$releaseId") | ConvertFrom-Json
+$published = Get-ReleaseById
 if ($published.tag_name -ne $tag -or $published.name -ne $title -or $published.draft -ne $false -or $published.prerelease -ne $false) {
     throw "GitHub Release $tag was not saved as the expected public, non-prerelease release."
 }
 if ((([string]$published.body).TrimEnd()) -ne $notes.TrimEnd()) {
     throw "GitHub Release $tag does not contain the expected release notes from docs/CHANGELOG.md."
 }
-$assetNames = @($published.assets | ForEach-Object { $_.name })
-foreach ($asset in $assets) {
-    if ((Split-Path -Leaf $asset) -cnotin $assetNames) {
-        throw "GitHub Release $tag is missing the uploaded asset $(Split-Path -Leaf $asset)."
+foreach ($asset in $expectedAssets) {
+    if (-not (Test-UploadedAsset $published $asset.Name $asset.Size $asset.Digest)) {
+        throw "GitHub Release $tag is missing a verified upload of $($asset.Name)."
     }
 }
 

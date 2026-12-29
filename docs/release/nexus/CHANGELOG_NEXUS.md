@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.11
+
+### English
+
+- GitHub releases now retry temporary network and service errors and verify uploaded checksums to resume interrupted uploads without replacing intact files.
+
+### 中文
+
+- 自动发布遇到短暂断网或 GitHub 服务错误时会重试。附件上传中断后会核对远端校验值，只补传缺失或不完整的文件。
+
 ## 0.9.10
 
 ### English
