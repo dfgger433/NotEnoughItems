@@ -124,13 +124,14 @@ internal sealed partial class NeiWindow
                 {
                     _catalog.TryGetItem(n.Amount.ItemId, out var item);
                     DrawItemSprite(icon, n.Amount.ItemId, item, card.Title, n.Amount.Ingredient, liquid: n.Amount.IsLiquid);
-                    // The tree paints its own count across the lower half of the node.
-                    NeiSkin.SlotLabels(new Rect(icon.x, icon.y, icon.width, icon.height * .5f), n.Amount.Ingredient);
+                    // Use the request frame's inner width; the icon alone is only 16px at 1x.
+                    if (card.Condition is { } condition)
+                        NeiSkin.PlanCondition(SlotConditionLayout.PlanTree(frame, icon, z), condition, TextAnchor.UpperRight);
                     if (canvas.Folded.Contains(i)) NeiSkin.TreeFrame(new Rect(icon.x + 3*z, icon.y + 19*z, 4*z, 4*z), "plan_tree_folded", Color.white);
                     var itemHit = RecipeListLayout.VisibleHit(frame, viewport, viewport.position);
                     RegisterPlanItemTarget(itemHit, item?.BrowseId, PropertyQuery(n.Amount.Ingredient), bookmark,
                         n.Amount.IsRequirement ? null : n.Amount.ItemId);
-                    if (hit == i) ItemHover(itemHit, card.Title, item, card.Note, ingredient: n.Amount.Ingredient);
+                    if (hit == i) HoverPlanItem(itemHit, card, item);
                 }
                 else
                 {

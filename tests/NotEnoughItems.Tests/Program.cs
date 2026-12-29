@@ -340,6 +340,16 @@ static void IngredientDurability()
     Check(SlotConditionLayout.Format(0, null) == null && SlotConditionLayout.Format(.375f, null) == "≥37.5%" &&
         SlotConditionLayout.Format(1, null) == "≥100%" && SlotConditionLayout.Format(0, .991f) == "<99.1%" &&
         SlotConditionLayout.Format(.5f, .9f) == "50–<90%", "Keep inclusive minima and strict repair limits distinct.");
+    foreach (float size in new[] { 23f, 29f, 44f })
+    {
+        var card = new Rect(10, -22, 130, 64);
+        var (icon, caption) = SlotConditionLayout.PlanMaterial(card, size);
+        Check(caption.yMin >= card.y && caption.yMax <= icon.y && icon.yMax <= card.yMax &&
+            caption.xMax <= card.xMax && caption.width >= 50 && caption.height >= 14,
+            "The plan percentage has a separate line clear of the icon and shortage marker.");
+    }
+    var tree = SlotConditionLayout.PlanTree(new Rect(5, 5, 24, 24), new Rect(8, 8, 16, 16), 1);
+    Check(tree.width == 22 && tree.height == 10 && tree.yMax == 16, "Default tree zoom uses frame space above the quantity.");
     foreach (float side in new[] { 16f, 20.7f, 29f, 32f, 48f })
     {
         var slot = new Rect(30, -12.5f, side, side);

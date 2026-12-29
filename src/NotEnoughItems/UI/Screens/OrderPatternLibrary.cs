@@ -298,8 +298,10 @@ internal sealed partial class NeiWindow
             OrderTerminalSkin.Badge(rect, u, stock.Fit(value => value.Length <= 5), row.IsLiquid);
         else if (!management) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
         if (!hover) return;
-        string info = L("order.stock", stock.FullText) + "\n" + row.Recipe!.Name + "\n" +
-            L(management ? "order.manage_cell_hint" : "order.cell_hint");
+        string info = L("order.stock", stock.FullText) + "\n" + row.Recipe!.Name;
+        var conditions = OrderConditions(row.Recipe);
+        if (conditions.Length > 0) info += "\n" + OrderConditionDetails(conditions);
+        info += "\n" + L(management ? "order.manage_cell_hint" : "order.cell_hint");
         if (management) Tip(row.DisplayName, info);
         else ItemHover(rect, row.DisplayName, item, info, liquidVolume: row.StoredAmount > 0 ? stock.LiquidVolume : null);
     }
@@ -400,7 +402,7 @@ internal sealed partial class NeiWindow
         for (int i = 0; i < visible; i++)
         {
             var (index, amount) = inputs[i];
-            var input = recipe.Inputs[index];
+            var input = recipe.Inputs[index].ForRepair(recipe);
             ItemSlot(new Rect(area.x + i * (side + 2f), area.y, side, side), input.BrowseId, interactive: false, diagram: true,
                 amount: input.MatchesAny ? DiagramAmount(input, null) : Amount(amount, input.IsLiquid), requirementIngredient: input,
                 fallback: input.MatchesAny ? RequirementTitle(input) : null,
@@ -408,7 +410,12 @@ internal sealed partial class NeiWindow
                 details: L(input.IsCatalyst ? "recipe.tool_not_consumed" : "recipe.consumed"));
         }
         if (visible < inputs.Length && cells > 0)
-            NeiSkin.CenteredPanelCaption(new Rect(area.x + visible * (side + 2f), area.y, side + 2f, side), "+" + (inputs.Length - visible));
+        {
+            var more = new Rect(area.x + visible * (side + 2f), area.y, side + 2f, side);
+            NeiSkin.CenteredPanelCaption(more, "+" + (inputs.Length - visible));
+            if (more.Contains(Event.current.mousePosition) && OrderConditions(recipe) is { Length: > 0 } conditions)
+                Tip(recipe.Name, OrderConditionDetails(conditions));
+        }
         NeiSkin.RecipeArrow(arrow);
         var output = recipe.Outputs.FirstOrDefault(o => SameId(o.BrowseId, id));
         ItemSlot(outputRect, id, amount: output == null ? null : Amount(output.Amount, output.IsLiquid), diagram: true, interactive: false);

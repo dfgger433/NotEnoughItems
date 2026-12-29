@@ -1,2 +1,2 @@
-Fixed the wrench and settings still showing Cheat mode after leaving a run even though item spawning was disabled. Re-entering the game now starts in Recipe mode without changing the single-player cheats setting.
-修复退出本局再进入游戏后，扳手和设置仍显示「作弊」却无法刷取物品的问题。重进后恢复「配方」模式，保留「单机作弊」设置。
+Fixed missing condition requirements for materials and tools when ordering. Pattern tooltips, the amount selector and both plan views now show the required percentages, including those for intermediates crafted as part of the order.
+修复下单时看不到材料和工具耐久要求的问题。悬停样板、选择数量或查看计划列表和树图时，都能查看所需耐久，包括计划中制作的中间材料。

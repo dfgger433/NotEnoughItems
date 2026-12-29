@@ -8,11 +8,12 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private sealed class PlanCard(BookmarkChainBalanceAmount amount, string title, string note,
-        string[] lines, BookmarkSlotAlert alert, string search = "")
+        string[] lines, BookmarkSlotAlert alert, string search = "", string? condition = null)
     {
         internal readonly BookmarkChainBalanceAmount Amount = amount;
         internal readonly string Title = title, Note = note, Search = title + "\n" + amount.ItemId + "\n" + search;
         internal readonly string[] Lines = lines;
+        internal readonly string? Condition = condition;
         internal readonly BookmarkSlotAlert Alert = alert;
     }
 
@@ -115,7 +116,7 @@ internal sealed partial class NeiWindow
             if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
             var alert = row.Missing > 1e-7 ? BookmarkSlotAlert.Missing :
                 row.Startup > 1e-7 ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.None;
-            return new PlanCard(a, TreeName(a), note, lines, alert, note);
+            return new PlanCard(a, TreeName(a), note, lines, alert, note, row.Condition ?? InputConditions.Caption(a.Ingredient));
         }).ToArray();
         state.Nodes = state.Model.Nodes.Select(node =>
         {
@@ -135,7 +136,7 @@ internal sealed partial class NeiWindow
             var lines = PlanAmounts(a, node.Stored, node.Craft, node.Missing);
             string note = string.Join("\n", new[] { quantity }.Concat(lines));
             if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
-            return new PlanCard(a, name, note, lines, node.Alert);
+            return new PlanCard(a, name, note, lines, node.Alert, condition: node.Condition ?? InputConditions.Caption(a.Ingredient));
         }).ToArray();
         state.Counts = state.Model.Nodes.Select(node => TreeCount(node.Role == PlanPreviewModel.Kind.Craft &&
             state.Model.Status.ForEntry(node.Step) is { } source ? source.Step.Batches : node.Quantity)).ToArray();
@@ -219,6 +220,13 @@ internal sealed partial class NeiWindow
                 if (card.Alert is BookmarkSlotAlert.Missing or BookmarkSlotAlert.BlockedUpstream)
                     NeiSkin.BookmarkTint(rect, card.Alert == BookmarkSlotAlert.Missing ? BookmarkShortageTint : BookmarkUpstreamTint);
                 var icon = new Rect(rect.xMax - slot - 3, rect.center.y - slot / 2, slot, slot);
+                float textWidth = icon.x - rect.x - 6;
+                if (card.Condition is { } condition)
+                {
+                    (icon, var caption) = SlotConditionLayout.PlanMaterial(rect, slot);
+                    textWidth = Mathf.Min(caption.x, icon.x) - rect.x - 6;
+                    NeiSkin.PlanCondition(caption, condition, TextAnchor.LowerCenter);
+                }
                 var amount = card.Amount;
                 NeiSkin.RecipeSlot(icon);
                 if (ChainSlotTint(card.Alert) is { } tint) NeiSkin.BookmarkTint(icon, tint);
@@ -226,8 +234,7 @@ internal sealed partial class NeiWindow
                 bool concrete = _catalog.TryGetItem(amount.ItemId, out var item);
                 DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, card.Title,
                     amount.Ingredient, liquid: amount.IsLiquid);
-                NeiSkin.SlotLabels(icon, amount.Ingredient, alert: card.Alert);
-                float textWidth = icon.x - rect.x - 6, y = rect.center.y - (card.Lines.Length + 1) * 7.5f;
+                float y = rect.center.y - (card.Lines.Length + 1) * 7.5f;
                 NeiSkin.Label(new Rect(rect.x + 4, y, textWidth, 16), card.Title);
                 for (int line = 0; line < card.Lines.Length; line++)
                     NeiSkin.Label(new Rect(rect.x + 4, y + (line + 1) * 15, textWidth, 16), card.Lines[line],
@@ -238,13 +245,20 @@ internal sealed partial class NeiWindow
                     RegisterPlanItemTarget(hit, item?.BrowseId, PropertyQuery(amount.Ingredient), bookmark, amount.IsRequirement ? null : amount.ItemId);
                 if (!hit.Contains(e.mousePosition + visible.position)) continue;
                 NeiSkin.Slot(rect, hovered: true);
-                if (e.type == EventType.Repaint) ItemHover(hit, card.Title, item, card.Note, ingredient: amount.Ingredient);
+                if (e.type == EventType.Repaint) HoverPlanItem(hit, card, item);
                 if (bookmark && concrete && e.type == EventType.MouseDown && e.button is 0 or 1 && !(PlayerCamera.main && PlayerCamera.main.dragItem))
                 { lookup = amount.ItemId; usage = e.button == 1; e.Use(); }
             }
         }
         finally { GUI.EndGroup(); }
         if (lookup != null) Lookup(lookup, usage);
+    }
+
+    private void HoverPlanItem(Rect hit, PlanCard card, CatalogItem? item)
+    {
+        var ingredient = card.Amount.Ingredient;
+        string? summary = card.Condition != InputConditions.Caption(ingredient) ? card.Condition : null;
+        ItemHover(hit, card.Title, item, card.Note, ingredient: ingredient, conditionSummary: summary);
     }
 
     private static void DrawPlanScrollbar(Rect viewport, TerminalScrollGeometry bar, float step, PlanPreviewState state)

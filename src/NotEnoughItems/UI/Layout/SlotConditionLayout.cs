@@ -26,6 +26,18 @@ internal readonly struct SlotConditionLayout
 
     internal static string Percent(float value) => value.ToString("0.##%", CultureInfo.InvariantCulture);
 
+    internal static (Rect Icon, Rect Caption) PlanMaterial(Rect card, float size)
+    {
+        // The shortage marker occupies the icon's upper right. Reserve a separate line above it.
+        float width = Math.Min(56f, card.width * .45f);
+        float top = Math.Max(card.center.y - size / 2, card.y + 16f);
+        var caption = new Rect(card.xMax - width - 3f, card.y + 2f, width, top - card.y - 2f);
+        return (new Rect(caption.center.x - size / 2, top, size, size), caption);
+    }
+
+    internal static Rect PlanTree(Rect frame, Rect icon, float zoom) =>
+        Rect.MinMaxRect(frame.x + zoom, frame.y + zoom, frame.xMax - zoom, icon.center.y);
+
     internal static string? Format(float minimum, float? below)
     {
         if (below is { } upper)

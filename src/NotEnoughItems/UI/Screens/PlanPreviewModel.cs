@@ -11,6 +11,7 @@ internal sealed class PlanPreviewModel
     internal sealed class Material(BookmarkChainBalanceAmount amount)
     {
         internal BookmarkChainBalanceAmount Amount { get; } = amount;
+        internal string? Condition { get; set; }
         internal double Stored, Craft, Missing, Startup;
     }
 
@@ -24,6 +25,7 @@ internal sealed class PlanPreviewModel
         internal int Parent { get; } = parent;
         internal int Step { get; } = step;
         internal bool Goal => Parent < 0;
+        internal string? Condition { get; set; }
         internal bool HasChildren { get; set; }
         internal bool HasMissing { get; set; }
         internal BookmarkSlotAlert Alert { get; set; } = kind == Kind.Missing ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None;
@@ -81,6 +83,11 @@ internal sealed class PlanPreviewModel
             if (reserved > 0) assignedTools[output.ItemId] = retained - reserved;
             if (output.Quantity > reserved) Row(output).Craft += output.Quantity - reserved;
         }
+        // A fully crafted intermediate has only an output row in the bill. Read its limits
+        // from the consuming slots, preserving distinct requirements without splitting allocations.
+        foreach (var group in plan.Steps.SelectMany(step => step.Inputs)
+            .GroupBy(a => (a.BillItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst)))
+            if (buckets.TryGetValue(group.Key, out var row)) row.Condition = InputConditions.Summary(group);
         return buckets.Values
             .Where(row => row.Stored > Epsilon || row.Craft > Epsilon || row.Missing > Epsilon || row.Startup > Epsilon)
             .OrderByDescending(row => row.Missing > Epsilon)
@@ -188,6 +195,7 @@ internal sealed class PlanPreviewModel
                     }
                     if (stored + missing + planned <= Epsilon) continue;
                     int request = Add(Kind.Request, first, operation, stored + missing + planned);
+                    nodes[request].Condition = InputConditions.Summary(group);
                     AddExternal(request, stored, missing);
                     foreach (var source in links[(step.EntryIndex, group.Key.Id)].Where(e => e.IsCatalyst == group.Key.IsCatalyst)
                         .GroupBy(e => e.ProducerEntryIndex!.Value))

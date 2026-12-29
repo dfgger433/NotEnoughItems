@@ -49,6 +49,35 @@ internal static class OrderToolTests
             return T("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null, [catalog, entries, 0, false, stock, null, null])!;
         }
         RecipeIngredient Hammer(float min = 0, bool retained = true) => new("hammer", isCatalyst: retained, minimumCondition: min);
+        RecipeIngredient[] Conditions(Formula recipe) => (RecipeIngredient[])T("InputConditions")
+            .GetMethod("ForRecipe", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [recipe])!;
+        var plain = Recipe("plain", [new("paper"), new("water", isLiquid: true, minimumCondition: .8f)], new RecipeOutput("plain"));
+        Check(Conditions(plain).Length == 0, "Liquids and unrestricted inputs do not add badges to the terminal or amount dialog.");
+        var sheet = Recipe("graded-sheet", [new("ore", minimumCondition: .375f)], new RecipeOutput("graded-sheet"));
+        var folded = Recipe("folded", [new("graded-sheet"), new("graded-sheet", minimumCondition: .5f), new("graded-sheet", minimumCondition: .8f),
+            new("graded-sheet", minimumCondition: .8f), Hammer(.9f)], new RecipeOutput("folded"));
+        Check(Conditions(folded).Select(i => (i.MinimumCondition, i.IsCatalyst)).SequenceEqual([(.5f, false), (.8f, false), (.9f, true)]),
+            "The draft lists actual material and tool limits, suppressing identical repeats but not distinct grades.");
+        foreach (int quantity in new[] { 1, 5 })
+        {
+            var order = Order(folded, quantity, new() { ["hammer"] = 1 }, sheet);
+            var model = New("PlanPreviewModel", order, null);
+            var materials = Rows(model, "Materials");
+            var requests = Rows(model, "Nodes").Where(n => Prop<object>(n, "Role").ToString() == "Request").ToArray();
+            string Item(object row) => Id(Prop<object>(row, "Amount"));
+            object Material(string id) => materials.Single(row => Item(row) == id);
+            var expected = new Dictionary<string, string?> { ["item:folded"] = null, ["item:graded-sheet"] = "≥50% / ≥80%",
+                ["item:ore"] = "≥37.5%", ["item:hammer"] = "≥90%" };
+            foreach (var rows in new[] { materials, requests })
+            {
+                Check(rows.Select(Item).ToHashSet().SetEquals(expected.Keys), "List and tree retain every order item.");
+                foreach (var row in rows)
+                    Check(Prop<string?>(row, "Condition") == expected[Item(row)],
+                        $"Each {Item(row)} row should show its consuming slots' limits, including repeated producer branches.");
+            }
+            Check(Value(Material("item:graded-sheet"), "Craft") == 4 * quantity && Value(Material("item:ore"), "Missing") == 4 * quantity &&
+                Value(Material("item:hammer"), "Stored") == 1, "Changing the order count scales consumables but not the retained tool.");
+        }
         var rough = Recipe("rough", [], new RecipeOutput("hammer", condition: .4f));
         var mid = Recipe("mid", [Hammer(), Hammer()], new RecipeOutput("mid"));
         var target = Recipe("target", [Hammer(), Hammer(), new("mid")], new RecipeOutput("target"));
@@ -124,6 +153,9 @@ internal static class OrderToolTests
             var clamps = Recipe("clamps", [], new RecipeOutput("clamp", condition: .4f), new RecipeOutput("clamp", condition: 1));
             var bothGrades = Recipe("both-grades", [damaged, full, damaged, full], new RecipeOutput("both-grades"));
             p = Run(bothGrades, 3, clamps);
+            Check(Conditions(bothGrades).SequenceEqual([damaged, full]) &&
+                Prop<string>(Rows(Preview(p), "Materials").Single(r => Tool(Prop<object>(r, "Amount"))), "Condition") == "<99.1% / ≥100%",
+                "A non-full and a full tool retain both requirements in the same summary.");
             var copies = Rows(p, "Inputs").Single(s => Id(s) == "item:clamp");
             Check(Rows(p, "Missing").Length == 0 && Prop<double>(copies, "PlannedSupply") == 2 && Rows(p, "Surplus").Length == 0,
                 "Two mutually incompatible tool conditions need two real copies; repeating each never needs four.");

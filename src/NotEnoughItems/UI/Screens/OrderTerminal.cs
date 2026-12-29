@@ -196,7 +196,7 @@ internal sealed partial class NeiWindow
         _orderTextRect = default;
         if (_orderPage == OrderPage.Library) { DrawPatternLibrary(_orderLibraryLayout); return; }
         // The catalog can refresh while the amount or plan page is still open.
-        if (_orderProduct is not { } product || _orderPatterns.Resolve(product, _catalog) == null)
+        if (_orderProduct is not { } product || _orderPatterns.Resolve(product, _catalog) is not { } recipe)
         {
             ResetOrderTerminal();
             Status(L("order.pattern_unavailable"));
@@ -219,7 +219,7 @@ internal sealed partial class NeiWindow
         var back = new Rect(header.xMax - backWidth, header.y, backWidth, header.height);
         OrderHeading(Rect.MinMaxRect(header.x, header.y, back.xMin - 3f, header.yMax), L("order.amount"));
         if (NeiSkin.IconButton(back, "back", L("recipe.back"))) { BackOrderTerminal(); return; }
-        DrawOrderAmount(body);
+        DrawOrderAmount(body, recipe);
     }
 
     // This is an output-unit target (mL for liquids), not a craft/batch count.
@@ -236,18 +236,37 @@ internal sealed partial class NeiWindow
 
     private static readonly int[] OrderAmountSteps = { 1, 10, 100, 1000 };
 
-    private void DrawOrderAmount(Rect body)
+    private Recipe? _conditionRecipe;
+    private RecipeIngredient[] _orderConditions = Array.Empty<RecipeIngredient>();
+
+    private RecipeIngredient[] OrderConditions(Recipe recipe)
+    {
+        if (!ReferenceEquals(_conditionRecipe, recipe))
+        {
+            _orderConditions = InputConditions.ForRecipe(recipe);
+            _conditionRecipe = recipe;
+        }
+        return _orderConditions;
+    }
+
+    private string OrderConditionDetails(RecipeIngredient[] conditions) => string.Join("\n", conditions.Select(input =>
+        (input.MatchesAny ? RequirementTitle(input) : Display(input.BrowseId)) + "  " + L("recipe.condition", InputConditions.Caption(input)!)));
+
+    private void DrawOrderAmount(Rect body, Recipe recipe)
     {
         if (_orderProduct is not { } id) { ResetOrderTerminal(); return; }
+        var conditions = OrderConditions(recipe);
         // A compact console: increment and decrement rows straddle the slot, editor and Next button.
         float w = Mathf.Min(322f, body.width - 4f), x = body.center.x - w * .5f;
-        float y = Mathf.Max(body.y, body.center.y - 90f);
+        float y = conditions.Length == 0 ? Mathf.Max(body.y, body.center.y - 90f) : body.y;
         bool liquid = _catalog.TryGetItem(id, out var item) && item.IsLiquid;
         OrderHeading(new Rect(x, y, w, 22f), Display(id));
         y += 24f;
         DrawSteps(y, +1);
         y += 30f;
-        ItemSlot(new Rect(x, y, 30f, 30f), id, diagram: true, interactive: false);
+        var target = new Rect(x, y, 30f, 30f);
+        ItemSlot(target, id, diagram: true, interactive: false,
+            details: conditions.Length > 0 && target.Contains(Event.current.mousePosition) ? OrderConditionDetails(conditions) : null);
         float nextWidth = Mathf.Clamp(w * .27f, 50f, 76f);
         var next = new Rect(x + w - nextWidth, y + 2f, nextWidth, 26f);
         _orderTextRect = Rect.MinMaxRect(x + 35f, y + 2f, next.xMin - 4f, y + 28f);
@@ -278,7 +297,14 @@ internal sealed partial class NeiWindow
         DrawSteps(y, -1);
         y += 32f;
         string note = valid ? L(liquid ? "order.amount_liquid_hint" : "order.amount_hint") : L("order.amount_invalid", BookmarkBook.MaximumQuantity);
-        NeiSkin.OptionsNote(new Rect(x, y, w, Mathf.Max(0, body.yMax - y)), note);
+        if (conditions.Length > 0 && body.yMax - y >= 52f)
+        {
+            DrawOrderConditions(new Rect(x, y, w, 30f), conditions);
+            y += 34f;
+        }
+        var noteArea = new Rect(x, y, w, Mathf.Max(0, body.yMax - y));
+        NeiSkin.OptionsNote(noteArea, note);
+        if (noteArea.Contains(e.mousePosition) && noteArea.height < NeiSkin.OptionsNoteHeight(note, w)) Tip(note);
 
         void DrawSteps(float top, int sign)
         {
@@ -291,6 +317,24 @@ internal sealed partial class NeiWindow
                 if (NeiSkin.Button(rect, label)) _orderAmount = StepOrderQuantity(_orderAmount, delta).ToString(CultureInfo.InvariantCulture);
             }
         }
+    }
+
+    private void DrawOrderConditions(Rect area, RecipeIngredient[] conditions)
+    {
+        int cells = (int)(area.width / 32f);
+        int visible = conditions.Length <= cells ? conditions.Length : cells - 1;
+        for (int i = 0; i < visible; i++)
+        {
+            var input = conditions[i];
+            var slot = new Rect(area.x + i * 32f, area.y, 30f, 30f);
+            ItemSlot(slot, input.BrowseId, interactive: false, diagram: true, requirementIngredient: input,
+                corner: input.IsCatalyst ? L("recipe.tool_corner") : null,
+                details: L(input.IsCatalyst ? "recipe.tool_not_consumed" : "recipe.consumed"));
+        }
+        if (visible == conditions.Length) return;
+        var more = new Rect(area.x + visible * 32f, area.y, 30f, 30f);
+        NeiSkin.CenteredPanelCaption(more, "+" + (conditions.Length - visible));
+        if (more.Contains(Event.current.mousePosition)) Tip(Display(_orderProduct!), OrderConditionDetails(conditions));
     }
 
     private void OrderHeading(Rect rect, string title)

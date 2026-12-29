@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.18
+
+### English
+
+- Fixed missing condition requirements for materials and tools when ordering. Pattern tooltips, the amount selector and both plan views now show the required percentages, including those for intermediates crafted as part of the order.
+
+### 中文
+
+- 修复下单时看不到材料和工具耐久要求的问题。悬停样板、选择数量或查看计划列表和树图时，都能查看所需耐久，包括计划中制作的中间材料。
+
 ## 0.5.17
 
 ### English

@@ -101,12 +101,10 @@ internal static class NeiSkin
         BookmarkSlotAlert alert = BookmarkSlotAlert.None, string? corner = null, string? toggle = null, bool warning = false)
     {
         if (!CanPaint(rect)) return;
-        if (ingredient is { IsLiquid: false } input && (input.MinimumCondition > 0 || input.NoMaxCondition || input.RepairBelow.HasValue))
+        if (ingredient is { } input && InputConditions.Caption(input) is { } condition)
         {
-            float? upper = input.RepairBelow ?? (input.NoMaxCondition ? RecipeIngredient.NativeNoMax : (float?)null);
             var layout = new SlotConditionLayout(rect, amount.HasValue, !string.IsNullOrEmpty(corner), toggle != null,
                 warning, SlotAlertBorder(alert).HasValue);
-            string? condition = SlotConditionLayout.Format(input.MinimumCondition, upper);
             if (!SlotCaption(layout.Condition, condition, TextAnchor.UpperRight) && input.MinimumCondition > 0)
                 SlotCaption(layout.Condition, SlotConditionLayout.Percent(input.MinimumCondition), TextAnchor.UpperRight);
             SlotCaption(layout.Corner, corner, TextAnchor.UpperLeft);
@@ -119,6 +117,16 @@ internal static class NeiSkin
             if (toggle != null) Label(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), toggle, TextAnchor.MiddleRight);
         }
         if (amount is { } quantity) SlotAmount(rect, quantity);
+    }
+
+    internal static void PlanCondition(Rect area, string text, TextAnchor anchor)
+    {
+        if (!CanPaint(area) || SlotCaption(area, text, anchor)) return;
+        int split = text.IndexOf(" / ", StringComparison.Ordinal);
+        if (split > 0 && SlotCaption(area, text.Substring(0, split) + "…", anchor)) return;
+        int range = text.IndexOf('–');
+        if (range > 0 && (split < 0 || range < split) && SlotCaption(area, text.Substring(0, range) + "%…", anchor)) return;
+        SlotCaption(area, "%…", anchor);
     }
 
     private static bool SlotCaption(Rect area, string? text, TextAnchor anchor)

@@ -57,9 +57,10 @@ internal sealed partial class NeiWindow
 
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
-        CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null)
+        CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null,
+        string? conditionSummary = null)
     {
-        details = ConditionDetails(details, ingredient);
+        details = conditionSummary == null ? ConditionDetails(details, ingredient) : details + "\n" + L("recipe.condition", conditionSummary);
         if (PropertyQuery(ingredient) != null)
         {
             string key = _plugin.RecipeKey;
