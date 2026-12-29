@@ -18,6 +18,7 @@ internal sealed partial class NeiWindow
     private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipCategory;
     private readonly ConfigEntry<bool> _showGrid;
     private readonly ConfigEntry<bool> _showInventoryGrid;
+    private readonly ConfigEntry<bool> _showWorldItems;
     private readonly ConfigEntry<CatalogSortMode> _catalogSort;
     private readonly BookmarkBook _book;
     private readonly List<string> _recent = new();
@@ -91,6 +92,7 @@ internal sealed partial class NeiWindow
     private int _layoutPreviewWidth;
     private bool _layoutEditing;
     private IReadOnlyList<CatalogItem>? _browseSnapshot;
+    private WorldCatalog? _worldCatalog;
     private CatalogItem[] _sortedBrowseItems = Array.Empty<CatalogItem>();
     private CatalogSortMode _sortedBrowseMode;
     private RuleSort? _ruleSort;
@@ -139,6 +141,12 @@ internal sealed partial class NeiWindow
         _showTooltipCategory = BindTooltipCategory(config);
         _showGrid = config.Bind("NotEnoughItems", "ItemList", true, "Show the right-hand item catalog beside the Inventory Terminal.");
         _showInventoryGrid = config.Bind("NotEnoughItems", "ItemListInInventory", true, "Show the right-hand item catalog beside the native radial inventory.");
+        _showWorldItems = config.Bind("NotEnoughItems", "ShowWorldItems", false, "Include blocks and world objects in the item catalog for browsing.");
+        _showWorldItems.SettingChanged += (_, _) =>
+        {
+            _catalogFilterDirty = true;
+            _page = 0;
+        };
         _catalogSort = BindCatalogSort(config);
         _patternSort = config.Bind("OrderTerminal", "SortMode", OrderPatternSort.Name,
             "Sort encoded patterns by Name, StoredAmount, or Rules (requires Inventory Rule Sorter).");
@@ -451,6 +459,7 @@ internal sealed partial class NeiWindow
             RefreshBookmarkStock();
             RefreshOrderStock();
             int revision = _catalog.Revision;
+            if (_worldCatalog?.Outdated == true) _catalogFilterDirty = true;
             // Stock descriptions hide details beyond this character's recognition level.
             var camera = PlayerCamera.main;
             int? intelligence = camera && camera.body ? camera.body.skills?.INT : null;
@@ -524,6 +533,14 @@ internal sealed partial class NeiWindow
     private void ApplyFilter()
     {
         var snapshot = _catalog.BrowseItems;
+        if (_worldCatalog != null && (!_showWorldItems.Value || !ReferenceEquals(snapshot, _worldCatalog.BaseItems) || _worldCatalog.Outdated))
+        {
+            _worldCatalog = null;
+            // A previous # search can otherwise keep old scenery sprites alive across toggles.
+            _descriptionIndex.Clear();
+            InvalidateDescriptionResults();
+        }
+        if (_showWorldItems.Value) snapshot = (_worldCatalog ??= new WorldCatalog(snapshot)).Items;
         var mode = EffectiveCatalogSort;
         var provider = mode == CatalogSortMode.Rules ? RuleSortProvider : null;
         object? profile = provider?.CurrentProfile;

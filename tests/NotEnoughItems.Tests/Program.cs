@@ -185,6 +185,7 @@ static int RunTests()
         ("NEI resolves inventory, terminal and bookmark-only crafting with native blockers first", SurfaceSmoke.Run),
         ("native inventory bounds are screen-anchored and scale with the canvas", NativeInventoryAnchor),
         ("catalog search preserves sorted order and keeps all matching types", CatalogListingTests.Run),
+        ("world items are opt-in, searchable and isolated from inventory definitions", CatalogListingTests.WorldItems),
         ("catalog keeps vanilla first and groups mods by natural display-name order", CatalogListingTests.SourceOrder),
         ("catalog sorting applies the selected order to all entries within each mod", CatalogListingTests.SortModes),
         ("the rule sorter's fallback keeps one group per mod with its fluids last", CatalogListingTests.RuleFallback),

@@ -35,7 +35,18 @@ internal sealed partial class NeiWindow
         for (int i = 0; i < size && start + i < _filtered.Count; i++)
         {
             var slot = new Rect(grid.x + i % columns * cell, grid.y + i / columns * cell, cell - 1, cell - 1);
-            ItemSlot(slot, _filtered[start + i].BrowseId, catalogSlot: true);
+            var item = _filtered[start + i];
+            if (_worldCatalog?.Contains(item) == true)
+            {
+                // Scenery has no inventory identity. Show its tooltip without advertising order,
+                // give or bookmark actions, or registering a shortcut target behind the slot.
+                bool hover = slot.Contains(e.mousePosition);
+                if (hover) NeiSkin.Slot(slot, true, false);
+                DrawItemSprite(new Rect(slot.x + 4, slot.y + 4, slot.width - 8, slot.height - 8), item.BrowseId, item, item.DisplayName);
+                if (hover && e.type == EventType.Repaint)
+                    ItemHover(slot, item.DisplayName, item, L(item.CategoryId == "Block" ? "catalog.world_block" : "catalog.world_object"));
+            }
+            else ItemSlot(slot, item.BrowseId, catalogSlot: true);
         }
         if (_filtered.Count == 0)
             NeiSkin.Label(new Rect(grid.x, grid.y + 4, grid.width, 24), L(_descriptionIndex.Pending && _query.Contains('#')

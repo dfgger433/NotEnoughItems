@@ -10,6 +10,7 @@ internal sealed partial class NeiWindow
     private OptionsTab _optionsTab;
     private NeiLayout.OptionsDropdown _openOptionMenu;
     private int _optionScroll;
+    private Vector2 _itemNotesScroll;
     private bool _deferOptionMenuDismiss;
     internal bool OptionMenuOpen => _options && _optionsTab == OptionsTab.Display && _openOptionMenu != NeiLayout.OptionsDropdown.None;
     private static readonly string[] LanguageChoices = { "auto", "en", "zh-CN" };
@@ -94,7 +95,7 @@ internal sealed partial class NeiWindow
                 doneRect = display.Done;
                 break;
             case OptionsTab.Layout: DrawLayoutOptions(row); break;
-            case OptionsTab.Items: DrawItemOptions(row); break;
+            case OptionsTab.Items: DrawItemOptions(row, doneRect.y - 6f); break;
             case OptionsTab.Keys: DrawKeyOptions(row); break;
             case OptionsTab.Debug: DrawDebugOptions(row); break;
         }
@@ -319,7 +320,7 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private void DrawItemOptions(Rect row)
+    private void DrawItemOptions(Rect row, float bottom)
     {
         bool modeEnabled = NeiActions.Mode == NeiActions.LocalMode.Cheat;
         string mode = NeiActions.ModeName(NeiActions.Mode);
@@ -342,6 +343,9 @@ internal sealed partial class NeiWindow
         row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.items.show_category"), _showTooltipCategory.Value))
             _showTooltipCategory.Value = !_showTooltipCategory.Value;
+        row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.items.show_world_items"), _showWorldItems.Value))
+            _showWorldItems.Value = !_showWorldItems.Value;
         row.y += 32;
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));
@@ -355,11 +359,20 @@ internal sealed partial class NeiWindow
         DrawChoice(nei, SpawnMode.Nei, L("options.items.spawn_nei"), neiDetails);
         DrawChoice(toPlayer, SpawnMode.SpawnToPlayer, L("options.items.spawn_vanilla"), vanillaDetails);
 
-        row.x += 3;
-        row.width -= 6;
-        row.y = nei.yMax + 8;
-        DrawNote(L("options.items.spawn_note"));
-        DrawNote(L("options.items.quantity_note"));
+        // Keep the new switch and Done accessible even when the notes wrap on narrow panels.
+        var notes = Rect.MinMaxRect(row.x + 3, nei.yMax + 8, row.xMax - 3, bottom);
+        string spawn = L("options.items.spawn_note"), quantity = L("options.items.quantity_note");
+        float NotesHeight(float width) => NeiSkin.OptionsNoteHeight(spawn, width) + 6f + NeiSkin.OptionsNoteHeight(quantity, width);
+        if (NotesHeight(notes.width) > notes.height)
+        {
+            float width = notes.width - 16f;
+            var content = new Rect(0, 0, width, NotesHeight(width));
+            _itemNotesScroll.y = Mathf.Clamp(_itemNotesScroll.y, 0, content.height - notes.height);
+            _itemNotesScroll = NeiSkin.BeginScrollView(notes, _itemNotesScroll, content, horizontal: false, vertical: true);
+            try { DrawNotes(content); }
+            finally { GUI.EndScrollView(); }
+        }
+        else DrawNotes(notes);
 
         void DrawChoice(Rect choice, SpawnMode mode, string title, string description)
         {
@@ -367,11 +380,13 @@ internal sealed partial class NeiWindow
                 _plugin.ItemSpawnMode = mode;
         }
 
-        void DrawNote(string text)
+        void DrawNotes(Rect area)
         {
-            row.height = NeiSkin.OptionsNoteHeight(text, row.width);
-            NeiSkin.OptionsNote(row, text);
-            row.y += row.height + 6;
+            area.height = NeiSkin.OptionsNoteHeight(spawn, area.width);
+            NeiSkin.OptionsNote(area, spawn);
+            area.y = area.yMax + 6f;
+            area.height = NeiSkin.OptionsNoteHeight(quantity, area.width);
+            NeiSkin.OptionsNote(area, quantity);
         }
     }
 

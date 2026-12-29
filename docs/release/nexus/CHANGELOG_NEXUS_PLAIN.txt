@@ -1,2 +1,2 @@
-Fixed offline orders stopping at zero batches with an inventory space warning even after modded items such as cloth reached the inventory. If a whole batch cannot fit, its new items are removed and its materials returned.
-修复单机下单制作布料等模组物品时，产物已入包却提示背包空间不足、停在 0 批的问题。若确实放不下整批产物，会移除本批新生成的物品并退回材料。
+Added “Show blocks and world objects” under Options → Items. Turn it on to browse and search for terrain blocks, plants and structures in NEI. It defaults to off and remembers your choice.
+在「选项 → 物品」新增「是否显示物块等世界物品」，默认关闭。开启后可在 NEI 物品列表中浏览和搜索物块、植物、设施等世界物品。开关状态会自动保存。

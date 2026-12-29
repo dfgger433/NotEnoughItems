@@ -4,6 +4,16 @@
 
 ---
 
+## 0.6.0
+
+### English
+
+- Added “Show blocks and world objects” under Options → Items. Turn it on to browse and search for terrain blocks, plants and structures in NEI. It defaults to off and remembers your choice.
+
+### 中文
+
+- 在「选项 → 物品」新增「是否显示物块等世界物品」，默认关闭。开启后可在 NEI 物品列表中浏览和搜索物块、植物、设施等世界物品。开关状态会自动保存。
+
 ## 0.5.21
 
 ### English

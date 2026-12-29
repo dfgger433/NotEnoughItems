@@ -1,5 +1,8 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using BepInEx.Configuration;
 using NotEnoughItems;
+using UnityEngine.Tilemaps;
 
 internal static class CatalogListingTests
 {
@@ -49,6 +52,77 @@ internal static class CatalogListingTests
             var actual = CatalogListing.Filter(sorted, query, null).Select(item => item.BrowseId).ToArray();
             if (!actual.SequenceEqual(expected))
                 throw new InvalidOperationException($"Unexpected catalog order for '{query}': {string.Join(", ", actual)}");
+        }
+    }
+
+    internal static void WorldItems()
+    {
+        const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+        var assembly = typeof(Catalog).Assembly;
+        var windowType = assembly.GetType("NotEnoughItems.NeiWindow", true)!;
+        var plugin = RuntimeHelpers.GetUninitializedObject(assembly.GetType("NotEnoughItems.Plugin", true)!);
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"nei-world-items-{Guid.NewGuid():N}"));
+        string path = Path.Combine(directory.FullName, "test.cfg");
+        var previousWorld = WorldGeneration.world;
+        var previousLanguage = Locale.currentLang;
+        try
+        {
+            var config = new ConfigFile(path, false);
+            var window = Activator.CreateInstance(windowType, instance, null, [plugin, config, directory.FullName], null)!;
+            FieldInfo Field(string name) => windowType.GetField(name, instance)!;
+            var setting = (ConfigEntry<bool>)Field("_showWorldItems").GetValue(window)!;
+            bool Reload() => new ConfigFile(path, false).Bind("NotEnoughItems", "ShowWorldItems", !setting.Value).Value;
+            var catalog = new Catalog();
+            catalog.RegisterItem(new CatalogItem("medcrate", source: "test"));
+            Field("_catalog").SetValue(window, catalog);
+            Field("_query").SetValue(window, "世界物品 | &medcrate");
+            var apply = windowType.GetMethod("ApplyFilter", instance)!;
+            CatalogItem[] Filter()
+            {
+                apply.Invoke(window, null);
+                return (CatalogItem[])Field("_filtered").GetValue(window)!;
+            }
+
+            Locale.currentLang = new Language
+            {
+                other = new() { ["lightrock"] = "轻质岩" },
+                buildings = new() { ["medcrate"] = "医疗箱", ["medcratedsc"] = "药品", ["medcratedsc2"] = "已打开", ["orphan"] = "属性" }
+            };
+            var tile = (Tile)RuntimeHelpers.GetUninitializedObject(typeof(Tile));
+            var world = (WorldGeneration)RuntimeHelpers.GetUninitializedObject(typeof(WorldGeneration));
+            world.specialNullTile = (Tile)RuntimeHelpers.GetUninitializedObject(typeof(Tile));
+            world.tiles = [tile, tile, null!, world.specialNullTile];
+            WorldGeneration.world = world;
+            if (setting.Value || Filter() is not [{ BrowseId: "item:medcrate" }])
+                throw new InvalidOperationException("Scenery should be hidden by default without hiding a same-ID physical item.");
+            int revision = catalog.Revision;
+            Field("_page").SetValue(window, 3);
+            setting.Value = true;
+            if (!Reload() || Field("_catalogFilterDirty").GetValue(window) is not true || Field("_page").GetValue(window) is not 0)
+                throw new InvalidOperationException("Enabling scenery must persist and invalidate the current page immediately.");
+            var enabled = Filter();
+            if (enabled.Length != 3 || enabled.Count(item => item.IsVirtual) != 2 ||
+                CatalogListing.Filter(enabled, "$Block 轻质岩", null) is not [{ BrowseId: "virtual:block:1" }] ||
+                CatalogListing.Filter(enabled, "医疗箱 #药品", null) is not [{ BrowseId: "virtual:building:medcrate" }] ||
+                catalog.TryGetItem("virtual:block:1", out _) || catalog.Revision != revision)
+                throw new InvalidOperationException("Show only real blocks and named objects, not air, placeholder tiles, descriptions or properties.");
+            var sorted = Field("_sortedBrowseItems").GetValue(window);
+            if (!Filter().SequenceEqual(enabled) || !ReferenceEquals(sorted, Field("_sortedBrowseItems").GetValue(window)))
+                throw new InvalidOperationException("Searching again must reuse the world snapshot and sorted entries.");
+            WorldGeneration.world = null;
+            if (Filter().Any(item => item.CategoryId == "Block"))
+                throw new InvalidOperationException("Changing worlds must discard stale tiles.");
+            WorldGeneration.world = world;
+            if (Filter().Length != 3) throw new InvalidOperationException("Blocks should appear when the world becomes available.");
+            setting.Value = false;
+            if (Reload() || Field("_catalogFilterDirty").GetValue(window) is not true || Filter() is not [{ BrowseId: "item:medcrate" }])
+                throw new InvalidOperationException("Disabling scenery must restore the original results and survive reload.");
+        }
+        finally
+        {
+            WorldGeneration.world = previousWorld;
+            Locale.currentLang = previousLanguage;
+            directory.Delete(recursive: true);
         }
     }
 

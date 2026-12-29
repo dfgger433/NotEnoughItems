@@ -1172,7 +1172,7 @@ namespace NotEnoughItems
             catch { return null; }
         }
 
-        private static Sprite? TryReadPrefabIcon(string id)
+        internal static Sprite? TryReadPrefabIcon(string id)
         {
             try { return ReadPrefabIcon(id); }
             catch { return null; }
