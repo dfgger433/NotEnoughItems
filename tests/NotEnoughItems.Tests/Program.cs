@@ -157,6 +157,7 @@ static int RunTests()
         ("bookmark JSON keeps groups together and migrates only the old cfg", BookmarkStorageTests.Run),
         ("bookmark variants survive disable, save, reload, re-enable and independent deletion", BookmarkStorageTests.ItemDataIsPerBookmarkAndReversible),
         ("native item, ammo and liquid data round-trip without live references", BookmarkStorageTests.ItemFieldsRoundTrip),
+        ("legacy gravity bag previews recover chip upgrades by UID without stacking bonuses", () => BookmarkStorageTests.LegacyContainerPreview(SavedGravityBag())),
         ("container contents and hover follow the selected snapshot only in usage lookups", BookmarkStorageTests.ContainerLookup),
         ("container pages keep empty cells in place", RecipeMethodsTests.ContainerGridKeepsEmptyCells),
         ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
@@ -1225,7 +1226,7 @@ static void MultiplayerGivePackets()
         Check(CheatPermission.Decode(malformed, out _) == null, "Reject queries, truncated, oversized and trailing data.");
 }
 
-static void MultiplayerSavedContainer()
+static BookmarkItemData SavedGravityBag()
 {
     const string json = """
         {"id":"gravbag","condition":0.9995077,"label":"","swatch":955600,"favourited":false,"wetTime":-1000.0,
@@ -1237,7 +1238,12 @@ static void MultiplayerSavedContainer()
           {"id":"antigravedevice","condition":1,"label":"","swatch":0,"favourited":false,"wetTime":-1000.0,
            "decayMultiplier":0,"nameAppend":"（关闭）","components":{},"providers":{},"contents":[]}]}
         """;
-    var saved = BookmarkItemData.Parse("item:gravbag", json);
+    return BookmarkItemData.Parse("item:gravbag", json);
+}
+
+static void MultiplayerSavedContainer()
+{
+    var saved = SavedGravityBag();
     var expected = saved.Open();
     expected["contents"]![0]!["providers"] = new Newtonsoft.Json.Linq.JObject();
     foreach (bool chain in new[] { false, true })

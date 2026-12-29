@@ -1,5 +1,6 @@
 using System.Reflection;
 using BepInEx.Configuration;
+using CUCoreLib.Data;
 using Newtonsoft.Json.Linq;
 using NotEnoughItems;
 
@@ -150,6 +151,52 @@ internal static class BookmarkStorageTests
         fields["container"] = new JObject { ["maxWeight"] = -1, ["maxWeightPerItem"] = "invalid" };
         restore.Invoke(null, [container, Snapshot().Open()]);
         Check(container.maxWeight == 5.001f && container.maxWeightPerItem == 2.001f, "Invalid limits leave preview defaults alone.");
+    }
+
+    internal static void LegacyContainerPreview(BookmarkItemData saved)
+    {
+        var book = new BookmarkBook();
+        book.Toggle("0", saved.BrowseId, 1, "", data: saved);
+        var snapshot = BookmarkBook.FromJson(book.ToJson()).Entries.Single().ItemData!.Open();
+        var type = Window.Assembly.GetType("NotEnoughItems.BookmarkContainerPreview", true)!;
+        var container = (Container)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Container));
+        var overrides = new Dictionary<string, ContainerProperties>();
+        const string key = "uid:gravbag|#955600";
+        var upgrades = new Dictionary<string, int> { [key] = 1, ["uid:other|#955600"] = 3, ["123|gravbag|S:0"] = 5 };
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var restore = Window.Assembly.GetType("NotEnoughItems.BookmarkItemState", true)!.GetMethod("RestorePreviewLimits", flags)!;
+        Action Preview(ContainerProperties? custom = null)
+        {
+            container.maxWeight = 5.001f;
+            container.maxWeightPerItem = 4.001f;
+            var limits = restore.Invoke(null, [container, snapshot]);
+            return (Action)type.GetMethod("BindMissing", flags)!.Invoke(null,
+                [container, (string)snapshot["id"]!, (int)snapshot["swatch"]!, limits, custom, overrides, upgrades])!;
+        }
+        var repaint = Preview();
+        repaint();
+        Check(FormattableString.Invariant($"{0.4f:0.##}/{container.maxWeight:0.##}u") == "0.4/10u" &&
+            Math.Abs(container.maxWeightPerItem - 9.001f) < .00001f && JToken.DeepEquals(snapshot, saved.Open()),
+            "An old gravity bag keeps its contents and gains exactly one chip bonus, even across repaints.");
+        upgrades[key] = 2;
+        repaint();
+        Check(Math.Abs(container.maxWeight - 15.001f) < .00001f, "A cached preview sees the updated UID record.");
+        upgrades.Remove(key);
+        repaint();
+        Check(container.maxWeight == 5.001f, "Never borrow an upgrade from another item ID or a former inventory slot.");
+        overrides["gravbag"] = new ContainerProperties { Capacity = 10f, MaxWeightPerItem = 6f };
+        repaint();
+        Check(container.maxWeight == 10.001f && container.maxWeightPerItem == 6.001f, "Use active vanilla overrides once.");
+        overrides.Clear();
+        upgrades[key] = 1;
+        snapshot["container"] = new JObject { ["maxWeight"] = 10.001f };
+        Preview();
+        Check(container.maxWeight == 10.001f && Math.Abs(container.maxWeightPerItem - 9.001f) < .00001f,
+            "A partial snapshot never adds a second bonus to the captured limit.");
+        snapshot.Remove("container");
+        snapshot["swatch"] = 955601;
+        Preview(new ContainerProperties { Capacity = 7, MaxWeightPerItem = 3 });
+        Check(container.maxWeight == 7 && container.maxWeightPerItem == 3, "Different UID, exact custom base without vanilla tolerance.");
     }
 
     internal static void ContainerLookup()

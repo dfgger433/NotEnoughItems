@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.2
+
+### English
+
+- Older bookmarks without saved weight limits now use current container attributes and the matching Standalone Chips upgrade record. Upgraded gravity bags no longer need to be bookmarked again, and saved limits never receive the bonus twice.
+
+### 中文
+
+- 修复旧书签仍显示容器默认容量的问题。未记录承重上限的书签现在会读取当前物品属性，并按物品编号匹配「邪龙独立芯片」的升级记录。已升级的重力袋无需重新收藏，已保存的承重上限不会重复加成。
+
 ## 0.9.1
 
 ### English

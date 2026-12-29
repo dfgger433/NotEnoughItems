@@ -20,6 +20,7 @@ internal static class NativeTooltipPreview
     private static CatalogItem? _entry;
     private static BookmarkItemData? _data;
     private static Item? _preview;
+    private static Action? _refreshContainerLimits;
 
     internal static GameObject? ResolveItemPrefab(string id)
     {
@@ -30,7 +31,11 @@ internal static class NativeTooltipPreview
 
     internal static Item? Get(CatalogItem entry, BookmarkItemData? data)
     {
-        if (ReferenceEquals(entry, _entry) && ReferenceEquals(data, _data) && (_root is null || _root)) return _preview;
+        if (ReferenceEquals(entry, _entry) && ReferenceEquals(data, _data) && (_root is null || _root))
+        {
+            _refreshContainerLimits?.Invoke();
+            return _preview;
+        }
         Release();
         if (entry.NativeItemInfo == null || Item.GlobalItems?.ContainsKey(entry.Id) != true || !PlayerCamera.main)
             return null;
@@ -76,7 +81,7 @@ internal static class NativeTooltipPreview
                 BookmarkItemState.Apply(preview, snapshot);
                 if (container)
                 {
-                    BookmarkItemState.RestorePreviewLimits(container, snapshot);
+                    _refreshContainerLimits = BookmarkContainerPreview.Bind(container, snapshot);
                     PopulatePreviewContents(container, snapshot);
                 }
             }
@@ -125,5 +130,6 @@ internal static class NativeTooltipPreview
         _entry = null;
         _data = null;
         _preview = null;
+        _refreshContainerLimits = null;
     }
 }

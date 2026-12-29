@@ -88,14 +88,18 @@ internal static class BookmarkItemState
         snapshot["container"] = limits;
     }
 
-    internal static void RestorePreviewLimits(Container container, JObject snapshot)
+    internal static (float? Weight, float? PerItem) RestorePreviewLimits(Container container, JObject snapshot)
     {
-        if (snapshot["container"] is not JObject limits) return;
-        static float Limit(JToken? value, float fallback) =>
+        static float? Limit(JToken? value) =>
             value?.Type is JTokenType.Integer or JTokenType.Float && (double)value is >= 0 and <= float.MaxValue
-                ? (float)value : fallback;
-        container.maxWeight = Limit(limits["maxWeight"], container.maxWeight);
-        container.maxWeightPerItem = Limit(limits["maxWeightPerItem"], container.maxWeightPerItem);
+                ? (float)value : null;
+
+        var limits = snapshot["container"] as JObject;
+        var weight = Limit(limits?["maxWeight"]);
+        var perItem = Limit(limits?["maxWeightPerItem"]);
+        if (weight.HasValue) container.maxWeight = weight.Value;
+        if (perItem.HasValue) container.maxWeightPerItem = perItem.Value;
+        return (weight, perItem);
     }
 
     internal static void RestoreFields(Item item, JObject data)
