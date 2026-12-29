@@ -127,7 +127,11 @@ internal sealed partial class NeiWindow
         bool interactive = TooltipCanInteract(SelectionShiftHeld, CanUseTooltip, nested: _queuedItemTip?.ParentPopup != null);
         var next = _queuedItemTip;
         if (interactive && _drawnItemTip is { } last)
-            next = (last.Anchor, last.Source, last.Content, null);
+        {
+            // Keep the pinned position across the gap, not stale state when the source refreshes.
+            var contentAtSource = next is { } current && current.Source.Equals(last.Source) ? current.Content : last.Content;
+            next = (last.Anchor, last.Source, contentAtSource, null);
+        }
         else
             ResetDrawnItemTip();
         if (next is not { } tip) return;

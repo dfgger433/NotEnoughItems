@@ -55,12 +55,45 @@ internal sealed partial class NeiWindow
         return details;
     }
 
+    private BookmarkItemData? _previewData;
+    private ItemPreview? _itemPreview;
+
+    private ItemPreview PreviewFor(BookmarkItemData data)
+    {
+        if (!ReferenceEquals(_previewData, data))
+        {
+            _itemPreview = data.ReadPreview();
+            _previewData = data;
+        }
+        return _itemPreview!;
+    }
+
+    // Native previews are inactive: they cannot load real children or run providers.
+    // Keep the snapshot visible even when a prefab cannot produce a native description.
+    private string SnapshotDetails(BookmarkItemData data)
+    {
+        var preview = PreviewFor(data);
+        var text = L("bookmark.data.summary", data.ConditionPercent, data.Swatch, preview.Slots.Count);
+        if (!string.IsNullOrWhiteSpace(preview.Label)) text += "\n" + L("bookmark.data.label", preview.Label);
+        if (!string.IsNullOrWhiteSpace(preview.Suffix)) text += "\n" + preview.Suffix;
+        if (preview.Rounds != null) text += "\n" + L("bookmark.data.rounds", preview.Rounds);
+        const int limit = 5;
+        for (int i = 0; i < Math.Min(limit, preview.Slots.Count); i++)
+        {
+            var slot = preview.Slots[i];
+            text += "\n" + Display(slot.Id) + "  " + (slot.Quantity?.FullText ?? slot.Data!.ConditionPercent + "%");
+        }
+        if (preview.Slots.Count > limit) text += "\n" + L("bookmark.data.more", preview.Slots.Count - limit);
+        return text;
+    }
+
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null,
         string? conditionSummary = null, BookmarkItemData? itemData = null)
     {
         details = conditionSummary == null ? ConditionDetails(details, ingredient) : details + "\n" + L("recipe.condition", conditionSummary);
+        if (itemData != null) details = SnapshotDetails(itemData) + (string.IsNullOrEmpty(details) ? string.Empty : "\n" + details);
         if (PropertyQuery(ingredient) != null)
         {
             string key = _plugin.RecipeKey;

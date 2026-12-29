@@ -42,7 +42,7 @@ internal static class BookmarkItemState
         }
     }
 
-    internal static BookmarkItemData Capture(Item item)
+    internal static BookmarkItemData Capture(Item item, bool previewOnly = false)
     {
         var serializer = Serializer();
         int remaining = BookmarkItemData.MaxItems;
@@ -50,9 +50,11 @@ internal static class BookmarkItemState
         {
             if (depth > BookmarkItemData.MaxNesting || --remaining < 0) throw new InvalidDataException("Container too large.");
             var components = new JObject();
-            foreach (var (key, component) in Components(source)) components[key] = JObject.FromObject(component, serializer);
+            foreach (var (key, component) in Components(source))
+                if (!previewOnly || component.GetType().Assembly == typeof(Item).Assembly)
+                    components[key] = JObject.FromObject(component, serializer);
             var providers = new JObject();
-            if (Providers is { } registered)
+            if (!previewOnly && Providers is { } registered)
                 foreach (var pair in registered)
                     if (pair.Value.Capture(source, source.id) is { Type: not JTokenType.Null } payload)
                         providers[pair.Key] = new JObject { ["version"] = pair.Value.GetVersion(), ["payload"] = payload.DeepClone() };

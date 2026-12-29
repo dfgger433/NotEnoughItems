@@ -80,7 +80,7 @@ internal static class MiddleOrderTests
             Field("_orderPage").SetValue(window, Enum.Parse(Field("_orderPage").FieldType, "Plan"));
             Rect covered = new(108, 110, 28, 30), material = new(145, 116, 40, 22);
             var ordinary = (IList)Field("_itemTargets").GetValue(window)!;
-            ordinary.Add((covered, "item:hidden", (RecipeIngredient?)null));
+            Call("RegisterItemTarget", covered, "item:hidden", null, null);
             Field("_firstOrderTarget").SetValue(window, ordinary.Count);
             Call("RegisterPlanItemTarget", material, null, null, false, "item:bulk");
             Check(Call("MiddleOrderItemAt", covered.center) == null && (string?)Call("MiddleOrderItemAt", material.center) == "item:bulk" &&
@@ -108,8 +108,8 @@ internal static class MiddleOrderTests
             var layout = Field("_catalogLayout").GetValue(window)!;
             var grid = (Rect)layout.GetType().GetField("Grid", flags)!.GetValue(layout)!;
             var catalogSlot = new Rect(grid.x + 2, grid.y + 2, 20, 20);
-            ordinary.Add((bookmarkSlot, "item:shared", (RecipeIngredient?)null));
-            ordinary.Add((catalogSlot, "liquid:shared", (RecipeIngredient?)null));
+            Call("RegisterItemTarget", bookmarkSlot, "item:shared", null, null);
+            Call("RegisterItemTarget", catalogSlot, "liquid:shared", null, null);
             Field("_firstOrderTarget").SetValue(window, ordinary.Count);
             Field("_orderMode").SetValue(window, false);
             Check((string?)Call("MiddleOrderItemAt", bookmarkSlot.center) == "item:shared" &&
@@ -119,7 +119,7 @@ internal static class MiddleOrderTests
             var recipePanel = Field("_recipePanel").GetValue(window)!;
             var recipeBounds = (Rect)recipePanel.GetType().GetField("Bounds", flags)!.GetValue(recipePanel)!;
             var recipeSlot = new Rect(recipeBounds.center - Vector2.one * 10, Vector2.one * 20);
-            ordinary.Add((recipeSlot, "item:bulk", (RecipeIngredient?)null));
+            Call("RegisterItemTarget", recipeSlot, "item:bulk", null, null);
             Field("_open").SetValue(window, true);
             Check((string?)Call("ItemAt", recipeSlot.center) == "item:bulk" &&
                 Call("MiddleOrderItemAt", recipeSlot.center) == null &&
@@ -133,7 +133,7 @@ internal static class MiddleOrderTests
             Field("_orderPage").SetValue(window, Enum.Parse(Field("_orderPage").FieldType, "Library"));
             var libraryLayout = new OrderTerminalLayout(1280, 720, 1f);
             var librarySlot = libraryLayout.Cell(0);
-            ordinary.Add((librarySlot, "item:bulk", (RecipeIngredient?)null));
+            Call("RegisterItemTarget", librarySlot, "item:bulk", null, null);
             Check((string?)Call("MiddleOrderItemAt", librarySlot.center) == "item:bulk" &&
                 Call("MiddleOrderItemAt", libraryLayout.Cell(1).center) == null,
                 "A visible pattern slot accepts middle orders while an empty pattern slot does not.");

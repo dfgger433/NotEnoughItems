@@ -26,6 +26,12 @@ internal static class RecipeMethodsTests
             usesIngot[0].Recipes.SequenceEqual([press]) && usesIngot[1].Recipes.SequenceEqual([cast, toolUse]),
             "A usage starts with its own first method and retains both material and tool uses.");
 
+        var withContents = RecipeMethods.ForLookup(producesGear, usage: false, hasContainer: true, chinese: true);
+        Check(withContents.Take(2).SequenceEqual(producesGear) && withContents[^1] is { Name: "容器内容", Recipes.Count: 0 } &&
+            RecipeMethods.ForLookup(usesIngot, true, true, false) == usesIngot &&
+            RecipeMethods.ForLookup(producesGear, false, false, false) == producesGear,
+            "Only production lookups of containers append a non-craftable contents tab, preserving the ordinary methods.");
+
     }
 
     internal static void MethodNavigationIsIndependentOfRecipePages()

@@ -36,6 +36,7 @@ internal static class ModernityFrames
         "button" => new Frame(NeiAssets.WidgetsAtlas, 0, 66, 200, 20),
         "button_hover" => new Frame(NeiAssets.WidgetsAtlas, 0, 86, 200, 20),
         "order_pattern" => new Frame(NeiAssets.SpritesDirectory + "order_pattern.png", 0, 0, 16, 16),
+        "container_contents" => new Frame(NeiAssets.SpritesDirectory + "container_contents.png", 0, 0, 16, 16),
         "order_pattern_encoded" => new Frame(NeiAssets.SpritesDirectory + "order_pattern_encoded.png", 0, 0, 16, 16),
         "plan_tree_request" => TreeGlyph(0, 24),
         "plan_tree_task" => TreeGlyph(24, 24),

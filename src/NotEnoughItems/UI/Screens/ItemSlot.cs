@@ -48,7 +48,7 @@ internal sealed partial class NeiWindow
             !iconOnly && requirement >= 0 ? (expanded ? "−" : "+") : null, belowRequirement);
         if (e.type == EventType.Repaint && absolute.width > 0 && absolute.height > 0)
         {
-            if (!missingBookmark) _itemTargets.Add((absolute, id, PropertyQuery(requirementIngredient)));
+            if (!missingBookmark) RegisterItemTarget(absolute, id, PropertyQuery(requirementIngredient), itemData);
             if (hover)
             {
                 if (amount is { Liquid: true } volume)
@@ -87,7 +87,7 @@ internal sealed partial class NeiWindow
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("item.action", $"phase=lookup source={(catalogSlot ? "catalog" : "slot")} id={NeiDiagnostics.Value(id)} button={e.button} shift={e.shift} alt={alt} mode={NeiActions.Mode}");
-            Lookup(id, e.button == 1);
+            Lookup(id, e.button == 1, itemData);
         }
         e.Use();
     }

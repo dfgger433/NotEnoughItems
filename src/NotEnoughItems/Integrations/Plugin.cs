@@ -648,16 +648,12 @@ public sealed class Plugin : BaseUnityPlugin
             CaptureKey();
             return;
         }
-        var id = _window.ItemAt(mouse);
-        string[]? contents = null;
+        var (id, _, data) = _window.ItemTargetAt(mouse);
         Item? bookmarkItem = null;
         if (id == null && !_window.Hit(mouse) && _surface.HoveredItem(_active) is { } native)
         {
             id = "item:" + native.id;
             bookmarkItem = native;
-            if (!bookmark && native.TryGetComponent<WaterContainerItem>(out var container) && container.stack != null)
-                contents = container.stack.Where(stack => stack != null && stack.amount > 0 && !string.IsNullOrWhiteSpace(stack.liquidId))
-                    .Select(stack => "liquid:" + stack.liquidId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
         if (bookmark)
         {
@@ -665,7 +661,8 @@ public sealed class Plugin : BaseUnityPlugin
             return;
         }
         if (string.IsNullOrEmpty(id)) return;
-        _window.Lookup(id, usages, contents);
+        if (bookmarkItem != null) _window.LookupNative(bookmarkItem, usages);
+        else _window.Lookup(id, usages, data);
         CaptureKey();
     }
 

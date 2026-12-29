@@ -1,2 +1,2 @@
-Fixed modded world blocks being listed as base-game content in tooltips, mod searches and rule sorting. Ores registered through Mineral Repository now appear under the mod that provides them.
-修复模组世界物块在悬浮提示、模组搜索和规则排序中被误归为原版的问题。矿物库代为注册的矿石现在归到提供它的内容模组。
+Bookmark tooltips now show each item's saved label, ammunition and contents. The new Container contents tab lets you browse items and liquid volumes and return from nested containers. It appears only in recipe lookups, not usages.
+书签悬浮提示现在会显示各自保存的标签、弹量和内容。「查询制作方式」新增「容器内容」页签，可翻页查看物品和液体余量，点进子容器后可返回原页。「查询用途」不显示此页签。

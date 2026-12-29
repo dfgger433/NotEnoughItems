@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
@@ -17,14 +18,12 @@ internal sealed record BookmarkItemData
     internal string BrowseId { get; }
     internal string ConditionPercent { get; }
     internal int Swatch { get; }
-    internal int ContentsCount { get; }
 
     private BookmarkItemData(string id, string json, JObject root)
     {
         (BrowseId, Json) = (id, json);
         ConditionPercent = ((float)root["condition"]! * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         Swatch = (int)root["swatch"]!;
-        ContentsCount = ((JArray)root["contents"]!).Count;
     }
 
     internal static BookmarkItemData Parse(string id, string json)
@@ -41,6 +40,31 @@ internal sealed record BookmarkItemData
     }
 
     internal JObject Open() => Read(Json);
+
+    // The parent has already validated and canonicalized the whole tree. Only materialize
+    // the next level, keeping each child's own state for hover and further lookups.
+    internal ItemPreview ReadPreview()
+    {
+        var root = Open();
+        var slots = new List<ContainerSlot>();
+        foreach (JObject child in (JArray)root["contents"]!)
+        {
+            string id = "item:" + (string)child["id"]!;
+            slots.Add(new ContainerSlot(id, new BookmarkItemData(id, child.ToString(Formatting.None), child)));
+        }
+        var components = (JObject)root["components"]!;
+        var vessel = components["WaterContainerItem:0"] as JObject;
+        if (vessel?["stack"] is JArray stack)
+            foreach (var part in stack.OfType<JObject>())
+                if (part["liquidId"]?.Type == JTokenType.String && Finite(part["amount"]))
+                    ContainerSlot.AddLiquid(slots, (string)part["liquidId"]!, (float)part["amount"]!);
+
+        static string? Rounds(JToken? component, string current, string maximum) =>
+            component?[current]?.Type == JTokenType.Integer && component[maximum]?.Type == JTokenType.Integer
+                ? $"{component[current]}/{component[maximum]}" : null;
+        return new ItemPreview(slots, vessel != null || slots.Count > 0, (string?)root["label"], (string?)root["nameAppend"],
+            Rounds(components["AmmoScript:0"], "rounds", "maxRounds") ?? Rounds(components["GunScript:0"], "roundsInMag", "magCapacity"));
+    }
 
     private static JObject Read(string json)
     {
@@ -78,4 +102,26 @@ internal sealed record BookmarkItemData
     }
 
     private static bool Finite(JToken? token) => token?.Type is JTokenType.Integer or JTokenType.Float && float.IsFinite((float)token);
+}
+
+internal sealed class ItemPreview(IReadOnlyList<ContainerSlot> slots, bool isContainer, string? label, string? suffix, string? rounds)
+{
+    internal IReadOnlyList<ContainerSlot> Slots { get; } = slots;
+    internal bool IsContainer { get; } = isContainer;
+    internal string? Label { get; } = label;
+    internal string? Suffix { get; } = suffix;
+    internal string? Rounds { get; } = rounds;
+}
+
+internal readonly struct ContainerSlot(string id, BookmarkItemData? data, float? volume = null)
+{
+    internal string Id { get; } = id;
+    internal BookmarkItemData? Data { get; } = data;
+    internal SlotQuantity? Quantity { get; } = volume is { } ml ? new SlotQuantity(ml, true) : null;
+
+    internal static void AddLiquid(List<ContainerSlot> slots, string? id, float amount)
+    {
+        if (amount > 0 && float.IsFinite(amount) && !string.IsNullOrWhiteSpace(id) && !id!.Any(char.IsControl))
+            slots.Add(new ContainerSlot("liquid:" + id, null, amount));
+    }
 }

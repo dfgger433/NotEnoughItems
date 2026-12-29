@@ -25,9 +25,11 @@ internal sealed partial class NeiWindow
     private readonly BookmarkBook _book;
     private readonly List<string> _recent = new();
     private readonly Stack<(string? Item, bool Usage, string? Method, int Index, Vector2 Scroll, string[] Contents,
-        RecipeIngredient? Property, int PropertyPage)> _back = new();
+        RecipeIngredient? Property, int PropertyPage, BookmarkItemData? Data)> _back = new();
     private string[] _lookupContents = Array.Empty<string>();
-    private readonly List<(Rect Rect, string? Id, RecipeIngredient? Property)> _itemTargets = new();
+    private BookmarkItemData? _lookupData;
+    private readonly List<(Rect Rect, string? Id, RecipeIngredient? Property, BookmarkItemData? Data)> _itemTargets = new();
+
     private Rect _left, _right, _catalogControls, _center, _inspector, _optionsBounds, _searchRect, _groupRect;
     private Rect _closeOverlayButton;
     private Rect CloseOverlayBounds => ModalOpen ? _closeOverlayButton : default;
@@ -77,10 +79,13 @@ internal sealed partial class NeiWindow
     private int _firstOrderTarget;
     private readonly List<(Rect Rect, string Id)> _planOrderTargets = new();
 
+    private void RegisterItemTarget(Rect rect, string? id, RecipeIngredient? property, BookmarkItemData? data = null) =>
+        _itemTargets.Add((rect, id, property, data));
+
     private void RegisterPlanItemTarget(Rect rect, string? id, RecipeIngredient? property, bool bookmark, string? typedMaterial = null)
     {
         if (rect.width <= 0 || rect.height <= 0) return;
-        if (bookmark && (id != null || property != null)) _itemTargets.Add((rect, id, property)); // Preserve R/U/A.
+        if (bookmark && (id != null || property != null)) RegisterItemTarget(rect, id, property); // Preserve R/U/A.
         if ((id ?? typedMaterial) is { } product) _planOrderTargets.Add((rect, product));
     }
     private bool ActiveInspectorHit(Vector2 local) => OrderLibraryVisible ? _orderLibraryLayout.Covers(local) :
@@ -232,6 +237,8 @@ internal sealed partial class NeiWindow
         _itemTargets.Clear();
         _planOrderTargets.Clear();
         NativeTooltipPreview.Release();
+        _previewData = null;
+        _itemPreview = null;
         ClearItemTooltipInput();
         _closeOverlayTooltip = _guiTooltip = null;
         _tooltipCopyPressed = false;
@@ -400,7 +407,7 @@ internal sealed partial class NeiWindow
         return null;
     }
 
-    private (string? Id, RecipeIngredient? Property) ItemTargetAt(Vector2 pointer)
+    internal (string? Id, RecipeIngredient? Property, BookmarkItemData? Data) ItemTargetAt(Vector2 pointer)
     {
         pointer /= Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(pointer)) return default;
@@ -408,14 +415,18 @@ internal sealed partial class NeiWindow
         {
             int index = TooltipPlacement.CandidateAt(_supportedItemsGrid, _supportedItemsColumns, _supportedItemsCell,
                 _supportedItemsStart, _supportedItemsEnd, pointer);
-            return index < 0 ? default : (_pinnedItems!.Candidates[index].BrowseId, null);
+            return index < 0 ? default : (_pinnedItems!.Candidates[index].BrowseId, null, null);
         }
-        if (ChainTipHit(pointer)) return ChainTipItemAt(pointer);
+        if (ChainTipHit(pointer))
+        {
+            var (id, property) = ChainTipItemAt(pointer);
+            return (id, property, null);
+        }
         int first = OrderLibraryCovers(pointer) ? _firstOrderTarget : 0;
         for (int i = _itemTargets.Count - 1; i >= first; i--)
         {
             var target = _itemTargets[i];
-            if (target.Rect.Contains(pointer)) return (target.Id, target.Property);
+            if (target.Rect.Contains(pointer)) return (target.Id, target.Property, target.Data);
         }
         return default;
     }
@@ -770,10 +781,39 @@ internal sealed partial class NeiWindow
         return true;
     }
 
-    internal void Lookup(string id, bool usage, string[]? contents = null)
+    internal void LookupNative(Item item, bool usage)
     {
-        contents ??= Array.Empty<string>();
-        if (_open && _item == id && _usage == usage && _lookupContents.SequenceEqual(contents))
+        string id = "item:" + item.id;
+        bool vessel = item.TryGetComponent<WaterContainerItem>(out var liquid);
+        if (usage)
+        {
+            var ids = vessel && liquid.stack != null
+                ? liquid.stack.Where(part => part != null && part.amount > 0 && !string.IsNullOrWhiteSpace(part.liquidId))
+                    .Select(part => "liquid:" + part.liquidId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                : Array.Empty<string>();
+            LookupCore(id, true, null, ids);
+            return;
+        }
+        BookmarkItemData? data = null;
+        if (vessel || item.container)
+        {
+            try { data = BookmarkItemState.Capture(item, previewOnly: true); }
+            catch (Exception error)
+            {
+                Debug.LogWarning("NEI could not read item contents: " + error.Message);
+                Status(L("recipe.container.unavailable"));
+                return;
+            }
+        }
+        Lookup(id, false, data);
+    }
+
+    internal void Lookup(string id, bool usage, BookmarkItemData? data = null) =>
+        LookupCore(id, usage, !usage && data?.BrowseId == id ? data : null, Array.Empty<string>());
+
+    private void LookupCore(string id, bool usage, BookmarkItemData? data, string[] contents)
+    {
+        if (_open && _item == id && _usage == usage && _lookupData == data && _lookupContents.SequenceEqual(contents))
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("lookup", $"phase=ignored reason=unchanged id={NeiDiagnostics.Value(id)} usage={usage} contents={contents.Length}");
@@ -783,6 +823,7 @@ internal sealed partial class NeiWindow
             NeiDiagnostics.CaptureAction("lookup", $"phase=request id={NeiDiagnostics.Value(id)} usage={usage} contents={contents.Length} open={_open} back_depth={_back.Count}");
         OpenView(id, usage);
         _lookupContents = contents;
+        _lookupData = data;
         if (RecentBrowseId(id) is { } recent)
         {
             _recent.Remove(recent);
@@ -817,11 +858,12 @@ internal sealed partial class NeiWindow
         if (_treeOpen) { _treeOpen = false; _returnToTree = true; _open = false; _back.Clear(); }
         else if (!_open) _returnToTree = false;
         if (_open && _back.Count < 64)
-            _back.Push((_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage));
+            _back.Push((_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage, _lookupData));
         _item = id;
         _propertyQuery = null;
         _propertyPage = 0;
         _lookupContents = Array.Empty<string>();
+        _lookupData = null;
         _selectedRecipeBookmark = null;
         _selectedRecipeIngredient = -1;
         _usage = usage;
@@ -864,7 +906,7 @@ internal sealed partial class NeiWindow
         ResetRecipeResults();
         _selectedRecipeBookmark = null;
         _skipFocusFrame = true;
-        (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage) = _back.Pop();
+        (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage, _lookupData) = _back.Pop();
     }
 
     private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree, _helpOpen, _orderMode, OrderTerminalAtHome);
@@ -918,6 +960,7 @@ internal sealed partial class NeiWindow
     private void CloseRecipe()
     {
         _open = _returnToTree = false;
+        _lookupData = null;
         _propertyQuery = null;
         _propertyPage = 0;
         _back.Clear();

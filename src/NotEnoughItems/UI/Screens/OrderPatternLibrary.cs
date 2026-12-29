@@ -308,7 +308,7 @@ internal sealed partial class NeiWindow
         }
         _catalog.TryGetItem(row.OutputId, out var item);
         DrawItemSprite(OrderTerminalSkin.Pad(rect, 3 * u), row.OutputId, item, row.DisplayName, liquid: row.IsLiquid);
-        if (!management) _itemTargets.Add((rect, row.OutputId, null));
+        if (!management) RegisterItemTarget(rect, row.OutputId, null);
         var stock = new SlotQuantity(row.StoredAmount, row.IsLiquid);
         if (row.StoredAmount > 0)
             OrderTerminalSkin.Badge(rect, u, stock.Fit(value => value.Length <= 5), row.IsLiquid);

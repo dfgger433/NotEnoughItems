@@ -94,6 +94,9 @@ internal static class BookmarkStorageTests
             ["WaterContainerItem:0"] = JObject.FromObject(bottle, serializer) };
         var fields = (JObject)state.GetMethod("CaptureFields", flags)!.Invoke(null, [item, components, new JObject(), new JArray()])!;
         var data = BookmarkItemData.Parse("item:test", fields.ToString());
+        var preview = data.ReadPreview();
+        Check(preview is { Label: "label", Suffix: "suffix", Rounds: "3/15" } &&
+            preview.Slots.Single().Quantity?.FullText == "12.5mL", "Read the actual game serializer's ammo and liquid fields.");
         var restored = NewItem();
         restored.id = item.id;
         state.GetMethod("RestoreFields", flags)!.Invoke(null, [restored, data.Open()]);
@@ -109,6 +112,65 @@ internal static class BookmarkStorageTests
         serializer.Populate(bottleReader, bottle);
         Check(ammo.rounds == 3 && ammo.maxRounds == 15 && bottle.stack.Count == 1 && bottle.stack[0].amount == 12.5f,
             "Restoration replaces default liquid stacks and ammo counts, rather than appending or refilling.");
+    }
+
+    internal static void ContainerLookup()
+    {
+        const string id = "item:flask";
+        var root = JObject.Parse("""
+            {"id":"flask","condition":0.5,"favourited":false,"label":"blue","swatch":1,"wetTime":-1000,
+             "decayMultiplier":1,"nameAppend":null,"components":{"WaterContainerItem:0":{"stack":[{"liquidId":"water","amount":12.5},
+             {"liquidId":"water","amount":0},{"liquidId":"","amount":30},null]}},"providers":{},"contents":[]}
+            """);
+        var full = BookmarkItemData.Parse(id, root.ToString());
+        root["components"]!["WaterContainerItem:0"]!["stack"] = new JArray();
+        root["label"] = "empty";
+        var empty = BookmarkItemData.Parse(id, root.ToString());
+        root["components"] = new JObject();
+        Check(!BookmarkItemData.Parse(id, root.ToString()).ReadPreview().IsContainer, "A plain snapshot is not a vessel.");
+        root["contents"] = new JArray(full.Open(), empty.Open(), full.Open());
+        var nested = BookmarkItemData.Parse(id, root.ToString()).ReadPreview();
+        Check(nested.Slots.Select(s => s.Data).SequenceEqual([full, empty, full]) &&
+            nested.Slots[0].Data!.ReadPreview().Slots.Single().Id == "liquid:water" &&
+            empty.ReadPreview() is { IsContainer: true, Slots.Count: 0 }, "Keep nesting, duplicates, order and explicit emptiness.");
+
+        using var storage = new TestDirectory();
+        var config = storage.OpenConfig(false);
+        var window = Open(storage, config);
+        FieldInfo Field(string name) => Window.GetField(name, Instance)!;
+        object? Call(string name, params object?[] args) => Window.GetMethod(name, Instance)!.Invoke(window, args);
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(Field("_plugin").FieldType);
+        plugin.GetType().GetField("_language", Instance)!.SetValue(plugin, config.Bind("test", "language", "en-US"));
+        Field("_plugin").SetValue(window, plugin);
+        Field("_catalog").SetValue(window, new Catalog());
+        var parse = Field("_lookupData").FieldType.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object SnapshotData(BookmarkItemData data) => parse.Invoke(null, [id, data.Json])!;
+        var a = SnapshotData(full);
+        var b = SnapshotData(empty);
+        var rect = new UnityEngine.Rect(0, 0, 25, 25);
+        object? Hovered() => ((System.Runtime.CompilerServices.ITuple)Call("ItemTargetAt", rect.center)!)[2];
+        Call("RegisterItemTarget", rect, id, null, a);
+        Check(ReferenceEquals(Hovered(), a) && ((string)Call("SnapshotDetails", a)!).Contains("12.5mL"),
+            "The first hover and shortcut must use the full vessel.");
+        Call("Lookup", id, false, Hovered());
+        Check(((Array)Call("GetRecipeMethods")!).Length == 1, "A container without recipes still has its contents tab.");
+        Field("_method").SetValue(window, RecipeMethods.ContainerId);
+        Field("_recipeIndex").SetValue(window, 12);
+        Call("RegisterItemTarget", rect, id, null, b);
+        var tip = (string)Call("SnapshotDetails", Hovered())!;
+        Check(tip.Contains("empty") && !tip.Contains("12.5mL"), "The same ID and slot must not pin the previous tooltip.");
+        Call("Lookup", id, false, Hovered());
+        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1,
+            "Changing only the snapshot opens a new view.");
+        Call("Lookup", id, true, b);
+        Check(((Array)Call("GetRecipeMethods")!).Length == 0 && Field("_lookupData").GetValue(window) == null,
+            "Usages must not get container views.");
+        Call("Back");
+        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b), "Return to empty vessel.");
+        Call("Back");
+        Check(ReferenceEquals(Field("_lookupData").GetValue(window), a) && Equals(Field("_recipeIndex").GetValue(window), 12) &&
+            Equals(Field("_method").GetValue(window), RecipeMethods.ContainerId), "Return to the original snapshot, tab and grid position.");
+        Check(ModernityFrames.Find("container_contents") is { Width: 16, Height: 16 }, "The method needs a dedicated tab icon.");
     }
 
     private static void CheckLocalDirectory()

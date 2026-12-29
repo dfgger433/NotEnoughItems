@@ -589,12 +589,13 @@ internal static class NeiSkin
     }
 
     /// <summary>Draws one icon sprite from the shared atlas.</summary>
-    internal static void Icon(Rect rect, string icon)
+    internal static void Icon(Rect rect, string icon) => TryIcon(rect, icon);
+
+    internal static bool TryIcon(Rect rect, string icon)
     {
-        if (!CanPaint(rect) || string.IsNullOrWhiteSpace(icon))
-            return;
-        if (CropFrame(icon) is { } texture)
-            DrawTexture(rect, texture, ScaleMode.ScaleToFit, Color.white);
+        if (!CanPaint(rect) || string.IsNullOrWhiteSpace(icon) || CropFrame(icon) is not { } texture) return false;
+        DrawTexture(rect, texture, ScaleMode.ScaleToFit, Color.white);
+        return true;
     }
 
     internal static void OrderTerminalFrame(Rect rect, string name) => TreeFrame(rect, name, Color.white);

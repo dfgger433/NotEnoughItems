@@ -1203,10 +1203,10 @@ internal static class BookmarkParityTests
         Check(Equals(propertyQuery.Invoke(null, [input]), input) && Equals(propertyQuery.Invoke(null, [genericSolid]), genericSolid) &&
             propertyQuery.Invoke(null, [new RecipeIngredient("water", isLiquid: true, qualityId: quality)]) == null,
             "Generic fluid and solid properties are queryable while concrete requirements retain normal recipe lookup.");
-        var targets = (IList)windowType.GetField("_itemTargets", instance)!.GetValue(window)!;
+        var register = windowType.GetMethod("RegisterItemTarget", instance)!;
         var slot = new UnityEngine.Rect(0, 0, 20, 20);
         var pointer = new UnityEngine.Vector2(10, 10);
-        targets.Add((slot, strong.BrowseId, input));
+        register.Invoke(window, [slot, strong.BrowseId, input, null]);
         var lookup = windowType.GetMethod("TryLookupPropertyAt", instance)!;
         var normal = windowType.GetMethod("Lookup", instance)!;
         var itemAt = windowType.GetMethod("ItemAt", instance)!;
@@ -1218,7 +1218,7 @@ internal static class BookmarkParityTests
             Equals(property.GetValue(window), input), "The requirement opens a typed quality view but retains the displayed concrete ID for U and bookmarks.");
         page.SetValue(window, 2);
         Check((bool)lookup.Invoke(window, [pointer])! && Equals(page.GetValue(window), 2), "The same R query does not reopen an identical view.");
-        targets.Add((slot, weak.BrowseId, (RecipeIngredient?)null));
+        register.Invoke(window, [slot, weak.BrowseId, null, null]);
         Check(!(bool)lookup.Invoke(window, [pointer])! && Equals(itemAt.Invoke(window, [pointer]), weak.BrowseId),
             "A concrete result on top of the property target resolves as the concrete item.");
         normal.Invoke(window, [weak.BrowseId, false, null]);

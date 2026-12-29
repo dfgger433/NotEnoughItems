@@ -92,6 +92,12 @@ internal sealed partial class NeiWindow
         if (panel.MethodTitle.Contains(e.mousePosition))
             Tip(method.Name, L("recipe.back_hint"));
 
+        if (method.Id == RecipeMethods.ContainerId)
+        {
+            DrawContainerContents(panel, methods, selected);
+            return;
+        }
+
         float width = RecipePanelLayout.DiagramArea(panel.Content, 0).width;
         bool rowsChanged = !ReferenceEquals(_pagedMethod, method);
         if (rowsChanged) _pageRows = method.Recipes;
@@ -143,14 +149,7 @@ internal sealed partial class NeiWindow
             else if (height <= panel.Content.height)
             {
                 // With nothing to scroll or page through, browse the available crafting methods.
-                int methodDelta = panel.MethodWheelDirection(e.mousePosition, e.delta.y, methods.Length, wholePanel: true);
-                if (methodDelta != 0)
-                {
-                    _method = methods[RecipeMethods.Cycle(selected, methodDelta, methods.Length)].Id;
-                    ResetRecipePosition();
-                    e.Use();
-                    return;
-                }
+                if (SwitchMethodOnWheel(panel, methods, selected, e)) return;
             }
         }
         DrawPageTitle(panel, page + 1, _recipePages.Count);
@@ -191,6 +190,8 @@ internal sealed partial class NeiWindow
 
     private void ResetRecipeResults()
     {
+        _containerSlots = null;
+        _containerLabel = null;
         _favoriteProductRecipe = _favoriteProductChoice = null;
         _recipeMethods = null;
         _pagedMethod = null;
@@ -227,7 +228,9 @@ internal sealed partial class NeiWindow
         IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes : _usage ? _catalog.GetRecipesUsing(_item) : _catalog.GetRecipesProducing(_item);
         if (_usage && _lookupContents.Length > 0)
             matches = matches.Concat(_lookupContents.SelectMany(_catalog.GetRecipesUsing)).Distinct();
-        _recipeMethods = RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese);
+        _containerSlots = !_usage && _item != null ? ReadContainerContents(_item) : null;
+        _recipeMethods = RecipeMethods.ForLookup(RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese),
+            _usage, _containerSlots != null, chinese);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("lookup.results", $"id={NeiDiagnostics.Value(_item)} usage={_usage} contents={_lookupContents.Length} revision={revision} methods={_recipeMethods.Length} recipes={_recipeMethods.Sum(method => method.Recipes.Count)}");
         return _recipeMethods;
@@ -319,6 +322,7 @@ internal sealed partial class NeiWindow
             if (NeiSkin.RecipeTab(panel, rect, selected: i == selected, tooltip: candidate.Name)) selected = i;
             if (Event.current.type != EventType.Repaint) continue;
             var inner = new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8);
+            if (candidate.Id == RecipeMethods.ContainerId && NeiSkin.TryIcon(inner, "container_contents")) continue;
             CatalogItem? machine = null;
             if (candidate.MachineId.Length > 0) _catalog.TryGetItem(Catalog.ItemKey(candidate.MachineId, false), out machine);
             Sprite? icon = machine?.Icon;
@@ -328,6 +332,16 @@ internal sealed partial class NeiWindow
                 NeiSkin.RecipeTabLabel(rect, candidate.TabLabel, i == selected);
         }
         return selected;
+    }
+
+    private bool SwitchMethodOnWheel(RecipePanelLayout panel, RecipeMethod[] methods, int selected, Event e)
+    {
+        int step = panel.MethodWheelDirection(e.mousePosition, e.delta.y, methods.Length, wholePanel: true);
+        if (step == 0) return false;
+        _method = methods[RecipeMethods.Cycle(selected, step, methods.Length)].Id;
+        ResetRecipePosition();
+        e.Use();
+        return true;
     }
 
     private void DrawPageTitle(RecipePanelLayout panel, int page, int count) =>

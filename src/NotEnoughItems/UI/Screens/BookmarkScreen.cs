@@ -500,8 +500,6 @@ internal sealed partial class NeiWindow
             if (!string.IsNullOrEmpty(line)) details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
         }
 
-        if (ActiveBookmarkData(cell.Entry) is { } data)
-            Add(L("bookmark.data.summary", data.ConditionPercent, data.Swatch, data.ContentsCount));
         if (e.shift && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
         if (moving || DialogOpen || _layoutEditing || _plugin.NativePointerActive) return details;
         bool chain = _book.IsChainEnabled(_group, cell.Entry.Group);
