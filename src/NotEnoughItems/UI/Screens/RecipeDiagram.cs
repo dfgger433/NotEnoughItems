@@ -109,11 +109,6 @@ internal sealed partial class NeiWindow
                 if (related.Count > 1)
                     details += "\n" + L("recipe.expand_candidates");
             }
-            if (input.MinimumCondition > 0 && !input.IsLiquid)
-                details += "\n" + L("recipe.minimum_condition", input.MinimumCondition.ToString("P0", CultureInfo.InvariantCulture));
-            if (input.NoMaxCondition && !input.IsLiquid)
-                details += "\n" + L("recipe.not_full_condition");
-
             ItemSlot(slot, display?.BrowseId ?? input.BrowseId, clipping: viewport, globalOffset: offset,
                 amount: input.MatchesAny ? DiagramAmount(input, display) : Amount(amount, input.IsLiquid), fallback: display?.DisplayName ?? title,
                 details: details, requirement: token, belowRequirement: display != null && input.MatchesAny && !input.Matches(display),
@@ -145,12 +140,14 @@ internal sealed partial class NeiWindow
             for (int i = choiceRange.Start; i < choiceRange.End; i++)
             {
                 var candidate = plan.Choices[i];
-                ItemSlot(grid.Choice(i, area.x + 3, choicesY), candidate.BrowseId,
+                var slot = grid.Choice(i, area.x + 3, choicesY);
+                bool below = !requirement.Matches(candidate);
+                ItemSlot(slot, candidate.BrowseId,
                     clipping: viewport, globalOffset: offset, amount: DiagramAmount(requirement, candidate),
-                    details: !requirement.Matches(candidate)
-                        ? L("recipe.below_requirement")
-                        : null,
-                    belowRequirement: !requirement.Matches(candidate), diagram: true, iconOnly: true);
+                    details: ConditionDetails(below ? L("recipe.below_requirement") : null, requirement),
+                    belowRequirement: below, diagram: true, iconOnly: true);
+                // A concrete choice keeps its own lookup and shortcut targets.
+                NeiSkin.SlotLabels(slot, requirement, warning: below);
             }
         }
 

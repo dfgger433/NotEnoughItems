@@ -1,2 +1,2 @@
-Fixed the order terminal staying open after cancellation. Shift-clicking Add bookmark also closes it on success. If there is no room for the bookmarks, the plan stays open so you can retry.
-修复取消订单后仍停留在下单终端的问题。按住 Shift 添加书签成功后也会退出，书签空间不足时则保留计划以便重试。
+Materials and tools now show required durability in the top-right corner of their slots, clear of counts, tool labels and shortage warnings. Hover for the full requirements.
+有耐久要求的材料和工具会在物品格右上角显示所需耐久百分比，避开数量、工具和缺料等标记。悬停可查看完整要求。

@@ -41,12 +41,10 @@ internal sealed partial class NeiWindow
         if (missingBookmark) DrawSprite(artwork, null, Color.white, "?");
         else DrawItemSprite(artwork, result?.BrowseId ?? id, item, iconOnly ? null : title,
             requirementIngredient, overrideIcon, result?.IsLiquid == true);
-        if (!iconOnly && !string.IsNullOrEmpty(corner)) NeiSkin.Label(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!);
-        if (!iconOnly && requirement >= 0)
-            NeiSkin.Label(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), expanded ? "−" : "+", TextAnchor.MiddleRight);
         if (belowRequirement)
             NeiSkin.SlotWarning(rect);
-        if (amount is { } quantity) NeiSkin.SlotAmount(rect, quantity);
+        NeiSkin.SlotLabels(rect, requirementIngredient, amount, alert, iconOnly ? null : corner,
+            !iconOnly && requirement >= 0 ? (expanded ? "−" : "+") : null, belowRequirement);
         if (e.type == EventType.Repaint && absolute.width > 0 && absolute.height > 0)
         {
             if (!missingBookmark) _itemTargets.Add((absolute, id, PropertyQuery(requirementIngredient)));

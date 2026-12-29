@@ -226,6 +226,7 @@ internal sealed partial class NeiWindow
                 bool concrete = _catalog.TryGetItem(amount.ItemId, out var item);
                 DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, card.Title,
                     amount.Ingredient, liquid: amount.IsLiquid);
+                NeiSkin.SlotLabels(icon, amount.Ingredient, alert: card.Alert);
                 float textWidth = icon.x - rect.x - 6, y = rect.center.y - (card.Lines.Length + 1) * 7.5f;
                 NeiSkin.Label(new Rect(rect.x + 4, y, textWidth, 16), card.Title);
                 for (int line = 0; line < card.Lines.Length; line++)

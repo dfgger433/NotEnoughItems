@@ -23,6 +23,7 @@
     <Compile Include="RecipeListLayoutTests.cs;HistoryCatalogTests.cs;$(NeiSourceDir)UI/Layout/RecipeListLayout.cs;$(NeiSourceDir)UI/Screens/RecipeGridLayout.cs;$(NeiSourceDir)UI/Screens/RecipePageLayout.cs;$(NeiSourceDir)Input/TooltipPlacement.cs" />
     <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)Bookmarks/BookmarkChainDrag.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs;$(NeiSourceDir)Input/TextFocusHandoff.cs;$(NeiSourceDir)Input/CloseLayerPolicy.cs" />
     <Compile Include="ButtonVisualTests.cs;$(NeiSourceDir)UI/Styling/ButtonVisual.cs;$(NeiSourceDir)UI/Styling/ButtonSlicePixels.cs" />
+    <Compile Include="$(NeiSourceDir)UI/Layout/SlotConditionLayout.cs" />
     <Compile Include="$(NeiSourceDir)UI/Layout/OrderTerminalLayout.cs;$(NeiSourceDir)UI/Layout/TerminalScrollGeometry.cs;PlanScrollTests.cs" />
     <Compile Include="OrderShortageBookmarkTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Shortages.cs" />
     <Compile Include="MissingBookmarkTests.cs" />

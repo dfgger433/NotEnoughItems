@@ -42,6 +42,7 @@ static int RunTests()
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
+        ("ingredient durability stays clear of counts, corner labels and alerts", IngredientDurability),
         ("long supported-item lists page through every candidate without gaps", SupportedItemsPagination),
         ("legacy bookmarks migrate and grouped quantities round-trip", BookmarkMigration),
         ("missing mod bookmarks keep their data through reload and clipboard import", MissingBookmarkTests.Run),
@@ -331,6 +332,32 @@ static void LiquidSlotAmounts()
     var solid = new SlotQuantity(1500, false);
     Check(solid.Fit(_ => false) == "1500", "Solid counts do not change notation.");
     RectEqual(new Rect(42, 63, 12, 10), solid.LabelBounds(slot, size), "solid label stays bottom-right");
+}
+
+static void IngredientDurability()
+{
+    Check(SlotConditionLayout.Format(0, null) == null && SlotConditionLayout.Format(.375f, null) == "≥37.5%" &&
+        SlotConditionLayout.Format(1, null) == "≥100%" && SlotConditionLayout.Format(0, .991f) == "<99.1%" &&
+        SlotConditionLayout.Format(.5f, .9f) == "50–<90%", "Keep inclusive minima and strict repair limits distinct.");
+    foreach (float side in new[] { 16f, 20.7f, 29f, 32f, 48f })
+    {
+        var slot = new Rect(30, -12.5f, side, side);
+        var normal = new SlotConditionLayout(slot, true, false, false, false, false);
+        Check(Math.Abs(normal.Condition.xMax - (slot.xMax - 1)) < .001f && normal.Condition.y == slot.y + 1,
+            "A scrolled ingredient keeps its top-right anchor.");
+        var crowded = new SlotConditionLayout(slot, true, true, true, true, true);
+        var count = new SlotQuantity(9999, false).LabelBounds(crowded.AmountSlot,
+            new Vector2(side - 2f, crowded.AmountSlot.height - 2f));
+        var areas = new[] { crowded.Condition, crowded.Toggle, crowded.Corner, count,
+            new Rect(slot.x + 1, slot.y + 1, 3, 3), new Rect(slot.xMax - 7, slot.y + 1, 6, 6) };
+        for (int i = 0; i < areas.Length; i++)
+        {
+            Rect area = areas[i];
+            Check(area.width > 0 && area.height > 0 && area.xMin >= slot.xMin && area.yMin >= slot.yMin &&
+                area.xMax <= slot.xMax && area.yMax <= slot.yMax && !areas.Take(i).Any(other => area.Overlaps(other)),
+                $"Overlay {i} escaped or obscured another marker at slot size {side}.");
+        }
+    }
 }
 
 static void TooltipBounds()

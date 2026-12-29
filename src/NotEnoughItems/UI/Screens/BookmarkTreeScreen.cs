@@ -490,6 +490,7 @@ internal sealed partial class NeiWindow
                         ? RequirementTitle(requirement) : item?.DisplayName ?? row.Item;
                     if (row.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(icon, row.Alert);
                     DrawItemSprite(icon, row.Item, item, name, row.Ingredient);
+                    NeiSkin.SlotLabels(icon, row.Ingredient, alert: row.Alert);
                     start = iconSize + 8;
                     var iconHit = RecipeListLayout.VisibleHit(icon, visible, offset);
                     bool onItem = iconHit.Contains(e.mousePosition + offset);

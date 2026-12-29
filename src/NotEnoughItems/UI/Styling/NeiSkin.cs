@@ -79,8 +79,8 @@ internal static class NeiSkin
     {
         if (SlotAlertBorder(alert) is not { } border || !CanPaint(rect)) return;
         Outline(rect, border);
-        float badgeWidth = Mathf.Min(6f, Mathf.Max(3f, rect.width - 4f));
-        float badgeHeight = Mathf.Min(6f, Mathf.Max(3f, rect.height - 4f));
+        float badgeWidth = Mathf.Min(SlotConditionLayout.AlertSize, Mathf.Max(3f, rect.width - 4f));
+        float badgeHeight = Mathf.Min(SlotConditionLayout.AlertSize, Mathf.Max(3f, rect.height - 4f));
         var badge = new Rect(rect.xMax - badgeWidth - 1f, rect.y + 1f, badgeWidth, badgeHeight);
         Fill(badge, border);
         if (badgeWidth >= 5f && badgeHeight >= 5f)
@@ -95,6 +95,51 @@ internal static class NeiSkin
                 Fill(new Rect(badge.x + 1.5f, badge.y + 2.5f, 3f, 1f), Shadow);
             }
         }
+    }
+
+    internal static void SlotLabels(Rect rect, RecipeIngredient? ingredient, SlotQuantity? amount = null,
+        BookmarkSlotAlert alert = BookmarkSlotAlert.None, string? corner = null, string? toggle = null, bool warning = false)
+    {
+        if (!CanPaint(rect)) return;
+        if (ingredient is { IsLiquid: false } input && (input.MinimumCondition > 0 || input.NoMaxCondition || input.RepairBelow.HasValue))
+        {
+            float? upper = input.RepairBelow ?? (input.NoMaxCondition ? RecipeIngredient.NativeNoMax : (float?)null);
+            var layout = new SlotConditionLayout(rect, amount.HasValue, !string.IsNullOrEmpty(corner), toggle != null,
+                warning, SlotAlertBorder(alert).HasValue);
+            string? condition = SlotConditionLayout.Format(input.MinimumCondition, upper);
+            if (!SlotCaption(layout.Condition, condition, TextAnchor.UpperRight) && input.MinimumCondition > 0)
+                SlotCaption(layout.Condition, SlotConditionLayout.Percent(input.MinimumCondition), TextAnchor.UpperRight);
+            SlotCaption(layout.Corner, corner, TextAnchor.UpperLeft);
+            SlotCaption(layout.Toggle, toggle, TextAnchor.UpperRight);
+            rect = layout.AmountSlot;
+        }
+        else
+        {
+            if (!string.IsNullOrEmpty(corner)) Label(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!);
+            if (toggle != null) Label(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), toggle, TextAnchor.MiddleRight);
+        }
+        if (amount is { } quantity) SlotAmount(rect, quantity);
+    }
+
+    private static bool SlotCaption(Rect area, string? text, TextAnchor anchor)
+    {
+        if (string.IsNullOrEmpty(text) || area.width <= 1 || area.height <= 1) return false;
+        var styles = Styles;
+        var content = styles.LabelContent;
+        content.text = text;
+        area.width -= 1f;
+        area.height -= 1f;
+        // Keep the full percentage or defer to the tooltip at extreme tree zoom levels.
+        for (int size = 10; size >= 4; size--)
+        {
+            var ink = styles.Label(anchor, false, size);
+            var measured = ink.CalcSize(content);
+            if (measured.x > area.width || measured.y > area.height) continue;
+            Paint(styles.LabelShadow(anchor, size), Offset(area), content);
+            Paint(ink, area, content);
+            return true;
+        }
+        return false;
     }
 
     internal static void SlotAmount(Rect rect, SlotQuantity amount)

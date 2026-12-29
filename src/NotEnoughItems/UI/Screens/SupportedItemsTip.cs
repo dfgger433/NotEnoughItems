@@ -43,10 +43,23 @@ internal sealed partial class NeiWindow
     private static bool ItemDetailsHeld => Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
         KeyBinds.GetBind("expanddesc") != KeyCode.None && Input.GetKey(KeyBinds.GetBind("expanddesc"));
 
+    private string? ConditionDetails(string? details, RecipeIngredient? input)
+    {
+        if (input == null || input.IsLiquid) return details;
+        void Append(string line) => details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
+        if (input.MinimumCondition > 0)
+            Append(L("recipe.minimum_condition", SlotConditionLayout.Percent(input.MinimumCondition)));
+        if (input.NoMaxCondition) Append(L("recipe.not_full_condition"));
+        if (input.RepairBelow is { } limit && (!input.NoMaxCondition || limit < RecipeIngredient.NativeNoMax))
+            Append(L("recipe.condition", SlotConditionLayout.Format(0, limit)!));
+        return details;
+    }
+
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null)
     {
+        details = ConditionDetails(details, ingredient);
         if (PropertyQuery(ingredient) != null)
         {
             string key = _plugin.RecipeKey;
@@ -244,6 +257,7 @@ internal sealed partial class NeiWindow
             DrawItemSprite(new Rect(rect.x + 4, rect.y + 4, cell - 8, cell - 8), candidate.BrowseId, candidate, candidate.DisplayName);
             if (items.Ingredient is { IsLiquid: true } ingredient && DiagramAmount(ingredient, candidate) is { } volume)
                 NeiSkin.SlotAmount(rect, volume);
+            else NeiSkin.SlotLabels(rect, items.Ingredient);
         }
         string hint = chainPreview ? L("recipe.candidates.chain_hint") :
             !pinned ? L("recipe.candidates.pin_hint") :
@@ -263,7 +277,7 @@ internal sealed partial class NeiWindow
         {
             var candidate = items.Candidates[hovered];
             var volume = items.Ingredient is { IsLiquid: true } input ? DiagramAmount(input, candidate)?.LiquidVolume : null;
-            var candidateTip = NativeTooltip.ForItem(candidate.DisplayName, candidate, null, ItemDetailsHeld, _plugin.Chinese, volume,
+            var candidateTip = NativeTooltip.ForItem(candidate.DisplayName, candidate, ConditionDetails(null, items.Ingredient), ItemDetailsHeld, _plugin.Chinese, volume,
                 _showTooltipId.Value, _showTooltipCategory.Value);
             QueueItemTip(pointer, TooltipPlacement.CandidateCell(grid, columns, cell, hovered - first), candidateTip, box);
         }

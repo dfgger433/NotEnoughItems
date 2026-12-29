@@ -965,8 +965,8 @@ internal sealed partial class NeiWindow
                     if (tipCell.Tint is { } tint) NeiSkin.BookmarkTint(r, tint);
                     if (tipCell.Alert != BookmarkSlotAlert.None) NeiSkin.SlotAlert(r, tipCell.Alert);
                     DrawItemSprite(new Rect(r.x + 3, r.y + 2, r.width - 6, r.height - 6), a.ItemId, item, caption, a.Ingredient, liquid: a.IsLiquid);
-                    NeiSkin.SlotAmount(r, new SlotQuantity(Math.Max(0, a.Quantity), a.IsLiquid ||
-                        a.ItemId.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase)));
+                    NeiSkin.SlotLabels(r, a.Ingredient, new SlotQuantity(Math.Max(0, a.Quantity), a.IsLiquid ||
+                        a.ItemId.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase)), tipCell.Alert);
                     var hit = new Rect(r.position + box.position, r.size);
                     string id = item?.BrowseId ?? (a.IsRequirement ? a.Ingredient?.BrowseId ?? a.ItemId : a.ItemId);
                     // The preview is paint-only. Keep popup targets separate from underlying slots

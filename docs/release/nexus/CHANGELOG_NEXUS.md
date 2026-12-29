@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.15
+
+### English
+
+- Materials and tools now show required durability in the top-right corner of their slots, clear of counts, tool labels and shortage warnings. Hover for the full requirements.
+
+### 中文
+
+- 有耐久要求的材料和工具会在物品格右上角显示所需耐久百分比，避开数量、工具和缺料等标记。悬停可查看完整要求。
+
 ## 0.5.14
 
 ### English
