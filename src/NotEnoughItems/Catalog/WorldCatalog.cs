@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CUCoreLib.Data;
+using CUCoreLib.Registries;
 using UnityEngine.Tilemaps;
 
 namespace NotEnoughItems;
@@ -20,6 +22,16 @@ internal sealed class WorldCatalog
 
     internal bool Contains(CatalogItem item) => _worldItems.Contains(item);
 
+    private static CatalogItem CreateBlock(ushort index, string name, TileBase tile, CustomTileDefinition? definition, string? owner)
+    {
+        // Mineral Repository registers tiles on behalf of content mods.
+        if (definition?.CustomData?.TryGetValue("mineral.ownerModGuid", out var value) == true &&
+            value is string contentOwner && !string.IsNullOrWhiteSpace(contentOwner)) owner = contentOwner;
+        string source = !string.IsNullOrWhiteSpace(owner) ? owner.Trim() : definition != null ? "CUCoreLib" : "native";
+        return new CatalogItem("block:" + index, name, categoryId: "Block", kind: CatalogItemKind.Virtual,
+            icon: (tile as Tile)?.sprite, source: source, tags: new[] { "world", "世界物品", "物块" });
+    }
+
     internal WorldCatalog(IReadOnlyList<CatalogItem> baseItems)
     {
         BaseItems = baseItems;
@@ -32,10 +44,17 @@ internal sealed class WorldCatalog
             {
                 var tile = _tiles[i];
                 if (tile is null || ReferenceEquals(tile, world.specialNullTile)) continue;
-                var block = world.GetBlockInfo((ushort)i);
+                ushort index = (ushort)i;
+                var block = world.GetBlockInfo(index);
                 if (block == null || string.IsNullOrWhiteSpace(block.name)) continue;
-                Add(new CatalogItem("block:" + i, block.name, categoryId: "Block", kind: CatalogItemKind.Virtual,
-                    icon: (tile as Tile)?.sprite, source: "native", tags: new[] { "world", "世界物品", "物块" }));
+                CustomTileDefinition? definition = null;
+                string? owner = null;
+                if (index >= TileRegistry.FirstCustomTileIndex)
+                {
+                    TileRegistry.TryGetDefinition(index, out definition);
+                    TileRegistry.TryGetOwnerModGuid(index, out owner);
+                }
+                Add(CreateBlock(index, block.name, tile, definition, owner));
             }
         }
 

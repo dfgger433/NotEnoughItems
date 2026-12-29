@@ -4,6 +4,16 @@
 
 ---
 
+## 0.7.1
+
+### English
+
+- Fixed modded world blocks being listed as base-game content in tooltips, mod searches and rule sorting. Ores registered through Mineral Repository now appear under the mod that provides them.
+
+### 中文
+
+- 修复模组世界物块在悬浮提示、模组搜索和规则排序中被误归为原版的问题。矿物库代为注册的矿石现在归到提供它的内容模组。
+
 ## 0.7.0
 
 ### English

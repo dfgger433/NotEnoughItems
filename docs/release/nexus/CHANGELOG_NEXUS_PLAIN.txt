@@ -1,2 +1,2 @@
-Added “Save item data in bookmarks” under Options → Items, off by default. Inventory items with different condition, labels, ammo, liquids or container contents get separate bookmarks. Turning the option off keeps the data until you delete the bookmark. Turn it back on to restore previews and single-player spawns.
-在「选项 → 物品」新增「书签是否保存物品数据」，默认关闭。开启后，耐久、标签、弹药、液体或容器内容等数据不同的背包物品会分开收藏。关闭后按普通物品使用，重新开启即可恢复预览和单机刷取时的原数据，删除书签才会清除对应数据。
+Fixed modded world blocks being listed as base-game content in tooltips, mod searches and rule sorting. Ores registered through Mineral Repository now appear under the mod that provides them.
+修复模组世界物块在悬浮提示、模组搜索和规则排序中被误归为原版的问题。矿物库代为注册的矿石现在归到提供它的内容模组。

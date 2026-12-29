@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
+using CUCoreLib.Data;
 using NotEnoughItems;
 using UnityEngine.Tilemaps;
 
@@ -102,7 +103,7 @@ internal static class CatalogListingTests
                 throw new InvalidOperationException("Enabling scenery must persist and invalidate the current page immediately.");
             var enabled = Filter();
             if (enabled.Length != 3 || enabled.Count(item => item.IsVirtual) != 2 ||
-                CatalogListing.Filter(enabled, "$Block 轻质岩", null) is not [{ BrowseId: "virtual:block:1" }] ||
+                CatalogListing.Filter(enabled, "$Block 轻质岩", null) is not [{ BrowseId: "virtual:block:1", Source: "native" }] ||
                 CatalogListing.Filter(enabled, "医疗箱 #药品", null) is not [{ BrowseId: "virtual:building:medcrate" }] ||
                 catalog.TryGetItem("virtual:block:1", out _) || catalog.Revision != revision)
                 throw new InvalidOperationException("Show only real blocks and named objects, not air, placeholder tiles, descriptions or properties.");
@@ -114,6 +115,7 @@ internal static class CatalogListingTests
                 throw new InvalidOperationException("Changing worlds must discard stale tiles.");
             WorldGeneration.world = world;
             if (Filter().Length != 3) throw new InvalidOperationException("Blocks should appear when the world becomes available.");
+            CheckBlockSources(tile);
             setting.Value = false;
             if (Reload() || Field("_catalogFilterDirty").GetValue(window) is not true || Filter() is not [{ BrowseId: "item:medcrate" }])
                 throw new InvalidOperationException("Disabling scenery must restore the original results and survive reload.");
@@ -124,6 +126,30 @@ internal static class CatalogListingTests
             Locale.currentLang = previousLanguage;
             directory.Delete(recursive: true);
         }
+    }
+
+    private static void CheckBlockSources(Tile tile)
+    {
+        // TileRegistry initializes Harmony in Unity. Supply the registered definition directly offline.
+        const string content = "com.mineralexpansion.content";
+        var create = typeof(Catalog).Assembly.GetType("NotEnoughItems.WorldCatalog", true)!
+            .GetMethod("CreateBlock", BindingFlags.Static | BindingFlags.NonPublic)!;
+        CatalogItem Block(CustomTileDefinition? definition, string? owner) =>
+            (CatalogItem)create.Invoke(null, [(ushort)121, "锂矿", tile, definition, owner])!;
+        var ore = new CustomTileDefinition { ID = "lithiumore", CustomData = new() };
+        if (Block(null, null).Source != "native" || Block(ore, null).Source != "CUCoreLib")
+            throw new InvalidOperationException("Only registered blocks should fall back to CUCoreLib, regardless of index.");
+        ore.CustomData["mineral.ownerModGuid"] = " ";
+        if (Block(ore, "example.provider").Source != "example.provider")
+            throw new InvalidOperationException("Empty metadata must not hide the tile registry owner.");
+        ore.CustomData["mineral.ownerModGuid"] = content;
+        var mineral = Block(ore, "example.provider");
+        string SourceName(string id) => id == content ? "Mineral Expansion Content" : id;
+        if (mineral.Source != content || mineral.BrowseId != "virtual:block:121" ||
+            CatalogListing.Filter([mineral], "@" + content, null).Length != 1 ||
+            CatalogListing.Filter([mineral], "@MineralExpansionContent $Block", null, SourceName).Length != 1 ||
+            CatalogListing.Filter([mineral], "@CasualtiesUnknown", null).Length != 0)
+            throw new InvalidOperationException("A mineral belongs to the content mod, not the shared registrar or the base game.");
     }
 
     private static void DescriptionIndex()
