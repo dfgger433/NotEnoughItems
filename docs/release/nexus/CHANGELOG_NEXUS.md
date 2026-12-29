@@ -4,6 +4,16 @@
 
 ---
 
+## 0.8.1
+
+### English
+
+- Release tooling pushes each version bump separately so GitHub Actions can publish each release.
+
+### 中文
+
+- 发布脚本逐个推送升版提交，让 GitHub Actions 分别发布各版本。
+
 ## 0.8.0
 
 ### English

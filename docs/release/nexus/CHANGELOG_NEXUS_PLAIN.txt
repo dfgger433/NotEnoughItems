@@ -1,2 +1,2 @@
-Bookmark tooltips now show each item's saved label, ammunition and contents. The new Container contents tab lets you browse items and liquid volumes and return from nested containers. It appears only in recipe lookups, not usages.
-书签悬浮提示现在会显示各自保存的标签、弹量和内容。「查询制作方式」新增「容器内容」页签，可翻页查看物品和液体余量，点进子容器后可返回原页。「查询用途」不显示此页签。
+Release tooling pushes each version bump separately so GitHub Actions can publish each release.
+发布脚本逐个推送升版提交，让 GitHub Actions 分别发布各版本。
