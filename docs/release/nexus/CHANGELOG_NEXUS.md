@@ -4,6 +4,16 @@
 
 ---
 
+## 0.8.4
+
+### English
+
+- The Container contents tab now appears only under Uses (U), not Recipes (R). Empty containers and partially filled pages still show the full grid.
+
+### 中文
+
+- 「容器内容」页签现在只在查询用途（U）时显示，查询制作方式（R）时不再显示。空容器和未装满的页面也会显示完整的格子。
+
 ## 0.8.3
 
 ### English

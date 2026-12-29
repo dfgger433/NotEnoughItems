@@ -86,7 +86,7 @@ internal static class RecipeMethods
 
     // Read-only inspector view: it must never become a craftable or orderable recipe.
     internal static RecipeMethod[] ForLookup(RecipeMethod[] methods, bool usage, bool hasContainer, bool chinese) =>
-        usage || !hasContainer ? methods : methods.Append(new RecipeMethod(ContainerId,
+        !usage || !hasContainer ? methods : methods.Append(new RecipeMethod(ContainerId,
             NeiText.Get("method.container", chinese), Array.Empty<Recipe>(), string.Empty, null)).ToArray();
 
     // Preview methods have no recipe rows and never enter the catalog, bookmarks or crafting actions.

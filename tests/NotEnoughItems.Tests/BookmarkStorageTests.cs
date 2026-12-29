@@ -190,21 +190,24 @@ internal static class BookmarkStorageTests
         Call("RegisterItemTarget", rect, id, null, a);
         Check(ReferenceEquals(Hovered(), a) && ((string)Call("SnapshotDetails", a)!).Contains("12.5mL"),
             "The first hover and shortcut must use the full vessel.");
-        Call("Lookup", id, false, Hovered());
-        Check(((Array)Call("GetRecipeMethods")!).Length == 1, "A container without recipes still has its contents tab.");
+        Call("Lookup", id, true, Hovered());
+        Check(((Array)Call("GetRecipeMethods")!).Length == 1 && Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 1 },
+            "U shows the actual contents even when the container has no other uses.");
         Field("_method").SetValue(window, RecipeMethods.ContainerId);
         Field("_recipeIndex").SetValue(window, 12);
         Call("RegisterItemTarget", rect, id, null, b);
         var tip = (string)Call("SnapshotDetails", Hovered())!;
         Check(tip.Contains("empty") && !tip.Contains("12.5mL"), "The same ID and slot must not pin the previous tooltip.");
-        Call("Lookup", id, false, Hovered());
-        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1,
-            "Changing only the snapshot opens a new view.");
-        Call("Lookup", id, true, b);
-        Check(((Array)Call("GetRecipeMethods")!).Length == 0 && Field("_lookupData").GetValue(window) == null,
-            "Usages must not get container views.");
+        Call("Lookup", id, true, Hovered());
+        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1 &&
+            Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 0 },
+            "Changing only the snapshot opens an empty grid without stale contents.");
+        Call("Lookup", id, false, b);
+        Check(((Array)Call("GetRecipeMethods")!).Length == 0 && Field("_lookupData").GetValue(window) == null &&
+            Field("_containerSlots").GetValue(window) == null, "R must not retain or show the container view.");
         Call("Back");
-        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b), "Return to empty vessel.");
+        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1,
+            "Returning from R restores the empty vessel's U tab.");
         Call("Back");
         Check(ReferenceEquals(Field("_lookupData").GetValue(window), a) && Equals(Field("_recipeIndex").GetValue(window), 12) &&
             Equals(Field("_method").GetValue(window), RecipeMethods.ContainerId), "Return to the original snapshot, tab and grid position.");

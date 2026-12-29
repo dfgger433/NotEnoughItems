@@ -26,12 +26,32 @@ internal static class RecipeMethodsTests
             usesIngot[0].Recipes.SequenceEqual([press]) && usesIngot[1].Recipes.SequenceEqual([cast, toolUse]),
             "A usage starts with its own first method and retains both material and tool uses.");
 
-        var withContents = RecipeMethods.ForLookup(producesGear, usage: false, hasContainer: true, chinese: true);
-        Check(withContents.Take(2).SequenceEqual(producesGear) && withContents[^1] is { Name: "容器内容", Recipes.Count: 0 } &&
-            RecipeMethods.ForLookup(usesIngot, true, true, false) == usesIngot &&
+        var withContents = RecipeMethods.ForLookup(usesIngot, usage: true, hasContainer: true, chinese: true);
+        Check(withContents.Length == usesIngot.Length + 1 && withContents.Take(usesIngot.Length).SequenceEqual(usesIngot) &&
+            withContents[^1] is { Id: RecipeMethods.ContainerId, Name: "容器内容", Recipes.Count: 0 } &&
+            RecipeMethods.ForLookup(producesGear, false, true, false) == producesGear &&
+            RecipeMethods.ForLookup(usesIngot, true, false, false) == usesIngot &&
             RecipeMethods.ForLookup(producesGear, false, false, false) == producesGear,
-            "Only production lookups of containers append a non-craftable contents tab, preserving the ordinary methods.");
+            "Only usage lookups of containers append a non-craftable contents tab, preserving the ordinary methods.");
+    }
 
+    internal static void ContainerGridKeepsEmptyCells()
+    {
+        var area = new Rect(10, 20, 125, 65);
+        var empty = new ContainerGrid(area, 30, 0);
+        var partial = new ContainerGrid(area, 30, 3);
+        var full = new ContainerGrid(area, 30, 8);
+        var overflow = new ContainerGrid(area, 30, 9);
+        Check(empty.PageSize == 8 && empty.Pages == 1 && empty.Occupied(0) == 0 &&
+            partial.Occupied(0) == 3 && full.Pages == 1 && full.Occupied(0) == 8 &&
+            overflow.Pages == 2 && overflow.Occupied(0) == 8 && overflow.Occupied(1) == 1,
+            "Unused cells belong to the grid, not the contents or an extra page.");
+        for (int i = 0; i < 8; i++)
+        {
+            var expected = new Rect(12.5f + i % 4 * 30, 22.5f + i / 4 * 30, 30, 30);
+            Check(empty.Cell(i) == expected && partial.Cell(i) == expected && full.Cell(i) == expected && overflow.Cell(i) == expected,
+                "An empty container and a short last page keep every cell in the same position.");
+        }
     }
 
     internal static void MethodNavigationIsIndependentOfRecipePages()

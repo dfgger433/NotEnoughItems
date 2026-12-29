@@ -110,6 +110,16 @@ internal readonly struct RecipePanelLayout
         !Back.Contains(pointer) && !Close.Contains(pointer);
 }
 
+/// <summary>Keep the same grid on every container page, including an empty one.</summary>
+internal readonly struct ContainerGrid(Rect area, float cell, int count)
+{
+    private readonly int _columns = Math.Max(1, (int)(area.width / cell));
+    internal int PageSize => _columns * Math.Max(1, (int)(area.height / cell));
+    internal int Pages => Math.Max(1, (count + PageSize - 1) / PageSize);
+    internal int Occupied(int page) => Math.Min(PageSize, count - page * PageSize);
+    internal Rect Cell(int index) => TooltipPlacement.CenteredGridCell(area, cell, _columns, PageSize, index);
+}
+
 /// <summary>Greedily fit complete recipes on a page. An oversized recipe gets a page of its own.</summary>
 internal sealed class RecipePages
 {

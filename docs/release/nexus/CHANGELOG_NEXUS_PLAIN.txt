@@ -1,2 +1,2 @@
-With item data saving enabled, container bookmarks now show the total and per-item weight limits at the time of bookmarking. Re-bookmark existing containers to capture these limits.
-开启保存物品数据后，容器书签会显示收藏时的总承重和单件上限。已有书签需重新收藏才能记录这些数值。
+The Container contents tab now appears only under Uses (U), not Recipes (R). Empty containers and partially filled pages still show the full grid.
+「容器内容」页签现在只在查询用途（U）时显示，查询制作方式（R）时不再显示。空容器和未装满的页面也会显示完整的格子。

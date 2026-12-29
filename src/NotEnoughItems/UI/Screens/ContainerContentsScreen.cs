@@ -70,9 +70,8 @@ internal sealed partial class NeiWindow
             area.yMin = source.yMax + 5f;
         }
 
-        int columns = Math.Max(1, (int)(area.width / cell));
-        int size = columns * Math.Max(1, (int)(area.height / cell));
-        int pages = Math.Max(1, (slots.Count + size - 1) / size);
+        var grid = new ContainerGrid(area, cell, slots.Count);
+        int pages = grid.Pages;
         int delta = DrawPageArrows(panel, pages > 1);
         var e = Event.current;
         if (e.type == EventType.ScrollWheel && e.delta.y != 0 && GUI.enabled && GUIUtility.hotControl == 0)
@@ -81,16 +80,17 @@ internal sealed partial class NeiWindow
             if (delta != 0) e.Use();
             else if (pages == 1 && SwitchMethodOnWheel(panel, methods, selected, e)) return;
         }
-        int page = Wrap(Math.Clamp(_recipeIndex / size, 0, pages - 1) + delta, pages);
-        _recipeIndex = page * size;
+        int page = Wrap(Math.Clamp(_recipeIndex / grid.PageSize, 0, pages - 1) + delta, pages);
+        _recipeIndex = page * grid.PageSize;
         DrawPageTitle(panel, page + 1, pages);
-        if (slots.Count == 0) NeiSkin.Label(area, L("recipe.container.empty"), TextAnchor.MiddleCenter, muted: true);
-        int visible = Math.Min(size, slots.Count - _recipeIndex);
+        int visible = grid.Occupied(page);
+        // Empty cells have a frame but no hover target, shortcut or click action.
+        if (e.type == EventType.Repaint)
+            for (int i = visible; i < grid.PageSize; i++) NeiSkin.RecipeSlot(grid.Cell(i));
         for (int i = 0; i < visible; i++)
         {
             var slot = slots[_recipeIndex + i];
-            var rect = TooltipPlacement.CenteredGridCell(area, cell, columns, visible, i);
-            ItemSlot(rect, slot.Id, diagram: true, amount: slot.Quantity, itemData: slot.Data);
+            ItemSlot(grid.Cell(i), slot.Id, diagram: true, amount: slot.Quantity, itemData: slot.Data);
             if (_containerSlots != slots) break;
         }
     }

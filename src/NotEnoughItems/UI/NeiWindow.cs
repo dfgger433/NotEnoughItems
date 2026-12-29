@@ -784,16 +784,16 @@ internal sealed partial class NeiWindow
     internal void LookupNative(Item item, bool usage)
     {
         string id = "item:" + item.id;
-        bool vessel = item.TryGetComponent<WaterContainerItem>(out var liquid);
-        if (usage)
+        if (!usage)
         {
-            var ids = vessel && liquid.stack != null
-                ? liquid.stack.Where(part => part != null && part.amount > 0 && !string.IsNullOrWhiteSpace(part.liquidId))
-                    .Select(part => "liquid:" + part.liquidId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
-                : Array.Empty<string>();
-            LookupCore(id, true, null, ids);
+            Lookup(id, false);
             return;
         }
+        bool vessel = item.TryGetComponent<WaterContainerItem>(out var liquid);
+        var ids = vessel && liquid.stack != null
+            ? liquid.stack.Where(part => part != null && part.amount > 0 && !string.IsNullOrWhiteSpace(part.liquidId))
+                .Select(part => "liquid:" + part.liquidId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+            : Array.Empty<string>();
         BookmarkItemData? data = null;
         if (vessel || item.container)
         {
@@ -805,11 +805,11 @@ internal sealed partial class NeiWindow
                 return;
             }
         }
-        Lookup(id, false, data);
+        LookupCore(id, true, data, ids);
     }
 
     internal void Lookup(string id, bool usage, BookmarkItemData? data = null) =>
-        LookupCore(id, usage, !usage && data?.BrowseId == id ? data : null, Array.Empty<string>());
+        LookupCore(id, usage, usage && data?.BrowseId == id ? data : null, Array.Empty<string>());
 
     private void LookupCore(string id, bool usage, BookmarkItemData? data, string[] contents)
     {
