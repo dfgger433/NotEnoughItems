@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.3
+
+### English
+
+- The Container contents tab now uses the gravity bag icon instead of the storage box.
+
+### 中文
+
+- 「容器内容」页签的图标由收纳箱改为重力袋。
+
 ## 0.9.2
 
 ### English

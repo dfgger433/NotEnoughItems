@@ -322,14 +322,15 @@ internal sealed partial class NeiWindow
             if (NeiSkin.RecipeTab(panel, rect, selected: i == selected, tooltip: candidate.Name)) selected = i;
             if (Event.current.type != EventType.Repaint) continue;
             var inner = new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8);
-            if (candidate.Id == RecipeMethods.ContainerId && NeiSkin.TryIcon(inner, "container_contents")) continue;
-            CatalogItem? machine = null;
-            if (candidate.MachineId.Length > 0) _catalog.TryGetItem(Catalog.ItemKey(candidate.MachineId, false), out machine);
-            Sprite? icon = machine?.Icon;
+            string iconItemId = candidate.TabIconItemId;
+            CatalogItem? iconItem = null;
+            if (iconItemId.Length > 0) _catalog.TryGetItem(Catalog.ItemKey(iconItemId, false), out iconItem);
+            Sprite? icon = iconItem?.Icon;
             if (!icon) icon = candidate.Icon;
             if (!icon && candidate.Id == RecipeMethods.CraftingId) icon = NativeCraftingButtonSprite();
-            if (!TryDrawSprite(inner, icon, machine?.IconTint ?? Color.white))
-                NeiSkin.RecipeTabLabel(rect, candidate.TabLabel, i == selected);
+            if (TryDrawSprite(inner, icon, iconItem?.IconTint ?? Color.white)) continue;
+            if (candidate.Id == RecipeMethods.ContainerId && NeiSkin.TryIcon(inner, "container_contents")) continue;
+            NeiSkin.RecipeTabLabel(rect, candidate.TabLabel, i == selected);
         }
         return selected;
     }

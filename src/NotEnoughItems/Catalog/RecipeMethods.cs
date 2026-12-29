@@ -26,6 +26,7 @@ internal sealed class RecipeMethod
     /// <summary>Original rows in lookup order, including alternative recipes.</summary>
     internal IReadOnlyList<Recipe> Recipes { get; }
     internal string MachineId { get; }
+    internal string TabIconItemId => Id == RecipeMethods.ContainerId ? "gravbag" : MachineId;
     internal Sprite? Icon { get; }
     internal string TabLabel { get; }
 }

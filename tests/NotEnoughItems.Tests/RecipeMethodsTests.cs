@@ -33,6 +33,8 @@ internal static class RecipeMethodsTests
             RecipeMethods.ForLookup(usesIngot, true, false, false) == usesIngot &&
             RecipeMethods.ForLookup(producesGear, false, false, false) == producesGear,
             "Only usage lookups of containers append a non-craftable contents tab, preserving the ordinary methods.");
+        Check(withContents[^1] is { TabIconItemId: "gravbag", MachineId: "" },
+            "Use the gravity bag icon for container contents without adding a recipe catalyst.");
     }
 
     internal static void ContainerGridKeepsEmptyCells()
