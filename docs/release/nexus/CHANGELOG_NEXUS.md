@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.10
+
+### English
+
+- Fixed crafting plan bookmarks showing only the first row. The target and missing materials now wrap in a normal bookmark group with individual counts. Adding the same plan again also expands a previously folded item group.
+
+### 中文
+
+- 修复从合成计划添加书签后只显示第一行的问题。现在使用普通书签组，目标和缺料按侧栏宽度换行并显示各自数量。再次添加同一计划也会展开原先收起的纯物品组。
+
 ## 0.9.9
 
 ### English

@@ -72,7 +72,7 @@ internal static class OrderRequirementBookmarkTests
                 Field<string>(entry, "Page") == Page && Prop<string>(entry, "Group") == savedGroup &&
                 Prop<bool>(entry, "ShowQuantity") && Equals(Prop<object>(entry, "ShortageOrder"), null)),
                 "The target leads one ordinary group and every saved quantity belongs to it.");
-            Check((bool)Call(savedBook, "IsCollapsed", Page, savedGroup)!, "The group's collapsed state survives reloading.");
+            Check(!(bool)Call(savedBook, "IsCollapsed", Page, savedGroup)!, "All requirement rows stay visible after reloading.");
             var resin = entries.Single(entry => Prop<string>(entry, "Id") == "liquid:audit-resin");
             Check(Field<int>(resin, "Quantity") == 21,
                 "The concrete shortage is 20.5 mL rounded up to 21 mL, not a bottle count.");

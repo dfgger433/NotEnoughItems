@@ -281,8 +281,8 @@ internal static class PatternOrderTests
         Check(saved.Select(e => (Prop<string>(e, "Id"), (int)e.GetType().GetField("Quantity", Members)!.GetValue(e)!))
             .SequenceEqual([("item:gear", 5), ("item:ore", 4), ("item:tool", 1)]),
             "Shift-click Add bookmark must recalculate from current (empty) stock, saving the target first and then four ore and one shared tool.");
-        Check((bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
-            "Shift-click Add bookmark creates the shortage group collapsed.");
+        Check(!(bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
+            "Shift-click Add bookmark shows all materials without requiring a bracket click.");
         Preview();
         Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && Exited() && Version() == version + 1,
             "Viewing or discarding a plan must not refresh a saved shortage list.");

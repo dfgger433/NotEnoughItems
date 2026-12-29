@@ -99,7 +99,8 @@ internal sealed partial class BookmarkBook
     internal ShortageSyncResult SyncOrderShortages(string preferredPage, string target, int orderQuantity,
         IEnumerable<ShortageRow> missing)
     {
-        if (!ValidId(target) || !IsOrderTarget(target) || orderQuantity <= 0) return ShortageSyncResult.NoCapacity;
+        if (!ValidId(target) || !IsOrderTarget(target) || orderQuantity is <= 0 or > MaximumQuantity)
+            return ShortageSyncResult.NoCapacity;
 
         // Existing bookmarks can still absorb a larger shortage when every slot is taken, so the
         // per-row bound is the whole book's capacity. New slots are checked separately below.
@@ -126,177 +127,97 @@ internal sealed partial class BookmarkBook
             else totals.Add(key, row);
         }
 
-        var leader = FindOrderGroupLeader(target);
-        var legacyFirst = leader == null ? Entries.FirstOrDefault(entry => IsOwnedBy(entry, target, orderQuantity)) : null;
-        bool createsGroup = leader == null && legacyFirst == null;
-        var ungroupedTarget = createsGroup
+        var saved = FindOrderGroupLeader(target) ?? Entries.FirstOrDefault(entry => IsOwnedBy(entry, target, orderQuantity));
+        var existing = saved == null ? Array.Empty<Entry>() : GroupEntries(saved.Page, saved.Group);
+        var targetEntry = saved == null
             ? Entries.FirstOrDefault(entry => entry.Group.Length == 0 && IsTargetId(entry, target))
-            : null;
-
-        string page;
-        string group;
-        Entry[] existing;
-        if (leader != null)
-        {
-            page = leader.Page;
-            group = leader.Group;
-            existing = GroupEntries(page, group);
-        }
-        else if (legacyFirst != null)
-        {
-            page = legacyFirst.Page;
-            group = legacyFirst.Group;
-            // Include any bookmarks the player added to the old automatic group, so the target can
-            // become the leader without leaving an unrelated entry above it.
-            existing = GroupEntries(page, group);
-        }
-        else
-        {
-            page = ungroupedTarget?.Page ?? preferredPage;
-            group = NewGroup();
-            existing = Array.Empty<Entry>();
-        }
-
+            : existing.FirstOrDefault(entry => IsTargetId(entry, target));
+        string page = saved?.Page ?? targetEntry?.Page ?? preferredPage;
         if (!ValidText(page, NameLimit) || (!_pages.ContainsKey(page) && _pages.Count >= Limit))
             return ShortageSyncResult.NoCapacity;
 
-        // A new ordinary group, or an old shortage group that gains its target bookmark, is a change
-        // even when the order currently has no missing materials.
-        bool changed = leader == null;
+        // Resolve the whole bill before touching the book. A full book can still reuse existing slots.
         var adopted = new List<Entry>();
-        var additions = new List<Entry>();
+        var additions = new List<(ShortageRow Row, int Quantity)>();
         var quantities = new Dictionary<Entry, int>();
-        // A legacy group may already contain the target as a manual bookmark; reuse it instead of
-        // inserting a duplicate before the old shortage rows.
-        Entry? targetEntry = leader ?? ungroupedTarget ?? existing.FirstOrDefault(entry => IsTargetId(entry, target));
-        if (targetEntry == null)
-        {
-            targetEntry = new Entry(page, group, target, orderQuantity) { ShowQuantity = true };
-            additions.Add(targetEntry);
-        }
-        else if (targetEntry.Quantity != orderQuantity || !targetEntry.ShowQuantity)
-        {
-            quantities[targetEntry] = orderQuantity;
-            changed = true;
-        }
-
-        var current = new List<Entry>(existing);
-        if (!current.Contains(targetEntry)) current.Insert(0, targetEntry);
+        int free = Limit - Entries.Count - (targetEntry == null ? 1 : 0);
+        if (free < 0) return ShortageSyncResult.NoCapacity;
         foreach (var row in totals.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value))
         {
-            // Shortage amounts are totals, not extra copies: a bookmark that already records enough
-            // of this material stays untouched instead of growing on every refresh.
-            long deficit = (long)Math.Ceiling(row.Quantity);
-            var matches = current.Where(candidate => candidate != targetEntry && !candidate.IsRecipe &&
-                SameShortage(candidate, row)).ToArray();
-            deficit -= matches.Sum(candidate => (long)Quantities(candidate));
+            // A shortage is a total, not an increment. Keep larger manual counts and chosen variants.
+            var matches = existing.Where(entry => entry != targetEntry && SameShortage(entry, row)).ToArray();
+            long deficit = (long)Math.Ceiling(row.Quantity) - matches.Sum(entry => (long)entry.Quantity);
             foreach (var candidate in matches)
             {
-                if (deficit <= 0) break;
-                int quantity = Quantities(candidate);
-                long capacity = MaximumQuantity - quantity;
-                if (capacity <= 0) continue;
-                long add = Math.Min(deficit, capacity);
-                if (add <= 0) continue;
-                quantities[candidate] = (int)(quantity + add);
+                int add = (int)Math.Clamp(deficit, 0, MaximumQuantity - candidate.Quantity);
+                quantities[candidate] = candidate.Quantity + add;
                 deficit -= add;
             }
             if (deficit > 0)
             {
-                foreach (var candidate in Entries.Where(entry => entry.Group.Length == 0 && entry.Page == page &&
-                    !entry.IsRecipe && entry != targetEntry && SameShortage(entry, row)).ToArray())
+                foreach (var candidate in Page(page).Where(entry => entry.Group.Length == 0 &&
+                    entry != targetEntry && SameShortage(entry, row)))
                 {
-                    if (current.Contains(candidate)) continue;
                     adopted.Add(candidate);
-                    current.Add(candidate);
-                    int quantity = candidate.Quantity;
-                    // The adopted bookmark already supplies its own amount; only raise it when the
-                    // shortage total is larger, so an existing larger amount is never inflated.
+                    int quantity = (int)Math.Clamp(deficit, candidate.Quantity, MaximumQuantity);
+                    quantities[candidate] = quantity;
                     deficit -= quantity;
-                    if (deficit <= 0) break;
-                    long capacity = MaximumQuantity - quantity;
-                    if (capacity <= 0) continue;
-                    long add = Math.Min(deficit, capacity);
-                    quantities[candidate] = (int)(quantity + add);
-                    deficit -= add;
                     if (deficit <= 0) break;
                 }
             }
             while (deficit > 0)
             {
+                if (additions.Count >= free) return ShortageSyncResult.NoCapacity;
                 int quantity = (int)Math.Min(deficit, MaximumQuantity);
-                var entry = new Entry(page, group, row.Id, quantity)
-                {
-                    ShowQuantity = true,
-                    IsRequirement = row.IsRequirement,
-                    RequirementKey = row.RequirementKey,
-                    RequirementAmount = row.RequirementAmount,
-                    RequirementIsLiquid = row.IsLiquid,
-                    RequirementCondition = row.RequirementCondition
-                };
-                additions.Add(entry);
-                current.Add(entry);
+                additions.Add((row, quantity));
                 deficit -= quantity;
-                changed = true;
             }
         }
 
-        if (Entries.Count + additions.Count > Limit) return ShortageSyncResult.NoCapacity;
-        if (existing.Length > 0 && existing[0] != targetEntry) changed = true;
-        if (adopted.Count > 0) changed = true;
-        if (additions.Count > 0) changed = true;
-        foreach (var pair in quantities)
-            if (pair.Key.Quantity != pair.Value) changed = true;
+        // Use the same bracket and counted bookmarks as manual grouping, even for a target alone.
+        bool changed = targetEntry == null || additions.Count > 0;
+        targetEntry ??= Add(page, target, orderQuantity, saved?.Group ?? "", showQuantity: true)!;
+        changed |= SetQuantity(targetEntry, orderQuantity);
+        if (saved == null)
+        {
+            if (adopted.Count > 0)
+            {
+                var anchor = Entries.First(entry => entry == targetEntry || adopted.Contains(entry));
+                if (anchor != targetEntry) Move(targetEntry, anchor, reorderOnly: true, before: true);
+            }
+            changed |= GroupRange(targetEntry, targetEntry);
+        }
+        else
+        {
+            // Older saves may lack the leader or have been forced into a one-row preview.
+            if (existing[0] != targetEntry) changed |= Move(targetEntry, existing[0], reorderOnly: true, before: true);
+            foreach (var entry in existing.Where(entry => entry.ShortageOrder.HasValue))
+            {
+                entry.ShortageOrder = null;
+                changed = true;
+            }
+            if (IsCollapsed(page, saved.Group) && !IsChainEnabled(page, saved.Group) && !existing.Any(entry => entry.IsRecipe))
+                changed |= ToggleCollapsed(page, saved.Group);
+        }
 
-        var final = new List<Entry>(current.Count);
-        final.Add(targetEntry);
-        foreach (var entry in existing)
-            if (entry != targetEntry) final.Add(entry);
+        var tail = existing.LastOrDefault(entry => entry != targetEntry) ?? targetEntry;
         foreach (var entry in adopted)
-            if (!final.Contains(entry)) final.Add(entry);
-        foreach (var entry in additions)
-            if (entry != targetEntry) final.Add(entry);
-
-        if (final.Any(entry => entry.ShortageOrder.HasValue)) changed = true;
-        if (!changed) return ShortageSyncResult.Unchanged;
-
-        int anchor = Entries.Count;
-        foreach (var entry in final)
         {
-            int index = Entries.IndexOf(entry);
-            if (index >= 0 && index < anchor) anchor = index;
+            changed |= Move(entry, tail, reorderOnly: false);
+            tail = entry;
         }
-        var finalSet = final.ToHashSet();
-        Entry? predecessor = null;
-        for (int i = anchor - 1; i >= 0; i--)
-            if (!finalSet.Contains(Entries[i])) { predecessor = Entries[i]; break; }
-        if (predecessor == null && final.All(entry => !Entries.Contains(entry)))
+        foreach (var pair in quantities) changed |= SetQuantity(pair.Key, pair.Value);
+        foreach (var (row, quantity) in additions)
         {
-            int pageEnd = Entries.FindLastIndex(entry => entry.Page == page);
-            predecessor = pageEnd >= 0 ? Entries[pageEnd] : Entries.LastOrDefault();
+            var entry = Add(page, row.Id, quantity, targetEntry.Group, showQuantity: true)!;
+            if (!row.IsRequirement) continue;
+            entry.IsRequirement = true;
+            entry.RequirementKey = row.RequirementKey;
+            entry.RequirementAmount = row.RequirementAmount;
+            entry.RequirementIsLiquid = row.IsLiquid;
+            entry.RequirementCondition = row.RequirementCondition;
         }
-
-        EnsurePage(page);
-        targetEntry.ShowQuantity = true;
-        foreach (var pair in quantities)
-        {
-            pair.Key.Quantity = pair.Value;
-            pair.Key.ShowQuantity = true;
-        }
-        foreach (var entry in final)
-        {
-            entry.Page = page;
-            entry.Group = group;
-            entry.ShortageOrder = null;
-        }
-        Entries.RemoveAll(finalSet.Contains);
-        int position = predecessor != null ? Entries.IndexOf(predecessor) + 1 : 0;
-        if (position < 0) position = Entries.Count;
-        Entries.InsertRange(position, final);
-        if (createsGroup) SetGroupState(page, group, new DisplayState(compact: false, chain: false, collapsed: true));
-        return ShortageSyncResult.Changed;
-
-        int Quantities(Entry entry) => quantities.TryGetValue(entry, out int quantity) ? quantity : entry.Quantity;
+        return changed ? ShortageSyncResult.Changed : ShortageSyncResult.Unchanged;
     }
 
     private static bool ValidRequirement(ShortageRow row) =>

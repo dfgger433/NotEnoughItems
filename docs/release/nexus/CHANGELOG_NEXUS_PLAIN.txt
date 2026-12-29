@@ -1,2 +1,2 @@
-Fixed orders reporting intermediate items as missing despite having patterns. The planner reserves materials and tools across the crafting tree before choosing substitutes. A circular candidate is skipped without hiding the raw ingredients of valid steps.
-修复下单时因候选配方循环而把已有样板的纤维、皮革卷等中间材料误报为缺料的问题。现在会先按合成树预留指定材料和工具，再选择替代品。遇到循环只跳过该候选，其他步骤仍会展开到所需原料。
+Fixed crafting plan bookmarks showing only the first row. The target and missing materials now wrap in a normal bookmark group with individual counts. Adding the same plan again also expands a previously folded item group.
+修复从合成计划添加书签后只显示第一行的问题。现在使用普通书签组，目标和缺料按侧栏宽度换行并显示各自数量。再次添加同一计划也会展开原先收起的纯物品组。

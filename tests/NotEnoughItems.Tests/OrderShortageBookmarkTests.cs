@@ -13,6 +13,7 @@ internal static class OrderShortageBookmarkTests
     internal static void Run()
     {
         TargetLeadsTheGroupAndExistingMaterialsMerge();
+        LooseBookmarksUseOrdinaryGrouping();
         RepeatsAndQuantityChangesReuseTheSameGroup();
         ManualGroupLeaderIsUpdatedWithoutDuplicates();
         LegacyGroupsGainTheTargetBookmark();
@@ -37,14 +38,38 @@ internal static class OrderShortageBookmarkTests
             "Only the missing material is added; the existing bookmark is reused in place.");
         Check(book.GetShortagePage(Target, 3) == "work" && book.GetShortageCounts(Target, 3) == (2, 0),
             "The group is found by its target bookmark, and counts exclude the target itself.");
-        Check(book.IsCollapsed("work", group.Group) && !book.IsCollapsed("work"),
-            "A new shortage group starts collapsed without collapsing its bookmark page.");
+        Check(!book.IsCollapsed("work", group.Group) && !book.IsCollapsed("work"),
+            "A new group shows the entire bill without changing its bookmark page.");
 
         var reloaded = BookmarkBook.FromJson(book.ToJson());
         Check(reloaded.Entries[0].Id == Target && reloaded.GetShortageCounts(Target, 3) == (2, 0) &&
-            reloaded.IsCollapsed("work", group.Group), "The target-first group stays collapsed after saving and reloading.");
+            !reloaded.IsCollapsed("work", group.Group), "The target-first group stays expanded after saving and reloading.");
         Check(reloaded.SyncOrderShortages("other", Target, 3, [Item("item:resin", 5), Item("item:pin", 2)]) == Unchanged,
             "Re-running the same order is idempotent, regardless of the preferred page.");
+    }
+
+    private static void LooseBookmarksUseOrdinaryGrouping()
+    {
+        var book = new BookmarkBook();
+        var pin = book.Add("work", "item:pin", 1)!;
+        var other = book.Add("work", "item:other", 1)!;
+        var target = book.Add("work", Target, 1)!;
+        book.ToggleCollapsed("work");
+        Check(book.SyncOrderShortages("elsewhere", Target, 1, [Item("item:pin", 1), Liquid("liquid:oil", 10_001)]) == Changed,
+            "Group nonadjacent loose bookmarks and split large liquid amounts without clipping.");
+        var members = book.Page("work").Where(entry => entry.Group == target.Group).ToArray();
+        Check(target.Group.Length > 0 && members[0] == target && members[1] == pin && members.All(entry => entry.ShowQuantity) &&
+            members.Select(entry => entry.Quantity).SequenceEqual([1, 1, 9999, 2]) && other.Group == "" && !other.ShowQuantity &&
+            book.IsCollapsed("work") && !book.IsCollapsed("work", target.Group),
+            "Only the requested bookmarks are grouped, including explicit ones, independently of the folded loose lane.");
+        var manual = new BookmarkBook();
+        var first = manual.Add("work", Target, 1, showQuantity: true)!;
+        manual.Add("work", "item:pin", 1, showQuantity: true);
+        manual.Add("work", "liquid:oil", 9999);
+        var last = manual.Add("work", "liquid:oil", 2)!;
+        Check(manual.GroupRange(first, last) && manual.CopyGroup("work", first.Group) ==
+            book.CopyGroup("work", target.Group).Replace(target.Group, first.Group),
+            "Aside from its generated ID, the saved group is identical to manually grouped counted bookmarks.");
     }
 
     private static void RepeatsAndQuantityChangesReuseTheSameGroup()
@@ -53,7 +78,9 @@ internal static class OrderShortageBookmarkTests
         Check(book.SyncOrderShortages("work", Target, 3, [Item("item:nut", 2), Item("item:pin", 5)]) == Changed,
             "Create the order group.");
         string group = book.Entries[0].Group;
-        Check(book.ToggleCollapsed("work", group) && !book.IsCollapsed("work", group), "The player can expand the order group.");
+        Check(book.ToggleCollapsed("work", group) && book.IsCollapsed("work", group), "Reproduce a group saved folded by an older version.");
+        Check(book.SyncOrderShortages("work", Target, 3, [Item("item:pin", 5), Item("item:nut", 2)]) == Changed &&
+            !book.IsCollapsed("work", group), "Explicitly adding the same plan makes all its saved items visible again.");
         string payload = book.Serialize();
         Check(book.SyncOrderShortages("work", Target, 3, [Item("item:pin", 5), Item("item:nut", 2)]) == Unchanged &&
             book.Serialize() == payload, "An unchanged bill does not reorder or duplicate the group.");

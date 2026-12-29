@@ -2466,11 +2466,13 @@ static void ChainShortageVisualsAndBottleneckSteps()
             .Invoke(window, [row, 0, false, false, false])!;
         string[] Preview(int columns) => RowCells(GridRows(columns).Single()).Select(cell => (string)Prop(cell, "Id")).ToArray();
         string[] order = ["item:armor", "item:ingot", "item:ore", "item:plate", "liquid:oil"];
-        Check(Preview(1).SequenceEqual(order.Take(1)) && Preview(2).SequenceEqual(order.Take(2)) &&
-            Preview(8).SequenceEqual(order),
-            "A newly saved order previews the target and as many missing materials as fit in one row.");
-        var folded = GridRows(2).Single();
-        Check(ClickBracket(folded), "A folded order opens on an unmodified bracket click.");
+        foreach (int columns in new[] { 1, 2, 3, 8 })
+        {
+            var cells = GridRows(columns).SelectMany(RowCells).ToArray();
+            Check(cells.Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) &&
+                cells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(new[] { 2d, 2d, 3d, 1d, 40d }),
+                $"A newly saved order shows every bookmark and quantity before any click at {columns} columns.");
+        }
         var expandedRows = GridRows(2);
         Check(expandedRows.Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
             expandedRows.SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) && GridRows(1).Length == 5,
