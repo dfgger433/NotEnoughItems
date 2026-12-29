@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.5
+
+### English
+
+- The GitHub release script now retries unexpected API disconnects with backoff and checks the tag before retrying a release creation whose response was lost.
+
+### 中文
+
+- GitHub 发布脚本遇到 API 连接意外中断（EOF）时会自动退避重试；创建 Release 的响应丢失后，会先按标签查询，避免重复创建。
+
 ## 0.9.4
 
 ### English

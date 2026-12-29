@@ -99,16 +99,42 @@ function Assert-PublishPrerequisites {
     }
 }
 
-function Get-ExistingRelease([string]$repo, [string]$tag) {
-    $output = & gh api "repos/$repo/releases/tags/$tag" 2>&1
-    if ($LASTEXITCODE -ne 0) {
+function Invoke-PublishCommand {
+    param(
+        [string]$FailureMessage,
+        [string[]]$Arguments,
+        [switch]$AllowNotFound,
+        [scriptblock]$CheckBeforeRetry
+    )
+
+    # Inspect CLI exit codes ourselves, even if the host turns native failures into errors.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $retryDelays = @(2, 4, 8)
+    for ($attempt = 0; ; $attempt++) {
+        $output = & gh @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
         $message = ($output | ForEach-Object { [string]$_ }) -join "`n"
-        if ($message -match 'HTTP 404|Not Found') {
+        if ($exitCode -eq 0) { return $message }
+        if ($AllowNotFound -and $message -match '\bHTTP 404\b') {
             return $null
         }
-        throw "Could not read the existing GitHub Release $tag.`n$message"
+        if ($attempt -ge $retryDelays.Count -or $message -notmatch '(?m)(?:^|[ :\t])(?:unexpected[ \t]+)?EOF[ \t]*\r?$') {
+            throw "$FailureMessage (gh exit $exitCode).`n$message"
+        }
+
+        $delay = $retryDelays[$attempt]
+        Write-Warning "$FailureMessage (GitHub CLI EOF). Retrying in $delay seconds."
+        Start-Sleep -Seconds $delay
+        if ($CheckBeforeRetry) {
+            $recovered = & $CheckBeforeRetry
+            if ($null -ne $recovered) { return $recovered }
+        }
     }
-    return (($output | ForEach-Object { [string]$_ }) -join "`n") | ConvertFrom-Json
+}
+
+function Get-ExistingReleaseJson([string]$repo, [string]$tag) {
+    Invoke-PublishCommand -FailureMessage "Could not read the existing GitHub Release $tag" `
+        -Arguments @('api', "repos/$repo/releases/tags/$tag") -AllowNotFound
 }
 
 $version = Get-ProjectVersion
@@ -152,7 +178,8 @@ if ($LASTEXITCODE -eq 0) {
     }
 }
 
-$existing = Get-ExistingRelease $Repository $tag
+$existing = Get-ExistingReleaseJson $Repository $tag
+if ($null -ne $existing) { $existing = ConvertFrom-Json -InputObject $existing }
 $payloadPath = Join-Path $OutputDirectory 'release-payload.json'
 
 if ($null -eq $existing) {
@@ -166,11 +193,13 @@ if ($null -eq $existing) {
         make_latest      = 'true'
     }
     $payload | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $payloadPath -Encoding utf8NoBOM -NoNewline
-    $createdOutput = & gh api --method POST "repos/$Repository/releases" --input $payloadPath 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not create the public GitHub Release $tag.`n$(($createdOutput | ForEach-Object { [string]$_ }) -join "`n")"
-    }
-    $release = (($createdOutput | ForEach-Object { [string]$_ }) -join "`n") | ConvertFrom-Json
+    $createdOutput = Invoke-PublishCommand -FailureMessage "Could not create the public GitHub Release $tag" `
+        -Arguments @('api', '--method', 'POST', "repos/$Repository/releases", '--input', $payloadPath) `
+        -CheckBeforeRetry {
+            # The response can be lost after GitHub creates the release. Look it up before repeating POST.
+            Get-ExistingReleaseJson $Repository $tag
+        }
+    $release = $createdOutput | ConvertFrom-Json
     $action = 'Created'
 } else {
     $release = $existing
@@ -182,11 +211,9 @@ if ($null -eq $existing) {
         make_latest = 'true'
     }
     $payload | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $payloadPath -Encoding utf8NoBOM -NoNewline
-    $updatedOutput = & gh api --method PATCH "repos/$Repository/releases/$($release.id)" --input $payloadPath 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not update the public GitHub Release $tag.`n$(($updatedOutput | ForEach-Object { [string]$_ }) -join "`n")"
-    }
-    $release = (($updatedOutput | ForEach-Object { [string]$_ }) -join "`n") | ConvertFrom-Json
+    $release = Invoke-PublishCommand -FailureMessage "Could not update the public GitHub Release $tag" `
+        -Arguments @('api', '--method', 'PATCH', "repos/$Repository/releases/$($release.id)", '--input', $payloadPath) |
+        ConvertFrom-Json
     $action = 'Updated'
 }
 
@@ -196,16 +223,10 @@ if ($releaseId -notmatch '^\d+$') {
 }
 
 $uploadArgs = @('release', 'upload', $tag) + $assets + @('--repo', $Repository, '--clobber')
-$uploadOutput = & gh @uploadArgs 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not upload the release assets.`n$(($uploadOutput | ForEach-Object { [string]$_ }) -join "`n")"
-}
+Invoke-PublishCommand -FailureMessage "Could not upload the release assets for $tag" -Arguments $uploadArgs | Out-Null
 
-$verificationOutput = & gh api "repos/$Repository/releases/$releaseId" 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not verify the published GitHub Release $tag.`n$(($verificationOutput | ForEach-Object { [string]$_ }) -join "`n")"
-}
-$published = (($verificationOutput | ForEach-Object { [string]$_ }) -join "`n") | ConvertFrom-Json
+$published = Invoke-PublishCommand -FailureMessage "Could not verify the published GitHub Release $tag" `
+    -Arguments @('api', "repos/$Repository/releases/$releaseId") | ConvertFrom-Json
 if ($published.tag_name -ne $tag -or $published.name -ne $title -or $published.draft -ne $false -or $published.prerelease -ne $false) {
     throw "GitHub Release $tag was not saved as the expected public, non-prerelease release."
 }
