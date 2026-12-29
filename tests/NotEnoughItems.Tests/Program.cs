@@ -147,7 +147,7 @@ static int RunTests()
         ("dedicated diagnostic captures are lazy, truncated and exception-safe", NeiDiagnosticsTests.LazyAndGuarded),
         ("Together request receipts are owned, matched and collected at most once", TogetherCraftRequestTests.Run),
         ("Together cheat grants are server-session and player-instance scoped", MultiplayerPermissions),
-        ("NEI cheat packets accept only a bounded batch of resource IDs", MultiplayerGivePackets),
+        ("NEI spawn packets preserve bounded item snapshots, liquid rows and inventory-only bills", MultiplayerGivePackets),
         ("neiadmin matches one exact player or numeric ID and rejects ambiguous names", MultiplayerPlayerSelection),
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
@@ -175,7 +175,7 @@ static int RunTests()
         ("order planning does not add a cheat permission mode", NeiModeContract),
         ("Cheat mode stays with the current run and resets before the next one", TogetherCheatSmoke.RunLifetime),
         ("the installed Together binds the directional NEI cheat callbacks and native console input hook", TogetherCheatSmoke.Run),
-        ("Together guest spawns stay on the ground, publish after filling and discard failed deliveries", TogetherCheatSmoke.GuestDelivery),
+        ("NEI validates before registration and discards failed deliveries", TogetherCheatSmoke.GuestDelivery),
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
         ("backpack crafting uses only the current connection's targeted Together join notice", TogetherCraftCapabilitySmoke.Run),
@@ -227,7 +227,7 @@ static int RunTests()
         ("requiring the crafting panel is opt-in, persists and only blocks backpack crafting", RequireCraftingPanelOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
         ("temporary bottles hold only the selected liquid at native capacity", FullTemporaryBottle),
-        ("multiplayer IV bags replace the default liquid and respect native capacity", TogetherCheatSmoke.FullIvBag),
+        ("multiplayer temporary bottles and saved mixtures respect native capacity", TogetherCheatSmoke.TemporaryBottle),
         ("bookmark chain reports raw requirements and reuses byproducts across targets", BookmarkChainBalances),
         ("chain shortages highlight stuck steps, upstream waits and missing stock counts", ChainShortageVisualsAndBottleneckSteps),
         ("in-game help guide renders static bilingual tabs and layered modal dismissal", WindowSidebarPassThroughAndHelpModal),
@@ -1185,34 +1185,43 @@ static void MultiplayerPermissions()
 
 static void MultiplayerGivePackets()
 {
-    var batch = CheatPermission.EncodeGive([("food/energy-bar", 2), ("med_mod.item-1", 61), ("extraneeds.egg", 1)]);
-    Check(batch != null && CheatPermission.DecodeGive(batch)?.SequenceEqual(
-        Enumerable.Repeat("food/energy-bar", 2).Concat(Enumerable.Repeat("med_mod.item-1", 61)).Append("extraneeds.egg")) == true,
-        "A full mixed batch round-trips exactly, without a target or command field.");
+    const string json = """
+        {"id":"bag","condition":0.45,"label":"急救包","swatch":2,"favourited":true,"wetTime":0,"decayMultiplier":1,
+         "nameAppend":null,"components":{},"providers":{},"contents":[{"id":"clip","condition":1,"label":null,"swatch":0,
+         "favourited":false,"wetTime":0,"decayMultiplier":1,"nameAppend":null,"components":{"AmmoScript:0":{"rounds":3}},
+         "providers":{},"contents":[]}]}
+        """;
+    var saved = BookmarkItemData.Parse("item:bag", json);
+    var second = BookmarkItemData.Parse("item:bag", json.Replace("0.45", "0.9"));
+    CheatPermission.Row[] rows = [new("food/energy-bar", 2), new("med_mod.item-1", 56), new("extraneeds.egg", 1),
+        new("bag", 2, false, saved), new("bag", 1, false, second), new("saline", 1), new("saline", 1, true)];
+    var batch = CheatPermission.Encode(rows, false)!;
+    Check(CheatPermission.Decode(batch, out bool chain)?.SequenceEqual(rows) == true && !chain,
+        "Keep distinct saved variants, nested ammo, Unicode labels and same-ID solids and liquids in a full batch.");
+    var bill = CheatPermission.Encode([new("ore", 129), new("water", 70, true), new("bag", 1, false, saved)], true)!;
+    Check(CheatPermission.Decode(bill, out chain) is [{ Amount: 129 }, { Liquid: true, Amount: 70 }, { Data: var data }] &&
+        data == saved && chain, "The inventory-only bill preserves counts above 64 and saved item data.");
     foreach (string id in new[] { "", "rope 1", "@a", "rope\nheal", "rope;heal", "../rope", "//rope", new string('x', 129) })
-        Check(CheatPermission.EncodeGive([(id, 1)]) == null, $"Reject invalid resource token {id}.");
-    Check(CheatPermission.EncodeGive([("rope", 0)]) == null && CheatPermission.EncodeGive([("rope", 64), ("cloth", 1)]) == null,
-        "The aggregate item cap applies to both single- and mixed-item batches.");
-    Check(CheatPermission.DecodeGive([0]) is { Length: 0 }, "A permission query contains no item IDs.");
-    var chainPacket = CheatPermission.EncodeChain([("ore", 129, false), ("water", 70, true)])!;
-    Check(CheatPermission.DecodeChain(chainPacket)?.SequenceEqual(new[] { ("ore", 129, false), ("water", 70, true) }) == true &&
-        CheatPermission.DecodeGive(chainPacket) == null && CheatPermission.DecodeLiquid(chainPacket) == null,
-        "A typed chain bill preserves quantities above 64 without expanding them into one ID per item.");
-    Check(CheatPermission.DecodeChain(chainPacket[..^1]) == null && CheatPermission.DecodeChain([0]) == null &&
-        CheatPermission.EncodeChain([("ore", 0, false)]) == null && CheatPermission.EncodeChain([("../ore", 1, true)]) == null,
-        "Incomplete chain bills, zero counts and invalid IDs are rejected before delivery.");
-    foreach (byte[] malformed in new byte[][] { [], [0, 1], [65], [1, 0], [1, 2, (byte)'a'], [1, 1, 255], [1, 1, (byte)'a', 0], new byte[CheatPermission.MaxPacketBytes + 1] })
-        Check(CheatPermission.DecodeGive(malformed) == null, "Truncated, oversized, non-ASCII and trailing payload data is rejected.");
-
-    var liquid = CheatPermission.EncodeLiquid("saline", 64)!;
-    Check(CheatPermission.DecodeLiquid(liquid) == ("saline", 64) && CheatPermission.DecodeGive(liquid) == null &&
-        CheatPermission.DecodeLiquid(CheatPermission.EncodeGive([("saline", 1)])!) == null &&
-        CheatPermission.DecodeLiquid([0]) == null, "A filled bag, a resource item with the same ID, and a permission query are distinct.");
-    Check(CheatPermission.EncodeLiquid("water", 0) == null && CheatPermission.EncodeLiquid("water", 65) == null &&
-        CheatPermission.EncodeLiquid("water\n", 1) == null && CheatPermission.EncodeLiquid(new string('x', 129), 1) == null,
-        "Liquid gives enforce the same count and ID limits as solid gives.");
-    foreach (byte[] malformed in new byte[][] { liquid[..^1], [.. liquid, 42], [65, 0, 1, 97], [65, 65, 1, 97], [65, 1, 1, 255] })
-        Check(CheatPermission.DecodeLiquid(malformed) == null, "Liquid packets reject invalid counts, IDs and extra payload data.");
+        Check(CheatPermission.Encode([new(id, 1)], false) == null && CheatPermission.Encode([new(id, 1, true)], true) == null,
+            $"Reject invalid resource token {id}.");
+    Check(CheatPermission.Encode([new("water", 0, true)], true) == null && CheatPermission.Encode([.. rows, new("cloth", 1)], false) == null &&
+        CheatPermission.Encode([new("bag", 129, false, saved)], true) == null, "Ordinary and nested quantities are bounded.");
+    Check(CheatPermission.Encode([new("bag", 1, true, saved)], false) == null &&
+        CheatPermission.Encode([new("rope", 1, false, saved)], false) == null, "Saved state is bound to its solid ID.");
+    foreach (var invalid in new[] { json.Replace("clip", "../clip"), json.Replace("0.45", "1.1"),
+        json.Replace("\"providers\":{}", "\"providers\":{\"mod\":{\"version\":1,\"payload\":true}}"),
+        json.Replace("\"components\":{}", "\"components\":{\"test\":{\"payload\":\"" + new string('x', 62000) + "\"}}") })
+        Check(CheatPermission.Encode([new("bag", 1, false, BookmarkItemData.Parse("item:bag", invalid))], false) == null,
+            "Reject unsupported providers, invalid nested IDs, oversized data and out-of-range condition.");
+    var one = CheatPermission.Encode([new("bag", 1, false, saved)], false)!;
+    foreach (var (index, value) in new[] { (0, 3), (1, 1), (1, 2), (2, 0), (2, 65), (7, 255), (7, 120), (12, 255), (12, 91) })
+    {
+        var changed = one.ToArray();
+        changed[index] = (byte)value;
+        Check(CheatPermission.Decode(changed, out _) == null, "Reject invalid mode, kind, count, ID, UTF-8 or JSON at the receiver.");
+    }
+    foreach (byte[] malformed in new byte[][] { [], [0], [0, 1], [65], one[..^1], bill[..^1], [.. batch, 42], new byte[CheatPermission.MaxPacketBytes + 1] })
+        Check(CheatPermission.Decode(malformed, out _) == null, "Reject queries, truncated, oversized and trailing data.");
 }
 
 static void MultiplayerPlayerSelection()
@@ -1559,8 +1568,8 @@ static void SharedSlotGiveAmount()
     Check(Amount(0, 0) == 1 && Amount(0, 65) == 64, "Invalid counts cannot give outside the configured 1–64 range.");
 
     var resolve = actions.GetMethod("ResolveSlotGiveAmount", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-    int Give(double? quantity, int button = 0, bool liquid = false, bool offline = true) =>
-        (int)resolve.Invoke(null, [button, 37, quantity, liquid, offline])!;
+    int Give(double? quantity, int button = 0, bool liquid = false) =>
+        (int)resolve.Invoke(null, [button, 37, quantity, liquid])!;
     Check(Give(null) == 37 && Give(1) == 1 && Give(12) == 12 && Give(12, button: 1) == 1,
         "Only uncounted left clicks use the catalog setting; right clicks always give one.");
     Check(Give(0) == 0 && Give(double.NaN) == 0 && Give(1.5) == 2 && Give(double.MaxValue) == 64,
@@ -1573,8 +1582,8 @@ static void SharedSlotGiveAmount()
             ["craftingbottle"] = new LiquidItemInfo { capacity = 750f },
             ["saline"] = new LiquidItemInfo { capacity = 500f }
         };
-        Check(Give(1500, liquid: true) == 2 && Give(1501, liquid: true) == 3 && Give(1500, liquid: true, offline: false) == 3,
-            "Bookmark mL round up to full native bottles or Together IV bags, not an item per mL.");
+        Check(Give(1500, liquid: true) == 2 && Give(1501, liquid: true) == 3,
+            "Bookmark mL always round up to full temporary bottles, independent of the IV bag capacity.");
         Check(Give(null, liquid: true) == 37 && Give(1500, button: 1, liquid: true) == 1,
             "Uncounted and right-click liquid requests already specify container counts.");
     }

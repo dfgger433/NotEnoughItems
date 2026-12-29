@@ -24,7 +24,7 @@ internal static class CompatibilityContentTests
         var adapter = adapterType.GetMethod("Bind", Static)!.Invoke(null, [typeof(ExtraNeeds.NetItems).Assembly]);
         Check(adapter != null, "The optional factory and icon APIs should bind by signature.");
         var itemFactory = typeof(CatalogItem).GetProperty("CompatibilityFactory", Instance)!;
-        var prep = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiActions", true)!.GetMethod("PrepareOfflineGive", Static)!;
+        var prep = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiActions", true)!.GetMethod("PrepareGive", Static)!;
         try
         {
             Item.GlobalItems = new Dictionary<string, ItemInfo>
@@ -127,27 +127,15 @@ internal static class CompatibilityContentTests
     {
         const string native = "alcohol";
         var resolver = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCheats", true)!
-            .GetMethod("ResolveSolidSource", Static)!;
-        Func<string, bool> isNative = id => id == native;
-        Func<string, bool> hasCustomPrefab = id => id == registered;
-        object? Resolve(string id, bool remote = true, bool canRegister = true, Func<string, bool>? custom = null) =>
-            resolver.Invoke(null, [id, remote, canRegister, catalog, isNative, custom ?? hasCustomPrefab]);
-        string? NetworkId(object source) => (string?)source.GetType().GetProperty("NetworkId", Instance)!.GetValue(source);
-        Func<Vector2, GameObject?>? ModFactory(object source) =>
-            (Func<Vector2, GameObject?>?)source.GetType().GetProperty("ModFactory", Instance)!.GetValue(source);
-
-        Check(Resolve(native) is { } vanilla && NetworkId(vanilla) == native && ModFactory(vanilla) == null,
-            "A vanilla item retains Together's original spawn path.");
-        Check(Resolve(registered) is { } ccl && NetworkId(ccl) == registered && ModFactory(ccl) != null,
-            "A CUCoreLib item with no Unity resource uses a factory and keeps its registered network ID.");
-        Check(Resolve(registered, custom: _ => false) == null && Resolve("extraneeds.unknown") == null,
-            "A missing prefab or an unknown variant must be rejected before spawning.");
-        Check(Resolve(native, remote: false, canRegister: false) != null && Resolve(native, canRegister: false) == null &&
-            Resolve(registered, remote: false, canRegister: false) == null && Resolve(variant, canRegister: false) == null,
-            "A guest or a mod item requires the world registration API.");
-
-        Check(Resolve(variant) is { } adapted && NetworkId(adapted) == native && ModFactory(adapted) != null,
-            "A Together variant must use a factory while syncing its native base ID.");
+            .GetMethod("ResolveEntry", Static)!;
+        CatalogItem? Resolve(string id, bool liquid = false) => (CatalogItem?)resolver.Invoke(null, [catalog, id, liquid]);
+        Check(Resolve(native)?.Id == native && Resolve(registered)?.Source == "CUCoreLib",
+            "Network requests resolve native and CUCoreLib items against the host catalog.");
+        Check(Resolve("extraneeds.unknown") == null && Resolve("vodka") == null && Resolve("vodka", true)?.IsLiquid == true,
+            "Reject unknown and mismatched kinds before spawning.");
+        Check(Resolve(variant) is { } adapted && typeof(CatalogItem).GetProperty("CompatibilityFactory", Instance)!.GetValue(adapted) != null &&
+            (string?)typeof(CatalogItem).GetProperty("CompatibilityBaseBrowseId", Instance)!.GetValue(adapted) == "item:" + native,
+            "An NEI variant keeps its factory and native base ID for sync.");
     }
 
     private static void Check(bool condition, string message)

@@ -208,31 +208,16 @@ internal static class NeiActions
 
         try
         {
-            bool offline = session.Access == CheatAccess.Offline;
-            Func<float>? capacity = offline ? GetTemporaryBottleCapacity : chain ? () => LiquidContainerCapacity(TogetherCheats.LiquidContainerId) : null;
-            var error = plan(capacity, out var batch);
+            var error = plan(GetTemporaryBottleCapacity, out var batch);
             if (error != null) return error;
-            if (!offline)
+            if (session.Access != CheatAccess.Offline)
             {
-                if (batch.Any(row => row.Data != null)) return Text("bookmark.data.offline");
-                if (chain)
-                {
-                    var request = CheatPermission.EncodeChain(batch.Select(row => (row.Item.Id, row.Amount, row.Item.IsLiquid)));
-                    if (request == null) return Text("actions.error.invalid_multiplayer_item");
-                    if (!TogetherCheats.SubmitChain(session.Transport, camera.body, request, out int stowed, out bool sent))
-                        return Text("chain.spawn.partial", stowed, Text("actions.error.submit_failed"));
-                    if (sent) return Text("item.give_submitted");
-                    return Text(stowed < batch.Sum(row => (long)row.Amount) ? "chain.spawn.full" : "chain.spawn.complete", stowed);
-                }
-                var packet = CheatPermission.EncodeGive(batch.Select(row => (row.Item.Id, row.Amount)));
-                if (packet == null) return Text("actions.error.invalid_multiplayer_item");
-                foreach (var row in batch)
-                    if (!TogetherCheats.CanGiveSolid(row.Item.Id, remote: session.Access == CheatAccess.GrantedClient))
-                        return Text("chain.spawn.unsupported_item", row.Item.DisplayName);
-                var submitError = Submit(session, camera.body, packet, out int left, out bool submitted);
-                if (NeiDiagnostics.Enabled)
-                    NeiDiagnostics.CaptureAction(action, $"phase=submit batch={batch.Count} amount={batch.Sum(row => row.Amount)} dropped={left} submitted={submitted} error={NeiDiagnostics.Value(submitError)}");
-                return submitError ?? (submitted ? Text("item.give_submitted") : Text(action + ".complete", batch.Sum(row => row.Amount), left));
+                error = Submit(session, camera.body, batch, chain, out int given, out int left, out bool sent);
+                if (error != null) return given == 0 ? error : chain ? Text("chain.spawn.partial", given, error)
+                    : Text("bookmark.spawn.partial", given, left, error);
+                if (sent) return Text("item.give_submitted");
+                if (!chain) return Text("bookmark.spawn.complete", given, left);
+                return Text(given < batch.Sum(row => (long)row.Amount) ? "chain.spawn.full" : "chain.spawn.complete", given);
             }
 
             // Resolve every prefab before creating anything. A factory can still fail
@@ -240,7 +225,7 @@ internal static class NeiActions
             var prepared = new List<(MissingMaterialSpawn Row, string PrefabId, bool Custom)>();
             foreach (var row in batch)
             {
-                error = PrepareOfflineGive(row.Item, out var prefabId, out bool custom);
+                error = PrepareGive(row.Item, out var prefabId, out bool custom);
                 if (error != null) return error;
                 prepared.Add((row, prefabId, custom));
             }
@@ -267,10 +252,10 @@ internal static class NeiActions
     }
 
     /// <summary>Gives registered items or containers filled with the selected liquid. Returns null on success.</summary>
-    private static string? Give(CatalogItem entry, int amount, out int dropped, out bool submitted, out bool ivBag, BookmarkItemData? data)
+    private static string? Give(CatalogItem entry, int amount, out int dropped, out bool submitted, BookmarkItemData? data)
     {
         dropped = 0;
-        submitted = ivBag = false;
+        submitted = false;
         if (!Enabled)
             return Text("actions.error.cheat_mode_required");
         var blocked = GetContext(out var camera, out var session);
@@ -281,25 +266,9 @@ internal static class NeiActions
         if (amount < 1 || amount > MaxGiveAmount)
             return Text("actions.error.quantity_range", MaxGiveAmount);
 
-        string itemId = entry.Id;
         if (session.Access != CheatAccess.Offline)
-        {
-            if (data != null) return Text("bookmark.data.offline");
-            if (entry.IsLiquid)
-            {
-                if (!IsRegisteredLiquid(itemId)) return Text("actions.error.liquid_unregistered", itemId);
-                var liquidPacket = CheatPermission.EncodeLiquid(itemId, amount);
-                ivBag = true;
-                return liquidPacket != null ? Submit(session, camera.body, liquidPacket, out dropped, out submitted)
-                    : Text("actions.error.invalid_multiplayer_liquid");
-            }
-            var packet = CheatPermission.EncodeGive([(itemId, amount)]);
-            if (packet == null) return Text("actions.error.invalid_multiplayer_item");
-            if (!TogetherCheats.CanGiveSolid(itemId, remote: session.Access == CheatAccess.GrantedClient))
-                return Text("actions.error.together_item_unavailable", entry.DisplayName);
-            return Submit(session, camera.body, packet, out dropped, out submitted);
-        }
-        var error = PrepareOfflineGive(entry, out var prefabId, out bool custom);
+            return Submit(session, camera.body, [new(entry, amount, data)], false, out _, out dropped, out submitted);
+        var error = PrepareGive(entry, out var prefabId, out bool custom);
         if (error != null) return error;
         return GiveOffline(camera, entry, amount, prefabId, custom, out _, out dropped, data: data);
     }
@@ -307,7 +276,7 @@ internal static class NeiActions
     internal static bool IsRegisteredLiquid(string id) =>
         Liquids.Registry?.TryGetValue(id, out var type) == true && type != null;
 
-    private static string? PrepareOfflineGive(CatalogItem entry, out string prefabId, out bool custom)
+    internal static string? PrepareGive(CatalogItem entry, out string prefabId, out bool custom)
     {
         bool liquid = entry.IsLiquid;
         prefabId = liquid ? TemporaryBottleId : entry.Id;
@@ -340,7 +309,7 @@ internal static class NeiActions
             if (!tryGive(delivered)) break;
     }
 
-    private static Item CreateOfflineItem(CatalogItem entry, string prefabId, bool custom, Vector2 position)
+    private static Item CreateItem(CatalogItem entry, string prefabId, bool custom, Vector2 position)
     {
         if (entry.CompatibilityFactory is { } factory && factory(position) is { } result) return result;
         if (entry.CompatibilityFactory != null) throw new InvalidOperationException("The item factory failed.");
@@ -350,12 +319,45 @@ internal static class NeiActions
         throw new InvalidOperationException("The item factory did not return an item.");
     }
 
-    private static Item CreateContainedItem(string id, Vector2 position)
+    private static Item CreateContainedItem(string id, Vector2 position, bool multiplayer)
     {
         if (!Catalog.Shared.TryGetItem("item:" + id, out var entry) || entry.IsVirtual || entry.Kind != CatalogItemKind.Item ||
-            PrepareOfflineGive(entry, out var prefab, out bool custom) != null)
+            PrepareGive(entry, out var prefab, out bool custom) != null)
             throw new InvalidOperationException("Unavailable item in saved container.");
-        return CreateOfflineItem(entry, prefab, custom, position);
+        var item = CreateItem(entry, prefab, custom, position);
+        if (multiplayer && item.id == TemporaryBottleId) UnityEngine.Object.Destroy(item.gameObject, TemporaryBottleLifetime);
+        return item;
+    }
+
+    internal static Item CreateGiveItem(CatalogItem entry, string prefabId, bool custom, Vector2 position,
+        BookmarkItemData? data, Func<string, bool>? networkLiquid = null)
+    {
+        var item = CreateItem(entry, prefabId, custom, position);
+        try
+        {
+            if (data != null)
+                BookmarkItemState.Apply(item, data.Open(), id => CreateContainedItem(id, position, networkLiquid != null), networkLiquid);
+            else if (entry.IsLiquid)
+            {
+                if (!item.TryGetComponent<WaterContainerItem>(out var bottle))
+                    throw new InvalidOperationException("The temporary bottle has no liquid container.");
+                FillTemporaryBottle(bottle, entry.Id);
+            }
+            else if (entry.CompatibilityFactory == null)
+            {
+                item.SetCondition(1f);
+                if (item.TryGetComponent<AmmoScript>(out var ammo) && ammo.itemType == AmmoScript.AmmoItemType.Magazine)
+                    ammo.rounds = ammo.maxRounds;
+            }
+            if (entry.IsLiquid || (networkLiquid != null && item.id == TemporaryBottleId))
+                UnityEngine.Object.Destroy(item.gameObject, TemporaryBottleLifetime);
+            return item;
+        }
+        catch
+        {
+            UnityEngine.Object.Destroy(item.gameObject);
+            throw;
+        }
     }
 
     private static string? GiveOffline(PlayerCamera camera, CatalogItem entry, int amount, string prefabId, bool custom,
@@ -376,26 +378,8 @@ internal static class NeiActions
             DeliverToCapacity(amount, index =>
             {
                 var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, index, vanilla);
-                var item = CreateOfflineItem(entry, prefabId, custom, position);
+                var item = CreateGiveItem(entry, prefabId, custom, position, data);
                 instance = item.gameObject;
-
-                if (data != null)
-                    BookmarkItemState.Apply(item, data.Open(), id => CreateContainedItem(id, position));
-                else if (entry.IsLiquid)
-                {
-                    // Fill before checking carry capacity so stowing sees the full bottle's weight.
-                    if (!instance!.TryGetComponent<WaterContainerItem>(out var bottle))
-                        throw new InvalidOperationException("The temporary bottle has no liquid container.");
-                    FillTemporaryBottle(bottle, itemId);
-                    UnityEngine.Object.Destroy(instance, TemporaryBottleLifetime);
-                }
-                else if (entry.CompatibilityFactory == null)
-                {
-                    // Match the native spawn command; a mod factory already initialized its variant.
-                    item!.SetCondition(1f);
-                    if (instance!.TryGetComponent<AmmoScript>(out var ammo) && ammo.itemType == AmmoScript.AmmoItemType.Magazine)
-                        ammo.rounds = ammo.maxRounds;
-                }
 
                 if (inventoryOnly && !TryStowCraftOutput(body, item!))
                 {
@@ -438,14 +422,14 @@ internal static class NeiActions
             container.CurrentTotal == capacity;
     }
 
-    private static int ResolveSlotGiveAmount(int button, int configuredQuantity, double? bookmarkQuantity, bool liquid, bool offline)
+    private static int ResolveSlotGiveAmount(int button, int configuredQuantity, double? bookmarkQuantity, bool liquid)
     {
         if (button == 1 || bookmarkQuantity is not double units) return SlotGiveAmount(button, configuredQuantity);
         if (!double.IsFinite(units) || units <= 0) return 0;
         if (liquid)
         {
             // Bookmark volumes are mL, whereas a give request counts full containers.
-            float capacity = LiquidContainerCapacity(offline ? TemporaryBottleId : TogetherCheats.LiquidContainerId);
+            float capacity = GetTemporaryBottleCapacity();
             if (!float.IsFinite(capacity) || capacity <= 0) return 0;
             units /= capacity;
         }
@@ -454,12 +438,12 @@ internal static class NeiActions
 
     /// <summary>Left-click prefers the bookmark quantity; right-click gives one. Shift keeps the lookup gesture.</summary>
     internal static bool TryHandleGiveFromSlot(CatalogItem entry, int button, bool shift, int configuredQuantity,
-        double? bookmarkQuantity, out int amount, out string? error, out int dropped, out bool submitted, out bool ivBag,
+        double? bookmarkQuantity, out int amount, out string? error, out int dropped, out bool submitted,
         BookmarkItemData? data = null)
     {
         error = null;
         amount = dropped = 0;
-        submitted = ivBag = false;
+        submitted = false;
         if (button != 0 && button != 1) return false;
         if (shift) return false;
 
@@ -469,9 +453,9 @@ internal static class NeiActions
             return true;
         }
 
-        amount = ResolveSlotGiveAmount(button, configuredQuantity, bookmarkQuantity, entry.IsLiquid, _enabledSession.Access == CheatAccess.Offline);
+        amount = ResolveSlotGiveAmount(button, configuredQuantity, bookmarkQuantity, entry.IsLiquid);
         if (amount == 0) return false;
-        error = Give(entry, amount, out dropped, out submitted, out ivBag, data);
+        error = Give(entry, amount, out dropped, out submitted, data);
         return true;
     }
 
@@ -566,13 +550,16 @@ internal static class NeiActions
         return null;
     }
 
-    private static string? Submit(CheatSession session, Body body, byte[] packet, out int dropped, out bool submitted)
+    private static string? Submit(CheatSession session, Body body, IReadOnlyList<MissingMaterialSpawn> batch, bool chain,
+        out int given, out int dropped, out bool submitted)
     {
-        dropped = 0;
+        given = dropped = 0;
         submitted = false;
         try
         {
-            return TogetherCheats.Submit(session.Transport, body, packet, out dropped, out submitted)
+            var packet = CheatPermission.Encode(batch.Select(row => new CheatPermission.Row(row.Item.Id, row.Amount, row.Item.IsLiquid, row.Data)), chain);
+            if (packet == null) return Text(batch.Any(row => row.Data != null) ? "bookmark.data.network_invalid" : "actions.error.invalid_multiplayer_item");
+            return TogetherCheats.Submit(session.Transport, body, packet, out given, out dropped, out submitted)
                 ? null : Text("actions.error.submit_failed");
         }
         catch (Exception error)

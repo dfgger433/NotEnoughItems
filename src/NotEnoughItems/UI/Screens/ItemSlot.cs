@@ -149,7 +149,7 @@ internal sealed partial class NeiWindow
             return;
         }
         if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, bookmarkQuantity,
-                out int amount, out var error, out int dropped, out bool submitted, out bool ivBag, itemData)) return;
+                out int amount, out var error, out int dropped, out bool submitted, itemData)) return;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("item.action", $"phase=give source={NeiDiagnostics.Value(source)} id={NeiDiagnostics.Value(item.Id)} kind={item.Kind} liquid={item.IsLiquid} button={button} amount={amount}");
         if (error != null)
@@ -161,10 +161,8 @@ internal sealed partial class NeiWindow
         else
         {
             if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction("item.give", $"result=success id={NeiDiagnostics.Value(item.Id)} amount={amount} dropped={dropped} submitted={submitted} iv_bag={ivBag} mode={NeiActions.Mode}");
+                NeiDiagnostics.CaptureAction("item.give", $"result=success id={NeiDiagnostics.Value(item.Id)} amount={amount} dropped={dropped} submitted={submitted} mode={NeiActions.Mode}");
             if (submitted) Status(L("item.give_submitted"));
-            else if (ivBag)
-                Status(dropped > 0 ? L("item.liquid_iv_bag_dropped", dropped) : L("item.liquid_iv_bag_given"));
             else if (item.IsLiquid)
                 Status(dropped > 0 ? L("item.liquid_dropped", dropped) : L("item.liquid_given"));
             else Status(dropped > 0 ? L("item.given_dropped", dropped) : L("item.given"));

@@ -110,17 +110,68 @@ internal static class BookmarkItemState
         item.nameAppend = (string?)data["nameAppend"];
     }
 
-    internal static void Apply(Item item, JObject data, Func<string, Item>? createChild = null)
+    // Never populate arbitrary components or invoke save providers from a network request.
+    private static void RestoreNetworkComponents(Item item, JObject components, Func<string, bool> supportsLiquid)
     {
-        RestoreFields(item, data);
-        var serializer = Serializer();
-        var components = (JObject)data["components"]!;
-        foreach (var (key, component) in Components(item))
+        if (components["AmmoScript:0"] is JObject ammoState && ammoState["rounds"] != null)
         {
-            if (components[key] is not JObject state) continue;
-            if (createChild == null && component.GetType().Assembly != typeof(Item).Assembly) continue;
-            using var reader = state.CreateReader();
-            serializer.Populate(reader, component);
+            if (!item.TryGetComponent<AmmoScript>(out var ammo)) throw new InvalidDataException("Missing ammunition component.");
+            ammo.rounds = ReadRounds(ammoState["rounds"]!, ammo.maxRounds);
+        }
+        if (components["GunScript:0"] is JObject gunState && gunState["roundsInMag"] != null)
+        {
+            if (!item.TryGetComponent<GunScript>(out var gun)) throw new InvalidDataException("Missing gun component.");
+            gun.roundsInMag = ReadRounds(gunState["roundsInMag"]!, gun.magCapacity);
+        }
+        if (components["WaterContainerItem:0"] is JObject liquidState)
+        {
+            if (!item.TryGetComponent<WaterContainerItem>(out var bottle) || liquidState["stack"] is not JArray stack)
+                throw new InvalidDataException("Missing liquid container or contents.");
+            RestoreNetworkLiquids(bottle, stack, supportsLiquid);
+            // Filling updates condition. RestoreFields below keeps the saved condition.
+        }
+    }
+
+    private static int ReadRounds(JToken value, int capacity) =>
+        value.Type == JTokenType.Integer && int.TryParse(value.ToString(), out int count) && count >= 0 && count <= capacity
+            ? count : throw new InvalidDataException("Invalid ammunition count.");
+
+    private static void RestoreNetworkLiquids(WaterContainerItem bottle, JArray stack, Func<string, bool> supportsLiquid)
+    {
+        if (!float.IsFinite(bottle.Capacity) || bottle.Capacity <= 0 || stack.Count > byte.MaxValue)
+            throw new InvalidDataException("Invalid liquid container.");
+        bottle.DrainAll();
+        foreach (var part in stack)
+        {
+            if (part is not JObject liquid || liquid["liquidId"]?.Type != JTokenType.String ||
+                liquid["amount"]?.Type is not (JTokenType.Integer or JTokenType.Float) ||
+                (string?)liquid["liquidId"] is not { Length: > 0 } id || !supportsLiquid(id))
+                throw new InvalidDataException("Unavailable liquid.");
+            float amount = (float)liquid["amount"]!;
+            if (!float.IsFinite(amount) || amount <= 0 || amount > bottle.SpaceLeft || bottle.AddLiquid(id, amount) != amount)
+                throw new InvalidDataException("Invalid liquid amount.");
+        }
+    }
+
+    internal static void Apply(Item item, JObject data, Func<string, Item>? createChild = null, Func<string, bool>? networkLiquid = null)
+    {
+        var components = (JObject)data["components"]!;
+        if (networkLiquid != null)
+        {
+            RestoreNetworkComponents(item, components, networkLiquid);
+            RestoreFields(item, data);
+        }
+        else
+        {
+            RestoreFields(item, data);
+            var serializer = Serializer();
+            foreach (var (key, component) in Components(item))
+            {
+                if (components[key] is not JObject state) continue;
+                if (createChild == null && component.GetType().Assembly != typeof(Item).Assembly) continue;
+                using var reader = state.CreateReader();
+                serializer.Populate(reader, component);
+            }
         }
         // Inactive tooltip previews must not run mod callbacks or spawn real children.
         if (createChild == null) return;
@@ -130,7 +181,8 @@ internal static class BookmarkItemState
             var nested = createChild((string)child["id"]!);
             try
             {
-                Apply(nested, child, createChild);
+                Apply(nested, child, createChild, networkLiquid);
+                if (networkLiquid != null && !item.container.CanHoldItem(nested)) throw new InvalidDataException("Invalid contents.");
                 item.container.LoadItem(nested);
                 if (nested.transform.parent != item.container.transform) throw new InvalidDataException("Container rejected item.");
             }
@@ -140,7 +192,7 @@ internal static class BookmarkItemState
                 throw;
             }
         }
-        if (data["providers"] is not JObject { Count: > 0 } saved || Providers is not { } providers) return;
+        if (networkLiquid != null || data["providers"] is not JObject { Count: > 0 } saved || Providers is not { } providers) return;
         var camera = PlayerCamera.main;
         var context = (SaveRestoreContext)Activator.CreateInstance(typeof(SaveRestoreContext), Internal | BindingFlags.Instance,
             null, new object[] { camera.body, camera, WorldGeneration.world }, null)!;

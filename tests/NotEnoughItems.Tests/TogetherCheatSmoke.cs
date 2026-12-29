@@ -3,6 +3,7 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using HarmonyLib;
+using Newtonsoft.Json.Linq;
 using NotEnoughItems;
 using UnityEngine;
 
@@ -114,10 +115,11 @@ internal static class TogetherCheatSmoke
         var callbacks = (Delegate[])apiType.GetMethod("BindCallbacks", Instance)!.Invoke(api,
             [bridge.GetMethod("ReceiveRequest", Static), bridge.GetMethod("ReceivePermission", Static), bridge.GetMethod("ForgetPlayer", Static)])!;
         if (callbacks.Length != 3) throw new InvalidOperationException("Together callback signatures did not bind.");
-        if (apiType.GetField("_pickUp", Instance)!.GetValue(api) is not Action<Body, Item> ||
+        if (apiType.GetField("_spawn", Instance) != null || apiType.GetField("_pickUp", Instance) != null ||
+            apiType.GetField("Request", Static)!.GetRawConstantValue() is not "nei.spawn.request.v2" ||
             apiType.GetField("_liquidIds", Instance)!.GetValue(api) is not FieldInfo liquidIds ||
             liquidIds.FieldType != typeof(Dictionary<string, byte>))
-            throw new InvalidOperationException("Together's pickup and liquid sync bindings are required for filled bags.");
+            throw new InvalidOperationException("NEI needs its own spawn channel and the liquid sync map, not Together spawn or pickup.");
         if (apiType.GetProperty("CanRegisterWorldItem", Instance)!.GetValue(api) is not true)
             throw new InvalidOperationException("The installed Together must bind server-side world registration for guest deliveries.");
     }
@@ -126,22 +128,16 @@ internal static class TogetherCheatSmoke
     {
         var bridge = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherCheats", throwOnError: true)!;
         var publish = bridge.GetMethod("PublishWorldItem", Static)!.CreateDelegate<
-            Func<Func<bool, GameObject?>, Func<GameObject, bool>?, Func<GameObject, bool>, Action<GameObject>, GameObject?>>();
+            Func<GameObject, Func<GameObject, bool>, Func<GameObject, bool>, Action<GameObject>, bool>>();
         // Only reference identity is used so the delivery sequence can run outside Unity.
         var item = (GameObject)RuntimeHelpers.GetUninitializedObject(typeof(GameObject));
         var steps = new List<string>();
-        GameObject Spawn(bool give)
-        {
-            if (give) throw new InvalidOperationException("A remote spawn must never force pickup or wearing.");
-            steps.Add("spawn");
-            return item;
-        }
         void Record(string step, GameObject actual)
         {
             if (!ReferenceEquals(actual, item)) throw new InvalidOperationException("Deliver the newly spawned instance.");
             steps.Add(step);
         }
-        bool Fill(GameObject actual) { Record("fill", actual); return true; }
+        bool Validate(GameObject actual) { Record("validate", actual); return true; }
         bool Register(GameObject actual) { Record("register", actual); return true; }
         void Destroy(GameObject actual) => Record("destroy", actual);
         void Expect(bool condition, params string[] expected)
@@ -151,41 +147,57 @@ internal static class TogetherCheatSmoke
             steps.Clear();
         }
 
-        Expect(ReferenceEquals(publish(Spawn, null, Register, Destroy), item), "spawn", "register");
-        Expect(ReferenceEquals(publish(Spawn, Fill, Register, Destroy), item), "spawn", "fill", "register");
-        Expect(publish(_ => null, Fill, Register, Destroy) is null);
-        Expect(publish(Spawn, actual => { Fill(actual); return false; }, Register, Destroy) is null, "spawn", "fill", "destroy");
-        Expect(publish(Spawn, null, actual => { Register(actual); return false; }, Destroy) is null, "spawn", "register", "destroy");
+        Expect(publish(item, Validate, Register, Destroy), "validate", "register");
+        Expect(!publish(item, actual => { Validate(actual); return false; }, Register, Destroy), "validate", "destroy");
+        Expect(!publish(item, Validate, actual => { Register(actual); return false; }, Destroy), "validate", "register", "destroy");
 
         var failure = new InvalidOperationException("Simulated registration failure.");
         try
         {
-            publish(Spawn, Fill, actual => { Register(actual); throw failure; }, Destroy);
+            publish(item, Validate, actual => { Register(actual); throw failure; }, Destroy);
             throw new InvalidOperationException("The registration error must reach the guest request handler.");
         }
         catch (InvalidOperationException error) when (ReferenceEquals(error, failure))
         {
-            Expect(true, "spawn", "fill", "register", "destroy");
+            Expect(true, "validate", "register", "destroy");
         }
     }
 
-    internal static void FullIvBag()
+    internal static void TemporaryBottle()
     {
         var nei = typeof(Catalog).Assembly;
-        var bridge = nei.GetType("NotEnoughItems.TogetherCheats", throwOnError: true)!;
+        var state = nei.GetType("NotEnoughItems.BookmarkItemState", true)!;
         var actions = nei.GetType("NotEnoughItems.NeiActions", throwOnError: true)!;
-        if (bridge.GetField("LiquidContainerId", Static)!.GetRawConstantValue() is not "saline")
-            throw new InvalidOperationException("Together must use the vanilla IV bag, not the temporary or small bag.");
+        var restore = state.GetMethod("RestoreNetworkLiquids", Static)!.CreateDelegate<Action<WaterContainerItem, JArray, Func<string, bool>>>();
+        var rounds = state.GetMethod("ReadRounds", Static)!.CreateDelegate<Func<JToken, int, int>>();
+        static void Reject(Action action)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Invalid saved state must not reach registration.");
+        }
+        if (rounds(3, 12) != 3) throw new InvalidOperationException("Keep partially loaded ammunition.");
+        Reject(() => rounds(13, 12));
+        Reject(() => rounds(-1, 12));
 
         var item = (Item)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Item));
         var bag = (WaterContainerItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WaterContainerItem));
-        item.id = "saline";
+        item.id = (string)actions.GetField("TemporaryBottleId", Static)!.GetRawConstantValue()!;
+        if (item.id != "craftingbottle") throw new InvalidOperationException("Use the native temporary bottle.");
         typeof(WaterContainerItem).GetField("item", Instance)!.SetValue(bag, item);
         var stats = new LiquidItemInfo { capacity = 612.5f };
         var previous = Item.GlobalItems;
         Item.GlobalItems = new Dictionary<string, ItemInfo> { [item.id] = stats };
         try
         {
+            var mixture = JArray.Parse("[{\"liquidId\":\"water\",\"amount\":12.5},{\"liquidId\":\"saline\",\"amount\":20}]");
+            bag.stack = [new LiquidStack("water", 50f)];
+            restore(bag, mixture, _ => true);
+            if (bag.AmountOf("water") != 12.5f || bag.AmountOf("saline") != 20 || bag.CurrentTotal != 32.5f)
+                throw new InvalidOperationException("Restore exact saved liquid amounts, replacing defaults.");
+            Reject(() => restore(bag, mixture, id => id == "water"));
+            mixture[1]!["amount"] = 601;
+            Reject(() => restore(bag, mixture, _ => true));
             var fill = actions.GetMethod("TryFillLiquidContainer", Static)!;
             bool Fill() => (bool)fill.Invoke(null, [bag, "water"])!;
             bag.stack = [new LiquidStack("saline", 750f), new LiquidStack("other", 1f)];

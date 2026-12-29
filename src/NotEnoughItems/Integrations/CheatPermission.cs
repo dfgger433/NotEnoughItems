@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace NotEnoughItems;
 
@@ -45,110 +47,95 @@ internal static class CheatPermission
 {
     internal const int MaxItems = 64;
     private const int MaxIdLength = 128;
-    private const byte GiveLiquid = MaxItems + 1;
-    private const byte GiveChain = GiveLiquid + 1;
-    internal const int MaxPacketBytes = 1 + MaxItems * (1 + MaxIdLength);
-
-    // Give packets consist only of a total item count, then length-prefixed
-    // resource IDs. The empty count is reserved for a permission query.
-    internal static byte[]? EncodeGive(IEnumerable<(string Id, int Amount)> items)
+    internal const int MaxPacketBytes = 60 * 1024;
+    private const byte Give = 1, Chain = 2;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    internal readonly struct Row(string id, int amount, bool liquid = false, BookmarkItemData? data = null)
     {
-        using var packet = new MemoryStream();
-        packet.WriteByte(0);
-        int count = 0;
-        foreach (var (id, amount) in items)
-        {
-            if (amount < 1 || amount > MaxItems - count || !IsResourceId(id)) return null;
-            byte[] bytes = Encoding.ASCII.GetBytes(id);
-            for (int i = 0; i < amount; i++)
-            {
-                packet.WriteByte((byte)bytes.Length);
-                packet.Write(bytes, 0, bytes.Length);
-            }
-            count += amount;
-        }
-        if (count == 0) return null;
-        packet.Position = 0;
-        packet.WriteByte((byte)count);
-        return packet.ToArray();
+        internal string Id { get; } = id;
+        internal int Amount { get; } = amount;
+        internal bool Liquid { get; } = liquid;
+        internal BookmarkItemData? Data { get; } = data;
     }
 
-    internal static string[]? DecodeGive(byte[] packet)
-    {
-        if (packet.Length is < 1 or > MaxPacketBytes || packet[0] > MaxItems) return null;
-        var ids = new string[packet[0]];
-        int offset = 1;
-        for (int i = 0; i < ids.Length; i++)
-        {
-            if (offset >= packet.Length) return null;
-            int length = packet[offset++];
-            if (length == 0 || length > MaxIdLength || length > packet.Length - offset) return null;
-            string id = Encoding.ASCII.GetString(packet, offset, length);
-            if (!IsResourceId(id)) return null;
-            ids[i] = id;
-            offset += length;
-        }
-        return offset == packet.Length ? ids : null;
-    }
-
-    // Separate from item counts: the same raw ID may name both a liquid and a prefab.
-    // The server chooses the container and volume. The packet carries only a count and liquid ID.
-    internal static byte[]? EncodeLiquid(string id, int amount)
-    {
-        if (amount is < 1 or > MaxItems || !IsResourceId(id)) return null;
-        byte[] packet = new byte[3 + id.Length];
-        packet[0] = GiveLiquid;
-        packet[1] = (byte)amount;
-        packet[2] = (byte)id.Length;
-        Encoding.ASCII.GetBytes(id, 0, id.Length, packet, 3);
-        return packet;
-    }
-
-    internal static (string Id, int Count)? DecodeLiquid(byte[] packet)
-    {
-        if (packet.Length is < 4 or > 3 + MaxIdLength || packet[0] != GiveLiquid || packet[1] is < 1 or > MaxItems ||
-            packet[2] != packet.Length - 3) return null;
-        string id = Encoding.ASCII.GetString(packet, 3, packet[2]);
-        return IsResourceId(id) ? (id, packet[1]) : null;
-    }
-
-    // A chain is a compact bill, never an array sized by the requested object count.
-    // Retain the same wire-size bound and keep old give and query messages distinct.
-    internal static byte[]? EncodeChain(IEnumerable<(string Id, int Amount, bool Liquid)> items)
+    // One snapshot per variant, never one copy per requested item. Zero remains the permission query.
+    internal static byte[]? Encode(IEnumerable<Row> items, bool chain)
     {
         using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream, Encoding.ASCII);
-        writer.Write(GiveChain);
-        foreach (var (id, amount, liquid) in items)
+        using var writer = new BinaryWriter(stream, Utf8);
+        writer.Write(chain ? Chain : Give);
+        var budget = new Budget(chain);
+        foreach (var row in items)
         {
-            if (!IsResourceId(id) || amount < 1 || stream.Length + 6 + id.Length > MaxPacketBytes) return null;
-            writer.Write(liquid);
-            writer.Write(amount);
-            writer.Write((byte)id.Length);
-            writer.Write(Encoding.ASCII.GetBytes(id));
+            if (!budget.Accept(row)) return null;
+            var json = row.Data?.Json ?? string.Empty;
+            int length = Utf8.GetByteCount(json);
+            if (stream.Length + 8 + row.Id.Length + length > MaxPacketBytes) return null;
+            writer.Write(row.Liquid);
+            writer.Write(row.Amount);
+            writer.Write((byte)row.Id.Length);
+            writer.Write(Encoding.ASCII.GetBytes(row.Id));
+            writer.Write((ushort)length);
+            if (length != 0) writer.Write(Utf8.GetBytes(json));
         }
         return stream.Length > 1 ? stream.ToArray() : null;
     }
 
-    internal static List<(string Id, int Amount, bool Liquid)>? DecodeChain(byte[] packet)
+    internal static List<Row>? Decode(byte[] packet, out bool chain)
     {
-        if (packet.Length is < 8 or > MaxPacketBytes || packet[0] != GiveChain) return null;
-        var rows = new List<(string, int, bool)>();
-        int offset = 1;
-        while (offset < packet.Length)
+        chain = packet.Length > 0 && packet[0] == Chain;
+        if (packet.Length is < 10 or > MaxPacketBytes || packet[0] is not (Give or Chain)) return null;
+        var rows = new List<Row>();
+        var budget = new Budget(chain);
+        using var stream = new MemoryStream(packet, writable: false) { Position = 1 };
+        using var reader = new BinaryReader(stream, Utf8);
+        try
         {
-            if (packet.Length - offset < 7 || packet[offset] > 1) return null;
-            bool liquid = packet[offset++] == 1;
-            int amount = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(offset, 4));
-            offset += 4;
-            int length = packet[offset++];
-            if (amount < 1 || length is < 1 or > MaxIdLength || length > packet.Length - offset) return null;
-            string id = Encoding.ASCII.GetString(packet, offset, length);
-            if (!IsResourceId(id)) return null;
-            rows.Add((id, amount, liquid));
-            offset += length;
+            while (stream.Position < stream.Length)
+            {
+                byte kind = reader.ReadByte();
+                int amount = reader.ReadInt32();
+                int length = reader.ReadByte();
+                if (kind > 1 || length is < 1 or > MaxIdLength) return null;
+                string id = Encoding.ASCII.GetString(reader.ReadBytes(length));
+                int size = reader.ReadUInt16();
+                if (size > stream.Length - stream.Position) return null;
+                var data = size == 0 ? null : BookmarkItemData.Parse("item:" + id, Utf8.GetString(reader.ReadBytes(size)));
+                var row = new Row(id, amount, kind == 1, data);
+                if (!budget.Accept(row)) return null;
+                rows.Add(row);
+            }
+            return rows;
         }
-        return rows;
+        catch (Exception e) when (e is IOException or InvalidDataException or JsonException or ArgumentException or OverflowException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    private sealed class Budget(bool chain)
+    {
+        private int _rows, _ordinary = MaxItems, _saved = BookmarkItemData.MaxItems;
+
+        internal bool Accept(Row row)
+        {
+            if (++_rows > BookmarkItemData.MaxItems || !IsResourceId(row.Id) || row.Amount < 1 ||
+                (!chain && (_ordinary -= row.Amount) < 0)) return false;
+            if (row.Data == null) return true;
+            // Include every nested copy in the budget, even for an inventory-only chain.
+            return !row.Liquid && row.Data.BrowseId == "item:" + row.Id && AcceptItem(row.Data.Open(), row.Amount);
+        }
+
+        private bool AcceptItem(JObject item, int copies)
+        {
+            if ((_saved -= copies) < 0 || !IsResourceId((string?)item["id"]) ||
+                (float)item["condition"]! is < 0 or > 1 || (float)item["wetTime"]! < 0 || (float)item["decayMultiplier"]! < 0 ||
+                (int)item["swatch"]! is < -1 or > 255 || (string?)item["label"] is { Length: > 256 } ||
+                (string?)item["nameAppend"] is { Length: > 256 } || item["providers"] is JObject { Count: > 0 }) return false;
+            foreach (JObject child in (JArray)item["contents"]!)
+                if (!AcceptItem(child, copies)) return false;
+            return true;
+        }
     }
 
     private static bool IsResourceId(string? id)

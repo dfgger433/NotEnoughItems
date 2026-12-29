@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.0
+
+### English
+
+- NEI now handles multiplayer spawning through its own channel. Hosts and authorized guests can spawn bookmarks with saved condition, labels, colors, ammo, liquids and container contents. Liquid requests, including groups and crafting chains, now use full temporary bottles. Update NEI on both ends. Existing permissions still apply.
+
+### 中文
+
+- 联机刷取改用 NEI 内建通道。房主和获授权的客机都可刷取带耐久、标签、颜色、弹量、液体和容器内容的书签物品。直接刷取液体、刷取书签组和合成链缺料时，液体均使用装满的临时瓶。房主和使用刷取的客机需同时更新 NEI，原有授权规则不变。
+
 ## 0.8.4
 
 ### English

@@ -11,15 +11,14 @@ internal sealed class TogetherCheatApi
 {
     private const BindingFlags PublicStatic = BindingFlags.Public | BindingFlags.Static;
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
-    private const string Request = "nei.cheat.request.v1", Permission = "nei.cheat.permission.v1";
+    private const string Request = "nei.spawn.request.v2", Permission = "nei.spawn.permission.v2";
     private readonly PropertyInfo _transport, _running, _connected, _server, _client, _players, _playerId;
     private readonly FieldInfo _id, _name, _body, _localPlayer, _rules, _serverCheats, _clientCheats, _serverState, _loaded, _localOnly;
     private readonly PropertyInfo _available;
     private readonly FieldInfo? _liquidIds;
-    private readonly Action<Body, Item>? _pickUp;
     private readonly Func<GameObject, object?>? _registerWorldItem;
     private readonly EventInfo _onPlayerLeft;
-    private readonly MethodInfo _registerServer, _registerClient, _writer, _put, _bytes, _sendToServer, _sendToPlayer, _spawn, _caller;
+    private readonly MethodInfo _registerServer, _registerClient, _writer, _put, _bytes, _sendToServer, _sendToPlayer, _caller;
     private readonly object _reliableOrdered;
 
     internal TogetherCheatApi(Assembly assembly)
@@ -41,14 +40,8 @@ internal sealed class TogetherCheatApi
         _put = writer.GetMethod("Put", [typeof(byte[])]) ?? throw new MissingMethodException(writer.FullName, "Put(byte[])");
         _sendToServer = Static(net, "Client_Send", [delivery.MakeByRefType(), writer.MakeByRefType()]);
         _sendToPlayer = Static(net, "Server_SendTo", [delivery.MakeByRefType(), writer.MakeByRefType(), player.MakeByRefType()]);
-        _spawn = Static(con, "SpawnThingOnPlayer", [typeof(string), typeof(Body), typeof(bool), typeof(GameObject)]);
-        // If Together changes either optional binding, decline liquids without breaking solid-item giving.
+        // NEI creates and initializes the item. Together only transports requests and syncs the result.
         _liquidIds = assembly.GetType("Together.Item_SetupItems_Listener")?.GetField("LiquidIdRegistry", PublicStatic);
-        var pickUp = assembly.GetType("CasualtiesTogetherUtils.Util_BodyExtensions")?.GetMethod(
-            "ForceAutoPickUpItem", PublicStatic, null, [typeof(Body), typeof(Item)], null);
-        if (pickUp?.ReturnType == typeof(void))
-            _pickUp = (Action<Body, Item>)pickUp.CreateDelegate(typeof(Action<Body, Item>));
-        // Register guest deliveries as world items through Together's server API.
         var register = assembly.GetType("Together.NetObjectRegistry")?.GetMethod(
             "Server_EnsureItemIsNetworkRegistered", PublicStatic, null, [typeof(GameObject)], null);
         if (register?.ReturnType is { IsClass: true, FullName: "Together.SyncInfo" })
@@ -112,15 +105,9 @@ internal sealed class TogetherCheatApi
     internal void SendPermission(object player, bool granted) =>
         _sendToPlayer.Invoke(null, [_reliableOrdered, Write(Permission, [granted ? (byte)1 : (byte)0]), player]);
 
-    internal bool SupportsLiquid(string id, bool remote) => (remote || _pickUp != null) &&
+    internal bool SupportsLiquid(string id) =>
         _liquidIds?.GetValue(null) is IDictionary<string, byte> ids && ids.ContainsKey(id);
 
-    internal GameObject? Spawn(string id, Body body, bool give)
-    {
-        var item = _spawn.Invoke(null, [id, body, give, null]) as GameObject;
-        return item ? item : null;
-    }
-    internal void PickUp(Body body, Item item) => _pickUp?.Invoke(body, item);
     internal bool CanRegisterWorldItem => _registerWorldItem != null;
     internal bool RegisterWorldItem(GameObject item) => _registerWorldItem?.Invoke(item) != null;
 
