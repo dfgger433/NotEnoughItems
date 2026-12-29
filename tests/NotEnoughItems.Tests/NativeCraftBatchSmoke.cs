@@ -120,6 +120,50 @@ internal static class NativeCraftBatchSmoke
             (typeof(Body).GetMethod("AutoPickUpItem")!, "PickUpOutput", 2),
             (typeof(WaterContainerItem).GetMethod("AddLiquid")!, "FillOutput", 2),
             (typeof(Container).GetMethod("UnloadItem")!, "UnloadOutput", 1));
+        VerifySimpleQolPickup();
+    }
+
+    private static void VerifySimpleQolPickup()
+    {
+        // Reproduce Simple QoL's solid pickup replacement without requiring the optional plugin or Unity.
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("SimpleQoL"), AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("SimpleQoL");
+        var type = module.DefineType("ElysianQoLPack.CraftedAmmoFeature");
+        var count = type.DefineField("Calls", typeof(int), FieldAttributes.Public | FieldAttributes.Static);
+        foreach (string name in new[] { "SoloPickup", "HostPickup" })
+        {
+            var il = type.DefineMethod(name, MethodAttributes.Private | MethodAttributes.Static, typeof(void), [typeof(Body), typeof(Item)]).GetILGenerator();
+            il.Emit(OpCodes.Ldsfld, count);
+            il.Emit(OpCodes.Ldc_I4_1);
+            il.Emit(OpCodes.Add);
+            il.Emit(OpCodes.Stsfld, count);
+            il.Emit(OpCodes.Ret);
+        }
+        var feature = type.CreateType()!;
+        var solo = feature.GetMethod("SoloPickup", Static)!;
+        var native = typeof(Body).GetMethod("AutoPickUpItem", [typeof(Item)])!;
+        var wrap = Batch.GetMethod("WrapSpawn", Static)!.CreateDelegate<Func<IEnumerable<CodeInstruction>, IEnumerable<CodeInstruction>>>();
+        CodeInstruction[] Spawn(params MethodInfo[] pickups) => wrap([
+            .. Enumerable.Repeat(typeof(Utils).GetMethod("Create", [typeof(string), typeof(UnityEngine.Vector2), typeof(float)])!, 2)
+                .Select(m => new CodeInstruction(OpCodes.Call, m)),
+            .. pickups.Select(m => new CodeInstruction(m.IsStatic ? OpCodes.Call : OpCodes.Callvirt, m)),
+            .. Enumerable.Range(0, 2).Select(_ => new CodeInstruction(OpCodes.Callvirt, typeof(WaterContainerItem).GetMethod("AddLiquid")!)),
+            new CodeInstruction(OpCodes.Callvirt, typeof(Container).GetMethod("UnloadItem")!)
+        ]).ToArray();
+
+        var code = Spawn(native, solo);
+        Check(Equals(code[2].operand, Batch.GetMethod("PickUpOutput", Static)) && code[3].opcode == OpCodes.Call &&
+            code[3].operand is MethodInfo pickup && pickup.DeclaringType == Batch && !Equals(pickup, code[2].operand),
+            "Both the native bottle and Simple QoL solid pickup must go through NEI's delivery checks.");
+        ((MethodInfo)code[3].operand).Invoke(null, [null, null]);
+        Check(Equals(feature.GetField("Calls")!.GetValue(null), 1), "Non-order crafting must forward to the original Simple QoL pickup exactly once.");
+
+        foreach (MethodInfo[] invalid in new MethodInfo[][] { [native], [native, feature.GetMethod("HostPickup", Static)!], [solo, solo], [native, native, solo] })
+        {
+            try { Spawn(invalid); }
+            catch (InvalidOperationException) { continue; }
+            throw new InvalidOperationException("Missing, ambiguous or multiplayer pickup sites must not enable offline orders.");
+        }
     }
 
     private static void Verify(string name, MethodInfo native, params (MethodInfo Original, string Wrapper, int Calls)[] hooks)

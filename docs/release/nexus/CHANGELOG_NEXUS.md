@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.19
+
+### English
+
+- Fixed offline orders stopping at zero batches with a verification error when Simple QoL is installed. Automatic ammo storage still works, and batches count only after the output reaches your inventory.
+
+### 中文
+
+- 修复安装 Simple QoL 后单机下单可能停在「已制作 0 批。无法核验原生制作结果。」的问题。保留弹药自动收纳，成品确认入包后才计入已完成批次。
+
 ## 0.5.18
 
 ### English

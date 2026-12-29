@@ -1,2 +1,2 @@
-Fixed missing condition requirements for materials and tools when ordering. Pattern tooltips, the amount selector and both plan views now show the required percentages, including those for intermediates crafted as part of the order.
-修复下单时看不到材料和工具耐久要求的问题。悬停样板、选择数量或查看计划列表和树图时，都能查看所需耐久，包括计划中制作的中间材料。
+Fixed offline orders stopping at zero batches with a verification error when Simple QoL is installed. Automatic ammo storage still works, and batches count only after the output reaches your inventory.
+修复安装 Simple QoL 后单机下单可能停在「已制作 0 批。无法核验原生制作结果。」的问题。保留弹药自动收纳，成品确认入包后才计入已完成批次。

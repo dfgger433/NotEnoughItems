@@ -16,6 +16,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
 {
     private static Harmony? _observer;
     private static NativeCraftBatch? _pending;
+    private static Action<Body, Item>? _simpleQolPickup;
     private readonly Dictionary<Item, ItemState> _inputs = new();
     private readonly List<Placement> _detached = new();
     private readonly HashSet<Item> _equippedOutputs = new();
@@ -83,7 +84,13 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             harmony.Patch(NativeMethod(type, name, args), transpiler: Hook(hook));
     }
 
-    internal static void Release() { _pending = null; _observer?.UnpatchSelf(); _observer = null; }
+    internal static void Release()
+    {
+        _pending = null;
+        _observer?.UnpatchSelf();
+        _observer = null;
+        _simpleQolPickup = null;
+    }
 
     private static HarmonyMethod Hook(string name) => new(Method(name)) { priority = Priority.Last };
     private static MethodInfo Method(string name) => typeof(NativeCraftBatch).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -133,10 +140,28 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
     {
         var code = source.ToList();
         Replace(code, typeof(Utils), nameof(Utils.Create), [typeof(string), typeof(Vector2), typeof(float)], nameof(CreateOutput), 2);
-        Replace(code, typeof(Body), nameof(Body.AutoPickUpItem), [typeof(Item)], nameof(PickUpOutput), 2);
         Replace(code, typeof(WaterContainerItem), nameof(WaterContainerItem.AddLiquid), [typeof(string), typeof(float)], nameof(FillOutput), 2);
         Replace(code, typeof(Container), nameof(Container.UnloadItem), [typeof(Item), typeof(Body)], nameof(UnloadOutput), 1);
+        ReplacePickups(code);
         return code;
+    }
+
+    private static void ReplacePickups(List<CodeInstruction> code)
+    {
+        // Simple QoL replaces only the solid pickup. Keep both sites mandatory, including
+        // the native bottle pickup that must be deferred until after filling.
+        var solo = code.SingleOrDefault(i => i.opcode == OpCodes.Call && i.operand is MethodInfo method &&
+            method.Name == "SoloPickup" && method.DeclaringType?.FullName == "ElysianQoLPack.CraftedAmmoFeature" &&
+            method.Module.Assembly.GetName().Name == "SimpleQoL");
+        Replace(code, typeof(Body), nameof(Body.AutoPickUpItem), [typeof(Item)], nameof(PickUpOutput), solo == null ? 2 : 1);
+        if (solo == null) return;
+
+        var pickup = (MethodInfo)solo.operand;
+        if (!pickup.IsStatic || pickup.IsGenericMethod || pickup.ReturnType != typeof(void) ||
+            !pickup.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(Body), typeof(Item) }))
+            throw new InvalidOperationException("Unexpected Simple QoL craft pickup signature.");
+        _simpleQolPickup = (Action<Body, Item>)pickup.CreateDelegate(typeof(Action<Body, Item>));
+        solo.operand = Method(nameof(PickUpSimpleQolOutput));
     }
 
     private static void Replace(List<CodeInstruction> code, Type type, string name, Type[] args, string hook, int expected)
@@ -208,16 +233,22 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         return obj;
     }
 
-    private static void PickUpOutput(Body owner, Item item)
+    private static void PickUpOutput(Body owner, Item item) => HandlePickup(owner, item, NativePickup);
+
+    private static void NativePickup(Body owner, Item item) => owner.AutoPickUpItem(item);
+
+    private static void PickUpSimpleQolOutput(Body owner, Item item) => HandlePickup(owner, item, _simpleQolPickup!);
+
+    private static void HandlePickup(Body owner, Item item, Action<Body, Item> pickup)
     {
-        if (_pending is not { _spawning: true } batch) { owner.AutoPickUpItem(item); return; }
+        if (_pending is not { _spawning: true } batch) { pickup(owner, item); return; }
         if (!item || item.Stats == null) throw new NotDeliveredException();
         // A new liquid bottle should be stowed after it has its final weight.
         if (batch.Recipe.result.isLiquid) return;
-        batch.StowOutput(owner, item);
+        batch.StowOutput(owner, item, pickup);
     }
 
-    private void StowOutput(Body owner, Item item)
+    private void StowOutput(Body owner, Item item, Action<Body, Item> pickup)
     {
         // Never opt out of automatic-pickup rules for an item we did not just create.
         if (owner != Body || !_created.Contains(item.gameObject)) throw new NotDeliveredException();
@@ -231,7 +262,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
                 owner.WearWearable(item);
             }
         }
-        else owner.AutoPickUpItem(item);
+        else pickup(owner, item);
         if (!owner.GetAllItemsThorough().Contains(item) && !NeiActions.TryStowCraftOutput(owner, item))
             throw new NotDeliveredException();
     }
@@ -243,7 +274,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         bool created = batch._created.Contains(item.gameObject);
         if (!batch._filled.ContainsKey(vessel)) batch._filled.Add(vessel, (item, created ? null : new ItemState(item), vessel.AmountOf(id)));
         float added = vessel.AddLiquid(id, amount);
-        if (created) batch.StowOutput(batch.Body, item);
+        if (created) batch.StowOutput(batch.Body, item, NativePickup);
         return added;
     }
 
