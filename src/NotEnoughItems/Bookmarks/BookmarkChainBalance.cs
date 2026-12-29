@@ -72,6 +72,8 @@ internal sealed class BookmarkChainBalanceAmount(string itemId, double quantity,
     // Slots using the same retained copy share an identity; equal item IDs alone do not
     // prove that a damaged-only tool and a full-condition tool can substitute for each other.
     internal object? RetainedCopy { get; set; }
+    // A slot can exhaust several copies and share the last one with a later step.
+    internal List<ConditionLot>? ConditionLots { get; set; }
     // For a missing generic tool this is a requirement, never a supplied item or an execution pin.
     internal RecipeIngredient? SharedRequirement { get; set; }
     internal string BillItemId => SharedRequirement?.BrowseId ?? ItemId;
@@ -79,6 +81,15 @@ internal sealed class BookmarkChainBalanceAmount(string itemId, double quantity,
     public RecipeIngredient? Ingredient { get; } = ingredient;
     /// <summary>Zero-based ingredient slot, or -1 for an output.</summary>
     public int IngredientIndex { get; } = ingredientIndex;
+}
+
+// Keep exhausted copies from one source in bulk, even for million-batch plans.
+// A partially used copy gets its own identity so bill projections count it once.
+internal sealed class ConditionLot(double count, bool supplied, bool planned)
+{
+    internal double Count { get; } = count;
+    internal bool Supplied { get; } = supplied;
+    internal bool Planned { get; } = planned;
 }
 
 /// <summary>One explicitly bookmarked recipe and its balanced batch count.</summary>
@@ -340,6 +351,7 @@ internal static class BookmarkChainBalance
         private readonly Dictionary<string, double> _reserved = new(Ids);
         private readonly Dictionary<string, double> _consumed = new(Ids);
         private readonly Dictionary<string, double> _retained = new(Ids);
+        private readonly Dictionary<string, double> _wear = new(Ids);
         private readonly HashSet<Node> _active = new();
         private readonly HashSet<int> _resultEntryIndices = new();
         private readonly List<BookmarkChainBalanceLink> _links = new();
@@ -549,9 +561,9 @@ internal static class BookmarkChainBalance
                     if (amount <= Epsilon) continue;
                     string itemId = ingredient.BrowseId;
                     bool requirement = ingredient.MatchesAny;
+                    CatalogItem? choice = null;
                     if (ingredient.MatchesAny)
                     {
-                        CatalogItem? choice = null;
                         if (node.Entry.PreferredIngredients != null && node.Entry.PreferredIngredients.TryGetValue(index, out var selected) &&
                             !string.IsNullOrWhiteSpace(selected) && _catalog.TryGetItem(selected, out var match) && ingredient.Matches(match))
                             choice = match;
@@ -590,6 +602,18 @@ internal static class BookmarkChainBalance
 
                     string key = requirement ? (ingredient.IsLiquid ? "requirement/liquid/" : "requirement/item/") + itemId : itemId;
                     var input = new Input(node, ingredient, index, itemId, key, amount, requirement);
+                    if (ingredient.UsesCondition)
+                    {
+                        // Without a selection, estimate the minimum number of full copies.
+                        // Keep the requirement unresolved, never pin the example as inventory.
+                        if (requirement)
+                        {
+                            var alternatives = Matches(ingredient);
+                            choice = alternatives.OrderBy(ingredient.ConditionCost).FirstOrDefault();
+                            if (alternatives.Length == 1) input.OnlyCandidate = choice!.BrowseId;
+                        }
+                        input.Wear = ingredient.ConditionCost(choice);
+                    }
                     if (_producers.TryGetValue(key, out var outputs))
                     {
                         var matches = outputs.Where(output => output.Owner != node && Allows(input, output)).ToArray();
@@ -599,7 +623,7 @@ internal static class BookmarkChainBalance
                             foreach (var output in matches.Where(output => output.Owner == input.Producers[0])) output.IsLinked = true;
                     }
                     node.Inputs.Add(input);
-                    if (!ingredient.IsCatalyst && !requirement)
+                    if (!ingredient.IsCatalyst && !requirement && input.Wear <= 0)
                         Take(remaining, key, amount - Take(bookmarked, key, amount));
                 }
                 node.Inputs.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -644,7 +668,7 @@ internal static class BookmarkChainBalance
             int added = AddBatches(node, batches);
             if (!reservePrimary) return;
             var primaryOutputs = node.Outputs.Where(output => Ids.Equals(output.Key, node.Primary.Key)).ToArray();
-            double recycled = node.Inputs.Where(input => !input.Ingredient.IsCatalyst && Ids.Equals(input.Key, node.Primary.Key) &&
+            double recycled = node.Inputs.Where(input => !input.Ingredient.IsCatalyst && input.Wear <= 0 && Ids.Equals(input.Key, node.Primary.Key) &&
                 primaryOutputs.Any(output => Allows(input, output))).Sum(input => input.PerBatch) * added;
             foreach (var output in primaryOutputs)
             {
@@ -685,7 +709,7 @@ internal static class BookmarkChainBalance
                 _active.Remove(node);
                 return;
             }
-            foreach (var input in node.Inputs.Where(input => !input.Ingredient.IsCatalyst))
+            foreach (var input in node.Inputs.Where(input => !input.Ingredient.IsCatalyst && input.Wear <= 0))
             {
                 // Repair transforms one existing copy. Its input must not grow
                 // the demand for finished copies or feed back into the producer.
@@ -693,7 +717,12 @@ internal static class BookmarkChainBalance
                 Add(_consumed, input.Key, input.PerBatch * batches);
                 GrowProducers(input);
             }
-            foreach (var group in node.Inputs.Where(input => input.Ingredient.IsCatalyst).GroupBy(input => input.Key, Ids))
+            foreach (var input in node.Inputs.Where(i => i.Wear > 0))
+            {
+                Add(_wear, input.Key, input.Wear * batches);
+                GrowProducers(input);
+            }
+            foreach (var group in node.Inputs.Where(input => input.Ingredient.IsCatalyst && input.Wear <= 0).GroupBy(input => input.Key, Ids))
             {
                 // A retained tool is one physical copy, no matter how large its quality
                 // requirement or how many slots of this recipe name it.
@@ -716,7 +745,19 @@ internal static class BookmarkChainBalance
                 double initial = At(_bookmarked, input.Key) + _conditions.Count(input.Key, At(_available, input.Key), input.Ingredient);
                 double shortage = At(_consumed, input.Key) + At(_retained, input.Key) - initial -
                     At(_production, input.Key) + At(_reserved, input.Key);
-                if (input.Ingredient.IsCatalyst)
+                if (At(_wear, input.Key) > 0)
+                {
+                    // All quantities in this branch are condition units. Whole-item inputs
+                    // reserve physical copies before we spend their remaining condition.
+                    double whole = At(_consumed, input.Key) + At(_retained, input.Key);
+                    double saved = At(_bookmarked, input.Key);
+                    double stock = _conditions.RemainingCondition(input.Key, At(_available, input.Key), input.Ingredient,
+                        Math.Max(0, whole - saved));
+                    shortage = At(_wear, input.Key) - Math.Max(0, saved - whole) - stock + Math.Max(0, whole - initial);
+                    foreach (var output in _producers[input.Key].Where(o => Allows(input, o)))
+                        shortage -= Math.Max(0, output.Yield * output.Owner.Batches - output.Reserved) * output.RecipeOutput.Condition;
+                }
+                else if (input.Ingredient.IsCatalyst)
                 {
                     // A loose slot may already have grown enough rough output by ID, but not
                     // a single copy which meets this particular slot's condition requirement.
@@ -735,7 +776,8 @@ internal static class BookmarkChainBalance
                     continue;
                 }
                 if (shortage <= Epsilon) break;
-                double yield = producer.Outputs.Where(output => Ids.Equals(output.Key, input.Key) && Allows(input, output)).Sum(output => output.Yield);
+                double yield = producer.Outputs.Where(output => Ids.Equals(output.Key, input.Key) && Allows(input, output))
+                    .Sum(output => output.Yield * (At(_wear, input.Key) > 0 ? output.RecipeOutput.Condition : 1));
                 if (yield <= Epsilon)
                 {
                     _diagnostics.Add(new(BookmarkChainDiagnosticCode.InvalidRecipe,
@@ -779,7 +821,7 @@ internal static class BookmarkChainBalance
                 foreach (var output in node.Outputs)
                     output.Remaining = output.Yield * node.Batches;
 
-            foreach (var input in active.SelectMany(node => node.Inputs).Where(input => !input.Ingredient.IsCatalyst)
+            foreach (var input in active.SelectMany(node => node.Inputs).Where(input => !input.Ingredient.IsCatalyst && input.Wear <= 0)
                 .OrderBy(input => input.IsRequirement ? 2 : input.Ingredient.MatchesAny ? 1 : 0)
                 .ThenByDescending(input => input.Ingredient.MinimumCondition))
             {
@@ -802,7 +844,7 @@ internal static class BookmarkChainBalance
             }
             // Reserve actual copies once for the whole plan. Unlike a consumable, each may
             // service multiple consumers; unlike an ID-only credit it has a producer/condition.
-            foreach (var group in active.SelectMany(n => n.Inputs).Where(i => i.Ingredient.IsCatalyst).GroupBy(i => i.Key, Ids))
+            foreach (var group in active.SelectMany(n => n.Inputs).Where(i => i.Ingredient.IsCatalyst && i.Wear <= 0).GroupBy(i => i.Key, Ids))
             {
                 var copies = new List<ToolCopy>();
                 foreach (var input in group.OrderByDescending(i => i.Ingredient.MinimumCondition).ThenByDescending(i => i.Ingredient.NoMaxCondition))
@@ -836,6 +878,7 @@ internal static class BookmarkChainBalance
                     }
                 }
             }
+            SettleWear(active, initial, carried, nearby, Accumulate);
             var retainedInputs = active.SelectMany(n => n.Inputs).Where(i => i.Ingredient.IsCatalyst);
             RetainedToolBill.ShareMissingRequirements(_catalog, retainedInputs.Select(i => i.Amount!));
             foreach (var group in retainedInputs.GroupBy(i => i.Amount!.BillItemId, Ids))
@@ -884,6 +927,121 @@ internal static class BookmarkChainBalance
                 total.Quantity += quantity;
                 total.Missing += quantity - available;
             }
+        }
+
+        private void SettleWear(Node[] active, Dictionary<string, double> saved, Dictionary<string, double> carried,
+            Dictionary<string, double> nearby, Action<Input, double, double> accumulate)
+        {
+            var slots = active.SelectMany(n => n.Inputs).Where(i => i.Wear > 0).ToArray();
+            // Group compatible unselected quality levels before rounding, without
+            // replacing a requirement with an arbitrary concrete shopping item.
+            foreach (var slot in slots) slot.Amount = slot.CreateAmount(1, 1, 0);
+            RetainedToolBill.ShareMissingRequirements(_catalog, slots.Select(i => i.Amount!));
+            // A missing stack with just one possible item (e.g. nails) can cover
+            // different quality amounts. Keep the strongest requirement as the bill ID.
+            foreach (var family in slots.Where(i => !i.Ingredient.IsCatalyst && i.OnlyCandidate != null)
+                .GroupBy(i => (i.OnlyCandidate, i.Ingredient.QualityId, i.Ingredient.MinimumCondition, i.Ingredient.NoMaxCondition)))
+            {
+                var strongest = family.OrderByDescending(i => i.Ingredient.Amount).First();
+                foreach (var input in family) input.Amount!.SharedRequirement = strongest.Ingredient;
+            }
+            foreach (var group in slots.GroupBy(i => i.Amount!.BillItemId, Ids))
+            {
+                var representative = group.First(i => Ids.Equals(i.ItemId, group.Key));
+                var partials = new List<PartialCopy>();
+                foreach (var input in group.OrderByDescending(i => i.Ingredient.MinimumCondition)
+                    .ThenByDescending(i => i.Ingredient.NoMaxCondition).ThenByDescending(i => i.Ingredient.Amount))
+                {
+                    string key = input.Key;
+                    bool tool = input.Ingredient.IsCatalyst;
+                    double needed = input.Wear * input.Owner.Batches;
+                    var lots = new List<ConditionLot>();
+                    bool Usable(Output output) => Allows(input, output) && !WouldCycle(output.Owner, input.Owner);
+
+                    foreach (var copy in partials)
+                    {
+                        if (needed <= Epsilon) break;
+                        if (copy.Left <= Epsilon || !input.Ingredient.AcceptsCondition((float)copy.Left) ||
+                            copy.Output != null && !Usable(copy.Output)) continue;
+                        double use = Math.Min(copy.Left, needed);
+                        copy.Left -= use;
+                        needed -= use;
+                        lots.Add(copy.Lot);
+                        Link(copy.Lot, copy.Output, copy.Carried);
+                    }
+
+                    if (needed > Epsilon)
+                        Spend(Take(saved, key, Math.Ceiling(needed - Epsilon)), 1, null, false);
+                    while (needed > Epsilon && At(carried, key) >= 1)
+                    {
+                        // Anonymous inventory is full. Real inventory is already sorted
+                        // by condition and must be debited one physical copy at a time.
+                        double wanted = _conditions.HasConditions(key) ? 1 : Math.Ceiling(needed - Epsilon);
+                        double count = _conditions.Take(key, Math.Min(wanted, At(carried, key)), input.Ingredient, out var condition);
+                        if (count <= 0) break;
+                        Take(carried, key, count);
+                        Take(nearby, key, count);
+                        Spend(count, condition ?? 1, null, true);
+                    }
+                    if (needed > Epsilon && _producers.TryGetValue(key, out var outputs))
+                    {
+                        foreach (var output in outputs)
+                        {
+                            if (needed <= Epsilon) break;
+                            double capacity = output.RecipeOutput.Condition;
+                            if (!(capacity > 0) || !Usable(output)) continue;
+                            double count = Math.Min(output.Remaining - output.Reserved, Math.Ceiling((needed - Epsilon) / capacity));
+                            if (count <= 0) continue;
+                            output.Remaining -= count;
+                            Spend(count, capacity, output, false);
+                        }
+                    }
+                    if (needed > Epsilon) Spend(Math.Ceiling(needed - Epsilon), 1, null, false, missing: true);
+
+                    double gross = lots.Sum(l => l.Count);
+                    double planned = lots.Where(l => l.Planned).Sum(l => l.Count);
+                    double available = lots.Where(l => l.Supplied).Sum(l => l.Count);
+                    var amount = input.CreateAmount(gross, gross - (tool ? available : planned), available, planned);
+                    amount.SharedRequirement = input.Amount!.SharedRequirement;
+                    amount.ConditionLots = lots;
+                    input.Amount = amount;
+
+                    void Spend(double count, double capacity, Output? output, bool fromStock, bool missing = false)
+                    {
+                        if (count <= 0 || !(capacity > 0)) return;
+                        double left = count * capacity - needed;
+                        needed = Math.Max(0, -left);
+                        if (!tool && output == null) accumulate(input.IsRequirement ? representative : input, count, missing ? 0 : count);
+                        if (left > Epsilon)
+                        {
+                            var last = new ConditionLot(1, !missing, output != null);
+                            partials.Add(new(last, left, output, fromStock));
+                            lots.Add(last);
+                            Link(last, output, fromStock);
+                            count--;
+                        }
+                        if (count <= 0) return;
+                        var exhausted = new ConditionLot(count, !missing, output != null);
+                        lots.Add(exhausted);
+                        Link(exhausted, output, fromStock);
+                    }
+
+                    void Link(ConditionLot lot, Output? output, bool fromStock)
+                    {
+                        if (!lot.Supplied) return;
+                        _links.Add(new(output?.Owner.Index, input.Owner.Index, input.ItemId, lot.Count, fromStock) { IsCatalyst = tool });
+                        if (output != null) input.Owner.Dependencies.Add(output.Owner);
+                    }
+                }
+            }
+        }
+
+        private sealed class PartialCopy(ConditionLot lot, double left, Output? output, bool carried)
+        {
+            internal readonly ConditionLot Lot = lot;
+            internal double Left = left;
+            internal readonly Output? Output = output;
+            internal readonly bool Carried = carried;
         }
 
         private static bool Allows(Input input, Output output) => output.RecipeOutput.IsLiquid == input.Ingredient.IsLiquid &&
@@ -1004,6 +1162,8 @@ internal static class BookmarkChainBalance
         internal string ItemId { get; } = itemId;
         internal string Key { get; } = key;
         internal double PerBatch { get; } = perBatch;
+        internal double Wear { get; set; }
+        internal string? OnlyCandidate { get; set; }
         internal bool IsRequirement { get; } = requirement;
         internal Node[] Producers { get; set; } = Array.Empty<Node>();
         internal BookmarkChainBalanceAmount? Amount { get; set; }

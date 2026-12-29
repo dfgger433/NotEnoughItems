@@ -182,7 +182,7 @@ internal sealed class PlanPreviewModel
                 {
                     var first = group.First();
                     double stored, missing, planned;
-                    if (group.Key.IsCatalyst)
+                    if (group.Key.IsCatalyst || group.All(a => a.ConditionLots != null))
                     {
                         var bill = RetainedToolBill.Count(group);
                         (stored, planned, missing, first) = bill;

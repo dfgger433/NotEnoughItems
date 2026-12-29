@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.8
+
+### English
+
+- Bookmark chains now total durability costs across steps and account for the remaining condition of inventory and crafted items. Multiple batches can share a stack of nails, and shortages include replacement tools.
+
+### 中文
+
+- 书签合成链会累计各步骤消耗的耐久，并按库存剩余耐久和上游产物耐久计算所需件数。制作多批时，钉子可共用一组，工具耐久不足也会计入缺口。
+
 ## 0.9.7
 
 ### English

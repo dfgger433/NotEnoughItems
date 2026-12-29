@@ -67,12 +67,24 @@ internal static class RetainedToolBill
         Count(IEnumerable<BookmarkChainBalanceAmount> slots)
     {
         double stored = 0, planned = 0;
+        int replacements = 0;
         var seen = new HashSet<object?>();
         var anonymous = new HashSet<RecipeIngredient>();
         BookmarkChainBalanceAmount? first = null, missing = null, damaged = null;
         foreach (var slot in slots)
         {
             first ??= slot;
+            if (slot.ConditionLots is { } lots)
+            {
+                foreach (var lot in lots.Where(lot => seen.Add(lot)))
+                {
+                    if (!lot.Supplied) replacements += (int)lot.Count;
+                    else if (lot.Planned) planned += lot.Count;
+                    else stored += lot.Count;
+                }
+                if (BookmarkChainStatus.IsShort(slot) && (first == null || Stricter(slot, first))) first = slot;
+                continue;
+            }
             if (BookmarkChainStatus.IsShort(slot))
             {
                 if (slot.SharedRequirement != null) anonymous.Add(slot.SharedRequirement);
@@ -89,7 +101,7 @@ internal static class RetainedToolBill
         // The only second upper bound in the recipe model is native's <99.1% damaged-only rule.
         int copies = anonymous.Count > 0 ? anonymous.Count : missing == null ? 0 :
             damaged != null && missing.Ingredient?.MinimumCondition >= .991f ? 2 : 1;
-        return (stored, planned, copies, missing ?? first!);
+        return (stored, planned, copies + replacements, missing ?? first!);
     }
 
     private static bool Stricter(BookmarkChainBalanceAmount left, BookmarkChainBalanceAmount right) =>

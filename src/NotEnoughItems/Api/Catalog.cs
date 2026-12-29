@@ -230,6 +230,23 @@ namespace NotEnoughItems
         public string IgnoredItemId { get; }
         /// <summary>Whether a native non-liquid candidate must be below 99.1% condition.</summary>
         public bool NoMaxCondition { get; internal set; }
+        // Native UseItem wears the object even when NEI lists it as a material (e.g. nails).
+        // Provider catalysts have no such contract; their minimum is just an eligibility test.
+        internal bool UsesCondition { get; set; }
+
+        internal double ConditionCost(CatalogItem? item)
+        {
+            if (!UsesCondition || IsLiquid) return 0;
+            if (!MatchesAny) return MinimumCondition > 0 && MinimumCondition <= 1 ? (double)(decimal)MinimumCondition : 0;
+            if (item == null || QualityId.Length == 0 || !(Amount > 0)) return 0;
+            // A tool which remains usable at zero never needs a replacement for this slot.
+            if (MinimumCondition <= 0 && item.NativeItemInfo?.destroyAtZeroCondition == false) return 0;
+            var quality = item.Qualities.FirstOrDefault(q => Catalog.SameId(q.id, QualityId) && q.amount >= Amount);
+            if (quality == null || float.IsInfinity(quality.amount)) return 0;
+            // Preserve the recipe's decimal ratio over a long run (e.g. 0.2 x 1000).
+            return Amount >= 1e-20f && quality.amount <= 1e20f
+                ? (double)(decimal)Amount / (double)(decimal)quality.amount : (double)Amount / quality.amount;
+        }
         // A repair's own minimum is still a lower bound. The *consumer's*
         // minimum is an exclusive upper bound for the item being repaired.
         internal const float NativeNoMax = .991f;
@@ -490,7 +507,8 @@ namespace NotEnoughItems
                         item.minimumCondition,
                         item.ignoredId)
                     {
-                        NoMaxCondition = item.noMaxCondition
+                        NoMaxCondition = item.noMaxCondition,
+                        UsesCondition = !item.isLiquid && !item.destroyItem
                     });
                 }
             }

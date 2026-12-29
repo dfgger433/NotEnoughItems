@@ -243,6 +243,74 @@ internal static class NativeMissingToolTests
             "The same knife supplies the cutting slots at both strengths and is billed once.");
 
         VerifyNailsMaterial(catalog);
+        VerifyConditionCosts(catalog);
+    }
+
+    private static void VerifyConditionCosts(Catalog catalog)
+    {
+        var cleaver = catalog.GetRecipesProducing("crudecleaver").First(r => r.IsNative && !r.IsRepair);
+        var nails = cleaver.Inputs.Single(i => i.QualityId == "nails");
+        var hammer = cleaver.Inputs.Single(i => i.QualityId == "hammering");
+        var nailRecipe = catalog.GetRecipesProducing("nails").First(r => r.IsNative && !r.IsRepair);
+        object Entry(string id, int batches, params RecipeIngredient[] slots) =>
+            New("BookmarkChainBalanceEntry", id, batches, new Formula(id, "test", slots, [new RecipeOutput(id)]), true, null);
+        object Plan(Dictionary<string, int> stock, params object[] entries)
+        {
+            var route = Array.CreateInstance(PluginType("BookmarkChainBalanceEntry"), entries.Length);
+            entries.CopyTo(route, 0);
+            return PluginType("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null,
+                [catalog, route, null, false, stock, null, null])!;
+        }
+        double Missing(object plan) => Rows(plan, "Missing").Sum(row => Prop<double>(row, "Quantity"));
+        double Required(object plan) => Prop<double>(Rows(plan, "Inputs").Single(), "Quantity");
+
+        Check(Missing(Plan([], Entry("one", 5, nails))) == 1 && Missing(Plan([], Entry("two", 6, nails))) == 2,
+            "Five nail uses consume one full stack, not five stacks or an unlimited tool.");
+        var half = catalog.GetRecipesProducing("climbingrope").SelectMany(r => r.Inputs)
+            .First(i => i.QualityId == "nails" && i.Amount == .5f);
+        Check(Missing(Plan([], Entry("half", 2, half), Entry("full", 4, nails))) == 1 &&
+            Missing(Plan([], Entry("double", 2, nails, nails))) == 1,
+            "Unselected nails at different strengths and duplicate slots share a stack before rounding.");
+        var partial = (Dictionary<string, int>)New("CraftStock");
+        partial.GetType().GetMethod("AddSolid", Members)!.Invoke(partial, ["item:nails", .4f]);
+        var enough = Plan(partial, Entry("left", 1, nails), Entry("right", 1, nails));
+        Check(Missing(enough) == 0 && Required(enough) == 1 &&
+            Rows(enough, "Steps").All(s => Prop<double>(Rows(s, "Inputs").Single(), "AvailableQuantity") == 1),
+            "Both consumers share the same partly used stack.");
+        var shortPlan = Plan(partial, Entry("left", 2, nails), Entry("right", 1, nails));
+        Check(Required(shortPlan) == 2 && Missing(shortPlan) == 1 && Missing(Plan(partial, Entry("again", 2, nails))) == 0,
+            "Only the next stack is missing; planning does not mutate inventory.");
+        var upstream = Plan(partial, Entry("use", 12, nails), New("BookmarkChainBalanceEntry", "nails", 1, nailRecipe, true, null));
+        var steps = Rows(upstream, "Steps");
+        var used = Rows(steps.Single(s => Prop<Formula>(s, "Recipe").Id == "use"), "Inputs").Single();
+        Check(Prop<int>(steps.Single(s => Prop<Formula>(s, "Recipe") == nailRecipe), "Batches") == 1 &&
+            Prop<double>(used, "Quantity") == 3 && Prop<double>(used, "PlannedSupply") == 2,
+            "The remaining ten uses need exactly one two-stack nails batch.");
+
+        var tool = catalog.GetMatchingItems(hammer).First(i => i.NativeItemInfo?.destroyAtZeroCondition == true &&
+            i.Qualities.Any(q => q.id == "hammering" && q.amount == 5));
+        var worn = Plan(new() { [tool.BrowseId] = 1 }, Entry("a", 3, hammer), Entry("b", 8, hammer));
+        var status = PluginType("BookmarkChainStatus").GetMethod("Analyze", Static)!.Invoke(null, [worn])!;
+        var shortage = Rows(Rows(status, "Bottlenecks").Single(), "DirectShortages").Single();
+        Check(Required(worn) == 3 && Missing(worn) == 2 && Prop<bool>(shortage, "IsCatalyst") && Prop<double>(shortage, "Shortage") == 2,
+            "Wear is shared across steps; the tool bill and step status must include both replacements.");
+        var provider = new RecipeIngredient("hammer", isCatalyst: true, minimumCondition: .5f);
+        Check(Missing(Plan([], Entry("plain", 30, provider))) == 1,
+            "A provider minimum condition alone does not imply a durability cost.");
+        var original = Recipes.recipes;
+        try
+        {
+            Recipes.recipes = [new global::Recipe { index = 0, items = [new RecipeItem(.2f)
+                { specific = true, specificId = "file", destroyItem = false }], result = new RecipeResult { id = "plate", amount = 1 } }];
+            var file = new Catalog().GetRecipesProducing("plate").Single().Inputs.Single();
+            Check(Missing(Plan([], Entry("large", 1_000_000, file))) == 200_000,
+                "Specific native costs use the condition field without accumulating float error or expanding every batch.");
+            var toolRecipe = new Formula("file", "test", [], [new RecipeOutput("file", condition: .4f)]);
+            var result = Plan([], Entry("plates", 4, file), New("BookmarkChainBalanceEntry", "file", 1, toolRecipe, true, null));
+            Check(Prop<int>(Rows(result, "Steps").First(), "Batches") == 2 && Required(result) == 2 && Missing(result) == 0,
+                "Upstream tool yields contribute their produced condition, not a full copy each.");
+        }
+        finally { Recipes.recipes = original; }
     }
 
     // The game marks the nails quality input destroyItem=false so the stack loses condition

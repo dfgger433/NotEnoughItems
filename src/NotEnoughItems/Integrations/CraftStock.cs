@@ -53,6 +53,17 @@ internal sealed class CraftConditions
         return Math.Min(total, copies.Count(input.AcceptsCondition));
     }
 
+    // Ordinary consumables take the lowest eligible copies first. Reserve only the
+    // remaining copies' actual condition when sizing upstream durability supply.
+    internal double RemainingCondition(string key, double total, RecipeIngredient input, double reserved)
+    {
+        if (!_copies.TryGetValue(key, out var copies)) return Math.Max(0, total - reserved);
+        return copies.Where(input.AcceptsCondition).Take((int)Math.Min(total, copies.Count))
+            .Skip((int)Math.Min(reserved, copies.Count)).Sum(value => (double)Math.Max(0, value));
+    }
+
+    internal bool HasConditions(string key) => _copies.ContainsKey(key);
+
     internal double Take(string key, double requested, RecipeIngredient input, out float? condition, List<Action>? undo = null)
     {
         condition = null;

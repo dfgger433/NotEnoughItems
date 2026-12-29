@@ -200,12 +200,13 @@ internal sealed class BookmarkChainStatus
         {
             var input = group.First();
             double required, available, shortage;
-            if (input.IsCatalyst)
+            if (input.IsCatalyst || group.All(a => a.ConditionLots != null))
             {
                 var bill = RetainedToolBill.Count(group);
                 input = bill.Representative;
-                required = shortage = bill.Missing;
-                available = 0;
+                available = bill.Stored + bill.Planned;
+                shortage = bill.Missing;
+                required = available + shortage;
             }
             else
             {

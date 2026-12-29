@@ -186,7 +186,7 @@ internal sealed partial class NeiWindow
         string name = item.IsRequirement && item.Ingredient != null ? RequirementTitle(item.Ingredient) : Display(item.ItemId);
         string qty = BookmarkAmount(item.ItemId, item.Shortage, item.IsLiquid);
         return item.IsRequirement ? L("chain.shortage.unselected_item", name, qty) :
-            item.IsCatalyst ? L("chain.shortage.tool_item", name) :
+            item.IsCatalyst && item.Shortage == 1 ? L("chain.shortage.tool_item", name) :
             L("chain.shortage.material_item", name, qty);
     }
 
@@ -298,7 +298,7 @@ internal sealed partial class NeiWindow
         string shortText = TreeQty(input, deficit);
         string stepLabel = step != null ? $"#{step.Number} {recipe.Name}" : recipe.Name;
         if (input.IsRequirement) return L("chain.status.input_unselected", shortText, stepLabel);
-        if (input.IsCatalyst) return L("chain.status.input_missing_tool", stepLabel);
+        if (input.IsCatalyst && input.Quantity == 1) return L("chain.status.input_missing_tool", stepLabel);
         return L("chain.status.input_missing_material", have, need, shortText, stepLabel);
     }
 
@@ -418,7 +418,15 @@ internal sealed partial class NeiWindow
                 string? pin = BookmarkVariantId(entry, index, ingredient);
                 if (candidates.Count > 0 && !candidates.Any(candidate => SameId(candidate.BrowseId, pin)))
                     preview = new BookmarkPreview(OrderedCandidates(recipe, index, candidates)
-                        .Select(candidate => (candidate.BrowseId, LiquidInputVolume(ingredient, candidate) * copies ?? amount)).ToArray());
+                        .Select(candidate => (candidate.BrowseId, PreviewQuantity(candidate))).ToArray());
+
+                double PreviewQuantity(CatalogItem candidate)
+                {
+                    if (!chain || !ingredient.UsesCondition || batches == 0)
+                        return LiquidInputVolume(ingredient, candidate) * copies ?? amount;
+                    if (planned != null && SameId(candidate.BrowseId, planned.ItemId)) return planned.Quantity;
+                    return Math.Max(1, Math.Ceiling(ingredient.ConditionCost(candidate) * batches - 1e-7));
+                }
             }
             var inputAlert = BookmarkChainStatus.MaterialAlert(assessment);
             bool shortInput = inputAlert == BookmarkSlotAlert.Missing;
