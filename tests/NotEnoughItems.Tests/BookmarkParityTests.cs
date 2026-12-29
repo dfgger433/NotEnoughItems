@@ -47,6 +47,7 @@ internal static class BookmarkParityTests
             ChainRequirementListsAndSwitchesAlternatives,
             RequirementBookmarkSelectsCandidateWithoutOpeningRecipes,
             LiquidBookmarkPreviewsRotateWithoutSavingOrChangingChainAllocation,
+            BookmarkCandidatePinSurvivesStockRefresh,
             LiquidPropertyLookupPreservesConcreteTargetsAndNavigation,
             ProductionUsesSelectedEntryAndCarriedStock,
             ProductionDoesNotTurnComputedPrerequisitesIntoOrders,
@@ -1229,6 +1230,38 @@ internal static class BookmarkParityTests
         back.Invoke(window, null);
         Check(property.GetValue(window) == null && Equals(itemId.GetValue(window), "item:prior") &&
             Equals(windowType.GetField("_usage", instance)!.GetValue(window), true), "Back also restores the original usage lookup.");
+    }
+
+    private static void BookmarkCandidatePinSurvivesStockRefresh()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var (window, type, book) = CreateLiquidTestWindow(new Catalog());
+        FieldInfo Field(string name) => type.GetField(name, instance)!;
+        book.GetType().GetMethod("Add", instance)!.Invoke(book, ["0", "recipe/api/rinse", 1, "", true, null, true]);
+        Field("_left").SetValue(window, new UnityEngine.Rect(0, 0, 240, 500));
+
+        // The pointer has moved off the rotating slot and into the Shift-pinned list.
+        // A repaint can no longer recreate this popup from a hover on its source.
+        var pin = Field("_pinnedItems");
+        var popup = RuntimeHelpers.GetUninitializedObject(pin.FieldType);
+        var origin = pin.FieldType.GetField("Origin", instance)!;
+        origin.SetValue(popup, Enum.Parse(origin.FieldType, "Bookmark"));
+        pin.SetValue(window, popup);
+        Field("_supportedItemsPage").SetValue(window, 2);
+        Field("_supportedItemsScroll").SetValue(window, 36f);
+        var layout = Field("_bookmarkLayout");
+        foreach (var source in new[] { "_bookmarkStock", "_bookmarkNearby" })
+        {
+            layout.SetValue(window, Activator.CreateInstance(layout.FieldType));
+            ((Dictionary<string, int>)Field(source).GetValue(window)!)["item:removed"] = 1;
+            type.GetMethod("RefreshBookmarkStock", instance)!.Invoke(window, null);
+            Check(layout.GetValue(window) == null, "A real stock change still invalidates the bookmark rows.");
+            Check(ReferenceEquals(pin.GetValue(window), popup) && Equals(Field("_supportedItemsPage").GetValue(window), 2) &&
+                Equals(Field("_supportedItemsScroll").GetValue(window), 36f),
+                "Refreshing stock must not dismiss the pinned candidates or reset their page and scroll position.");
+        }
+        type.GetMethod("InvalidateBookmarkView", instance)!.Invoke(window, null);
+        Check(pin.GetValue(window) == null, "Changing the bookmark or catalog must discard the old selection callback.");
     }
 
     private static (object Window, Type WindowType, object Book) CreateLiquidTestWindow(Catalog catalog)

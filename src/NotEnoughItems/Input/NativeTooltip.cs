@@ -10,7 +10,7 @@ namespace NotEnoughItems;
 internal static class NativeTooltip
 {
     internal readonly struct Content(string name, string description, string? note, string? category, string? categoryText,
-        string? id, string? idText, string? modText)
+        string? id, string? idText, string? modText, BookmarkItemData? snapshot, bool expanded, bool hasNativeDescription)
     {
         internal string Name { get; } = name;
         internal string Description { get; } = description;
@@ -20,6 +20,19 @@ internal static class NativeTooltip
         internal string? Id { get; } = id;
         internal string? IdText { get; } = idText;
         internal string? ModText { get; } = modText;
+        private BookmarkItemData? Snapshot { get; } = snapshot;
+        private bool Expanded { get; } = expanded;
+        private bool HasNativeDescription { get; } = hasNativeDescription;
+
+        // A temporary failure to describe the inactive preview must not replace a
+        // pinned snapshot with catalog text. Still accept real updates and new variants.
+        internal Content RefreshPinned(Content current)
+        {
+            if (Snapshot == null || !ReferenceEquals(Snapshot, current.Snapshot) || Expanded != current.Expanded ||
+                !HasNativeDescription || current.HasNativeDescription) return current;
+            return new Content(Name, Description, current.Note, current.Category, current.CategoryText,
+                current.Id, current.IdText, current.ModText, Snapshot, Expanded, true);
+        }
     }
 
     /// <summary>Reads native tooltip content; NEI annotations and provenance stay separate from its markup.</summary>
@@ -32,6 +45,7 @@ internal static class NativeTooltip
     {
         string name = title;
         string description = entry?.Description ?? string.Empty;
+        bool hasNativeDescription = false;
         if (entry is { IsVirtual: false, Kind: CatalogItemKind.Item })
         {
             if (string.IsNullOrWhiteSpace(description)) description = entry.NativeItemInfo?.description ?? string.Empty;
@@ -40,7 +54,11 @@ internal static class NativeTooltip
                 // A recipe or generic requirement can have its own title; keep that context.
                 if ((title == entry.DisplayName || PlainGameText(title).Length == 0) && PlainGameText(native.Name).Length > 0)
                     name = native.Name;
-                if (PlainGameText(native.Description).Length > 0) description = native.Description;
+                if (PlainGameText(native.Description).Length > 0)
+                {
+                    description = native.Description;
+                    hasNativeDescription = true;
+                }
             }
         }
         else if (entry is { IsVirtual: false, Kind: CatalogItemKind.Liquid } && Liquids.Registry?.TryGetValue(entry.Id, out var liquid) == true && liquid != null)
@@ -58,7 +76,8 @@ internal static class NativeTooltip
         string? id = showId ? entry?.Id : null;
         string? idText = id == null ? null : IdLabel(entry!, chinese, id);
         string? modText = entry == null ? null : SourceName(entry.Source);
-        return new Content(name, description.Trim(), note, category, categoryText, id, idText, modText);
+        return new Content(name, description.Trim(), note, category, categoryText, id, idText, modText,
+            data, expanded, hasNativeDescription);
     }
 
     internal static (string Name, string Description) WithInventoryCategory((string Name, string Description) tooltip,

@@ -1045,7 +1045,9 @@ internal sealed partial class NeiWindow
             Vector2 pointer = e.mousePosition;
             var planSurface = OrderTerminalVisible && _orderPage == OrderPage.Plan ? _orderPreview :
                 _treeOpen && _treeView == TreeView.Steps ? _chainPreview : null;
-            bool cover = _bookmarkDrag == null && (_dragRecipeScroll || _dragPatternScroll || OrderLibraryVisible && _sizePressButton >= 0 ||
+            // A pinned item can cover a rotating bookmark. Don't let the slot behind
+            // its description open a candidate list and replace the pinned item.
+            bool cover = _bookmarkDrag == null && (ItemTooltipHit(pointer) || _dragRecipeScroll || _dragPatternScroll || OrderLibraryVisible && _sizePressButton >= 0 ||
                 (OrderTerminalVisible || planSurface != null) && ActiveInspectorHit(pointer) || planSurface?.DragThumb == true);
             if (cover) e.mousePosition = new Vector2(-100000, -100000);
             try

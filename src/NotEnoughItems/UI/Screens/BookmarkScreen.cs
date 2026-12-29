@@ -708,12 +708,19 @@ internal sealed partial class NeiWindow
 
     private void InvalidateBookmarkView()
     {
+        // Only a change to the bookmarks or catalog invalidates the candidate list
+        // and its selection callback. Stock updates don't change which items qualify.
+        if (_pinnedItems?.Origin is CandidateSource.Bookmark or CandidateSource.Chain) ClearSupportedItemsTip();
+        InvalidateBookmarkStock();
+    }
+
+    private void InvalidateBookmarkStock()
+    {
         _bookmarkLayout = null;
         _bookmarkBalance.Clear();
         _chainEntries.Clear();
         _bookmarkProductStatus.Clear();
         _cachedChainTip = null;
-        if (_pinnedItems?.Origin is CandidateSource.Bookmark or CandidateSource.Chain) ClearSupportedItemsTip();
         ClearChainTip();
         ClearBookmarkHits();
     }

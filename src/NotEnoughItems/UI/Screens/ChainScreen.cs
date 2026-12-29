@@ -71,7 +71,7 @@ internal sealed partial class NeiWindow
         if (SameStock(stock, _bookmarkStock) && SameStock(nearby, _bookmarkNearby)) return;
         _bookmarkStock = stock;
         _bookmarkNearby = nearby;
-        InvalidateBookmarkView();
+        InvalidateBookmarkStock();
 
         static bool SameStock(CraftStock current, Dictionary<string, int> previous) =>
             current.Count == previous.Count && current.SameConditions(previous) &&

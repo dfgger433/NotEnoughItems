@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.6
+
+### English
+
+- Fixed inventory updates occasionally closing the bookmark candidate list or resetting its page while Shift was held. Saved items now keep their last details instead of reverting to the default description when a preview is temporarily unavailable.
+
+### 中文
+
+- 修复长按 Shift 查看书签时，库存刷新偶尔让候选列表消失或跳回首页的问题。带物品数据的书签在预览暂时不可用时会保留上次显示的详情，不再退回默认描述。
+
 ## 0.9.5
 
 ### English

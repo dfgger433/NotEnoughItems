@@ -129,7 +129,8 @@ internal sealed partial class NeiWindow
         if (interactive && _drawnItemTip is { } last)
         {
             // Keep the pinned position across the gap, not stale state when the source refreshes.
-            var contentAtSource = next is { } current && current.Source.Equals(last.Source) ? current.Content : last.Content;
+            var contentAtSource = next is { } current && current.Source.Equals(last.Source)
+                ? last.Content.RefreshPinned(current.Content) : last.Content;
             next = (last.Anchor, last.Source, contentAtSource, null);
         }
         else

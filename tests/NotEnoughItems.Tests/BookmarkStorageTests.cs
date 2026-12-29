@@ -232,6 +232,7 @@ internal static class BookmarkStorageTests
         object SnapshotData(BookmarkItemData data) => parse.Invoke(null, [id, data.Json])!;
         var a = SnapshotData(full);
         var b = SnapshotData(empty);
+        CheckPinnedSnapshot(a, b);
         var rect = new UnityEngine.Rect(0, 0, 25, 25);
         object? Hovered() => ((System.Runtime.CompilerServices.ITuple)Call("ItemTargetAt", rect.center)!)[2];
         Call("RegisterItemTarget", rect, id, null, a);
@@ -261,6 +262,26 @@ internal static class BookmarkStorageTests
         var tab = ((Array)Call("GetRecipeMethods")!).GetValue(0)!;
         Check(Equals(tab.GetType().GetProperty(nameof(RecipeMethod.TabIconItemId), Instance)!.GetValue(tab), "gravbag"),
             "The restored container tab should use the gravity bag item icon.");
+    }
+
+    private static void CheckPinnedSnapshot(object full, object empty)
+    {
+        var type = Window.Assembly.GetType("NotEnoughItems.NativeTooltip+Content", true)!;
+        var refresh = type.GetMethod("RefreshPinned", Instance)!;
+        object Tip(object? data, string description, bool native, bool expanded = true, string? note = null) =>
+            Activator.CreateInstance(type, ["Flask", description, note, null, null, null, null, null, data, expanded, native])!;
+        object Repaint(object previous, object current) => refresh.Invoke(previous, [current])!;
+        string? Read(object tip, string name) => (string?)type.GetProperty(name, Instance)!.GetValue(tip);
+
+        var pinned = Tip(full, "water 12.5mL", true);
+        var fallback = Tip(full, "catalog", false, note: "new hint");
+        for (int i = 0; i < 300; i++) pinned = Repaint(pinned, fallback);
+        Check(Read(pinned, "Description") == "water 12.5mL" && Read(pinned, "Note") == "new hint",
+            "A long Shift hover keeps the last native description even with IDs hidden, without freezing hints.");
+        foreach (var next in new[] { Tip(empty, "empty", false), Tip(null, "plain", false),
+            Tip(full, "compact", false, expanded: false), Tip(full, "updated", true) })
+            Check(Read(Repaint(pinned, next), "Description") == Read(next, "Description"),
+                "Changing snapshots, expansion, or receiving a valid update must refresh a pinned item in place.");
     }
 
     private static void CheckLocalDirectory()
