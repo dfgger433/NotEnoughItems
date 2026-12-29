@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.12
+
+### English
+
+- Fixed a false CI failure after passing release tests so simulated command errors no longer block publication.
+
+### 中文
+
+- 修复发布回归测试全部通过后仍被 CI 标记为失败的问题；模拟的命令错误不会再阻止上传实际发布包。
+
 ## 0.9.11
 
 ### English

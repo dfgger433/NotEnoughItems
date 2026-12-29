@@ -7,6 +7,7 @@ $fixtureOutput = Join-Path $testRoot 'prepared'
 $fixtureSucceeded = $false
 $savedToken = $env:GH_TOKEN
 $savedRepo = $env:GH_REPO
+$savedExitCode = $global:LASTEXITCODE
 
 function Write-FixtureFile([string]$root, [string]$path, [string]$content) {
     $file = Join-Path $root $path
@@ -254,6 +255,9 @@ try {
 } finally {
     $env:GH_TOKEN = $savedToken
     $env:GH_REPO = $savedRepo
+    # The CLI double deliberately returns nonzero for injected failures. Do not
+    # let its last result become the GitHub Actions pwsh step's exit status.
+    $global:LASTEXITCODE = $savedExitCode
     Remove-Item Function:\gh -ErrorAction SilentlyContinue
     $resolved = Get-Item -LiteralPath $testRoot -Force
     if ($resolved.FullName -ne $testRoot -or ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
