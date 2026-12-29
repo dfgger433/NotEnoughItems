@@ -1,2 +1,2 @@
-Bookmark chains now total durability costs across steps and account for the remaining condition of inventory and crafted items. Multiple batches can share a stack of nails, and shortages include replacement tools.
-书签合成链会累计各步骤消耗的耐久，并按库存剩余耐久和上游产物耐久计算所需件数。制作多批时，钉子可共用一组，工具耐久不足也会计入缺口。
+Fixed orders reporting intermediate items as missing despite having patterns. The planner reserves materials and tools across the crafting tree before choosing substitutes. A circular candidate is skipped without hiding the raw ingredients of valid steps.
+修复下单时因候选配方循环而把已有样板的纤维、皮革卷等中间材料误报为缺料的问题。现在会先按合成树预留指定材料和工具，再选择替代品。遇到循环只跳过该候选，其他步骤仍会展开到所需原料。

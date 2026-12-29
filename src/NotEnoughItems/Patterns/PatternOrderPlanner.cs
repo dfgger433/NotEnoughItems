@@ -118,6 +118,9 @@ internal static class PatternOrderPlanner
         private readonly Dictionary<string, List<Lot>> _products = new(Ids);
         private readonly Dictionary<string, List<Allocation>> _tools = new(Ids);
         private readonly Dictionary<string, List<string>> _inputs = new(Ids);
+        private readonly HashSet<string> _reservedMaterials = new(Ids);
+        private readonly HashSet<string> _reservedTools = new(Ids);
+        private readonly HashSet<Recipe> _mappedRecipes = new();
         private readonly HashSet<Recipe> _active = new();
         private readonly List<Step> _steps = new();
         private readonly List<BookmarkChainBalanceLink> _links = new();
@@ -137,6 +140,8 @@ internal static class PatternOrderPlanner
 
         internal BookmarkChainBalanceResult Run(string id, int quantity, out IReadOnlyList<BookmarkChainBalanceEntry> route)
         {
+            // Protect the whole fixed tree before a flexible slot can take a sibling's input.
+            _reservedMaterials.Add(id);
             // Only root batches can fulfil the order. Never recycle the target into its inputs.
             var roots = Produce(id, quantity, null, null);
             var resultAllocation = new Allocation();
@@ -243,6 +248,7 @@ internal static class PatternOrderPlanner
                 Issue(consumer, BookmarkChainDiagnosticCode.InvalidRecipe, "chain.diag.batch_count_limited", key);
                 return null;
             }
+            MapTree(recipe);
             _active.Add(recipe);
             int cyclesAtStart = _cycles;
             var made = new List<Step>();
@@ -418,11 +424,10 @@ internal static class PatternOrderPlanner
                 }
                 blocked = true;
             }
-            // Ranked excludes active producers. Propagate a tag-only back edge too,
-            // so an enclosing choice can try another branch instead of pinning this one.
-            var backEdge = Candidates(ingredient).FirstOrDefault(c => WouldLoop(step.Primary, c.BrowseId));
-            if (backEdge != null) BlockCycle(backEdge.BrowseId);
-            else if (blocked || favoriteCycle || (_choiceDepth > 0 && Candidates(ingredient).Any(c => ActiveOutput(c.BrowseId, ingredient))))
+            // No candidate was selected, so no edge was added. Only an enclosing choice
+            // needs to retry; a fixed producer keeps its other inputs and reports this gap.
+            if (_choiceDepth > 0 && (blocked || favoriteCycle || Candidates(ingredient).Any(c =>
+                WouldLoop(step.Primary, c.BrowseId) || ActiveOutput(c.BrowseId, ingredient))))
                 BlockCycle(null);
             if (ranked.FirstOrDefault(c => c.Fraction > 0).Item is { } existing)
             {
@@ -535,14 +540,37 @@ internal static class PatternOrderPlanner
             return candidates;
         }
 
-        // A child can be expanded before the parent's next fixed material slot. Its flexible
-        // inputs must not grab that material just because no lot has been published yet.
-        private bool ReservedMaterial(string key) => _active.Any(r => r.Inputs.Any(i =>
-            !i.MatchesAny && !i.IsCatalyst && i.Amount > 0 && Ids.Equals(i.BrowseId, key)));
+        // Follow only explicit, compatible pattern edges. A choice introduces a new subtree
+        // when selected; its reservations roll back with the rest of the trial if rejected.
+        private void MapTree(Recipe root)
+        {
+            if (_mappedRecipes.Contains(root)) return;
+            var pending = new Stack<Recipe>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                var recipe = pending.Pop();
+                if (!_mappedRecipes.Add(recipe)) continue;
+                if (_trialDepth > 0) _undo.Add(() => _mappedRecipes.Remove(recipe));
+                foreach (var input in recipe.Inputs)
+                {
+                    if (input.MatchesAny || (!input.IsCatalyst && input.Amount <= 0)) continue;
+                    string key = input.BrowseId;
+                    var reserved = input.IsCatalyst ? _reservedTools : _reservedMaterials;
+                    if (reserved.Add(key) && _trialDepth > 0) _undo.Add(() => reserved.Remove(key));
+                    if (library.Find(key) is { } pattern && Resolve(key, pattern) is { } producer &&
+                        !_mappedRecipes.Contains(producer) && producer.Outputs.Any(o => o.Amount > 0 &&
+                            Ids.Equals(o.BrowseId, key) && Allows(input, o))) pending.Push(producer);
+                }
+            }
+        }
+
+        private bool CanSubstitute(string key, RecipeIngredient ingredient) =>
+            !_reservedMaterials.Contains(key) && (ingredient.IsCatalyst || !_reservedTools.Contains(key));
 
         private IEnumerable<(CatalogItem Item, double Fraction, bool CanProduce)> Ranked(Step step, RecipeIngredient ingredient, double units)
         {
-            return Candidates(ingredient).Where(c => !WouldLoop(step.Primary, c.BrowseId) && !ReservedMaterial(c.BrowseId)).Select(candidate =>
+            return Candidates(ingredient).Where(c => CanSubstitute(c.BrowseId, ingredient) && !WouldLoop(step.Primary, c.BrowseId)).Select(candidate =>
                 {
                     string id = candidate.BrowseId;
                     double usable = _conditions.Count(id, Physical(id), ingredient);
@@ -609,7 +637,8 @@ internal static class PatternOrderPlanner
                     // Generic retained slots may not have had a concrete sample before a later
                     // branch published its coproduct. Never bind to a speculative cyclic output.
                     var sample = slot.Ingredient.IsCatalyst ? _candidates[slot.Ingredient].FirstOrDefault(c =>
-                        !WouldLoop(step.Primary, c.BrowseId) && (Reusable(c.BrowseId, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) != null ||
+                        CanSubstitute(c.BrowseId, slot.Ingredient) && !WouldLoop(step.Primary, c.BrowseId) &&
+                        (Reusable(c.BrowseId, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) != null ||
                         (_products.TryGetValue(c.BrowseId, out var products) && products.Any(lot => lot.Free >= 1 &&
                             lot.For(step, slot.Ingredient) && Allows(slot.Ingredient, lot.Output) && !WouldCycle(lot.Step.Index, step.Index))))) : null;
                     if (sample == null)

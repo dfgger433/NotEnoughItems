@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.9
+
+### English
+
+- Fixed orders reporting intermediate items as missing despite having patterns. The planner reserves materials and tools across the crafting tree before choosing substitutes. A circular candidate is skipped without hiding the raw ingredients of valid steps.
+
+### 中文
+
+- 修复下单时因候选配方循环而把已有样板的纤维、皮革卷等中间材料误报为缺料的问题。现在会先按合成树预留指定材料和工具，再选择替代品。遇到循环只跳过该候选，其他步骤仍会展开到所需原料。
+
 ## 0.9.8
 
 ### English

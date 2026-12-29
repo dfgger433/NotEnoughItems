@@ -166,6 +166,29 @@ internal static class FavoriteOrderTests
         p = Plan("cut", 1, new() { ["scrap"] = 1 }, []);
         Check(Ready(p) && Recipes(p).SequenceEqual([recycle, cut]), "Stored scrap breaks the tool loop.");
 
+        // A cutter made from a part that itself needs cutting cannot bootstrap the tool.
+        // Only the tool choice fails, not the encoded materials which need it.
+        Item("cleaver", "cutting"); Item("knife", "cutting");
+        RecipeIngredient Cutting() => new("", requiredTag: "cutting", isCatalyst: true);
+        Recipe("cleaver", [new("metal"), new("handle")], [new("cleaver"), new("offcut")]);
+        Recipe("handle", [new("wood"), Cutting()], [new("handle")]);
+        var fiber = Recipe("spin", [new("rope", 2), Cutting()], [new("fiber", 3)]);
+        var leather = Recipe("tan", [new("hide"), Cutting()], [new("leather")]);
+        var roll = Recipe("roll", [new("leather", 4)], [new("leatherroll")]);
+        var bag = Recipe("bag", [new("fiber", 12), new("leatherroll", minimumCondition: .9f)], [new("bag")]);
+        foreach (string[] preference in new[] { Array.Empty<string>(), new[] { "item:cleaver" } })
+        {
+            p = Plan("bag", 100, new() { ["metal"] = 1 }, preference);
+            Check(Recipes(p).SequenceEqual([leather, roll, fiber, bag]) && Units(p, "ExternalShortages", "item:rope") == 800 &&
+                Units(p, "ExternalShortages", "item:hide") == 400 && Units(p, "Missing", Cutting().BrowseId) == 1 &&
+                Rows(p, "Missing").Length == 3 && Rows(p, "Surplus").Length == 0 && Units(p, "Inputs", "item:metal") == 0,
+                $"Expected only raw costs and one shared tool. Steps: {string.Join(", ", Recipes(p).Select(r => r.Id))}; " +
+                $"shortages: {string.Join(", ", Rows(p, "ExternalShortages").Select(a => Prop<string>(a, "ItemId") + " x" + Prop<double>(a, "Quantity")))}.");
+            p = Plan("bag", 100, new() { ["knife"] = 1, ["rope"] = 800, ["hide"] = 400 }, preference);
+            Check(Ready(p) && Recipes(p).SequenceEqual([leather, roll, fiber, bag]) && Units(p, "Inputs", "item:knife") == 1,
+                "One real cutter should unblock both upstream recipes without making the circular tool.");
+        }
+
         Item("a-strip", "kindling"); Item("b-wood", "kindling");
         var strips = Recipe("strips", [new("linen")], [new("a-strip", 3)]);
         var fire = Recipe("fire", [Tag("kindling")], [new("fire")]);
@@ -180,6 +203,32 @@ internal static class FavoriteOrderTests
         p = Plan("reversed", 1, new() { ["a-strip"] = 1, ["b-wood"] = 1, ["linen"] = 1 }, ["item:a-strip"]);
         Check(Ready(p) && Recipes(p).SequenceEqual([fire, reversed]) && Units(p, "Inputs", "item:b-wood") == 1,
             "The earlier fire must not consume the later fixed slot's stock and force another strip batch.");
+
+        var lining = Recipe("lining", [new("a-strip")], [new("lining")]);
+        Item("a-needle", "kindling");
+        var stitch = Recipe("stitch", [new("lining"), new("a-needle", isCatalyst: true)], [new("stitch")]);
+        foreach (bool fireFirst in new[] { true, false })
+        {
+            var order = Recipe(fireFirst ? "first" : "last", fireFirst ? [new("fire"), new("stitch")] : [new("stitch"), new("fire")],
+                [new(fireFirst ? "first" : "last")]);
+            p = Plan(order.Id, 1, new() { ["a-strip"] = 2, ["a-needle"] = 1, ["b-wood"] = 1 }, ["item:a-strip", "item:a-needle"]);
+            Check(Ready(p) && Recipes(p).Length == 4 && Recipes(p).Contains(lining) && Recipes(p).Contains(stitch) &&
+                Pins(Rows(p, "Steps").Single(s => Prop<Formula>(s, "Recipe") == fire)).Single() == "item:b-wood" &&
+                Units(p, "Inputs", "item:a-strip") == 1, "Fixed material and tool nodes in another subtree are never fuel, in either order.");
+        }
+        p = Plan("first", 1, new() { ["linen"] = 1, ["a-needle"] = 1 }, []);
+        Check(!Ready(p) && Recipes(p).Count(r => r == strips) == 1 && Units(p, "Surplus", "item:a-strip") == 2 &&
+            Units(p, "Missing", Tag("kindling").BrowseId) == 1, "Do not start another branch's producer just to satisfy a flexible slot.");
+        p = Plan("fire", 1, new() { ["a-strip"] = 1 }, []);
+        Check(Ready(p) && Units(p, "Inputs", "item:a-strip") == 1, "Reservations belong to this order, not the whole pattern library.");
+
+        Item("a-looping-part", "part"); Item("b-part", "part");
+        Recipe("looping-part", [new("b-wood"), new("assembly")], [new("a-looping-part")]);
+        var part = Recipe("part", [new("fire"), new("lining")], [new("b-part")]);
+        var assembly = Recipe("assembly", [Tag("part")], [new("assembly")]);
+        p = Plan("assembly", 1, new() { ["a-strip"] = 1, ["b-wood"] = 1 }, []);
+        Check(Ready(p) && Recipes(p).SequenceEqual([fire, lining, part, assembly]) && Pins(Rows(p, "Steps")[0]).Single() == "item:b-wood",
+            "Release the rejected branch's wood and reserve the chosen branch's strip before selecting fuel.");
 
         // Uneven multimaterial provider batches need immutable, executable pin runs rather
         // than an invented single mixed pin or an invocation/route entry per batch.
