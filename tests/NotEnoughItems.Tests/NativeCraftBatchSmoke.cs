@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using CUCoreLib.Helpers;
 using HarmonyLib;
 using NotEnoughItems;
 
@@ -90,6 +91,9 @@ internal static class NativeCraftBatchSmoke
         var solid = new RecipeResult { id = "rope", amount = 2 };
         Check(!Delivered(solid, 0) && !Delivered(solid, 1) && Delivered(solid, 2) && !Delivered(solid, 3),
             "A partial or unexpected solid batch must not commit.");
+        var cloth = new RecipeResult { id = "cloth", amount = 1 };
+        Check(!Delivered(cloth, 0) && Delivered(cloth, 1) && !Delivered(cloth, 2),
+            "A custom cloth batch must account for exactly one new output, not zero or a duplicate.");
         var liquid = new RecipeResult { id = "water", amount = 2, isLiquid = true, resultCondition = 50.25f };
         Check(!Delivered(liquid, 0, 0) && !Delivered(liquid, 0, 50) && Delivered(liquid, 0, 50.25) &&
             !Delivered(liquid, 0, double.NaN) && !Delivered(liquid, 0, double.PositiveInfinity),
@@ -120,7 +124,21 @@ internal static class NativeCraftBatchSmoke
             (typeof(Body).GetMethod("AutoPickUpItem")!, "PickUpOutput", 2),
             (typeof(WaterContainerItem).GetMethod("AddLiquid")!, "FillOutput", 2),
             (typeof(Container).GetMethod("UnloadItem")!, "UnloadOutput", 1));
+        VerifyCustomSpawn();
         VerifySimpleQolPickup();
+    }
+
+    private static void VerifyCustomSpawn()
+    {
+        var prefix = typeof(CustomInstantiate).Assembly.GetType("CUCoreLib.Patches.RecipeRegistryPatches", true)!
+            .GetMethod("SpawnCustomResult", Static, [typeof(RecipeResult), typeof(int)])!;
+        var matches = Batch.GetMethod("IsCustomSpawn", Static)!.CreateDelegate<Func<MethodInfo, bool>>();
+        var factory = typeof(CustomInstantiate).GetMethod(nameof(CustomInstantiate.InstantiateReturn),
+            [typeof(string), typeof(UnityEngine.Vector3), typeof(UnityEngine.Quaternion), typeof(float?)])!;
+        Check(matches(prefix) && !matches(factory) && !matches(typeof(RecipeResult).GetMethod("SpawnResult")!),
+            "Only CUCoreLib's custom result prefix should receive the extra craft observer.");
+        Verify("WrapCustomSpawn", prefix, (factory, "CreateCustomOutput", 1),
+            (typeof(Body).GetMethod("AutoPickUpItem", [typeof(Item)])!, "PickUpOutput", 1));
     }
 
     private static void VerifySimpleQolPickup()
@@ -170,7 +188,8 @@ internal static class NativeCraftBatchSmoke
     {
         var transpiler = Batch.GetMethod(name, Static)!;
         // Test the replacements with installed game method signatures without JITing Unity or requiring Mono.Cecil.
-        Check(native.ReturnType == typeof(void), $"The installed game changed {native.Name}'s contract.");
+        Check(native.ReturnType == (name == "WrapCustomSpawn" ? typeof(bool) : typeof(void)),
+            $"The installed game or core library changed {native.Name}'s contract.");
         var code = hooks.SelectMany(h => Enumerable.Range(0, h.Calls).Select(_ => new CodeInstruction(OpCodes.Call, h.Original))).ToList();
         var rewritten = (IEnumerable<CodeInstruction>)transpiler.Invoke(null, [code])!;
         foreach (var hook in hooks)

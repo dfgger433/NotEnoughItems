@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using CUCoreLib.Helpers;
 using HarmonyLib;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -69,7 +70,12 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         {
             Patch(typeof(global::Recipe), nameof(global::Recipe.TryMake), Type.EmptyTypes, nameof(WrapMake));
             Patch(typeof(RecipeItem), nameof(RecipeItem.UseItem), [typeof(Item)], nameof(WrapUse));
-            Patch(typeof(RecipeResult), nameof(RecipeResult.SpawnResult), [typeof(int)], nameof(WrapSpawn));
+            var spawn = NativeMethod(typeof(RecipeResult), nameof(RecipeResult.SpawnResult), [typeof(int)]);
+            // CUCoreLib's prefix creates registered items itself and skips the native body.
+            // Observe its two call sites, not every custom item created anywhere in the game.
+            var custom = Harmony.GetPatchInfo(spawn)?.Prefixes.Select(p => p.PatchMethod).SingleOrDefault(IsCustomSpawn);
+            if (custom != null) harmony.Patch(custom, transpiler: Hook(nameof(WrapCustomSpawn)));
+            harmony.Patch(spawn, transpiler: Hook(nameof(WrapSpawn)));
             _observer = harmony;
             return true;
         }
@@ -143,6 +149,18 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         Replace(code, typeof(WaterContainerItem), nameof(WaterContainerItem.AddLiquid), [typeof(string), typeof(float)], nameof(FillOutput), 2);
         Replace(code, typeof(Container), nameof(Container.UnloadItem), [typeof(Item), typeof(Body)], nameof(UnloadOutput), 1);
         ReplacePickups(code);
+        return code;
+    }
+
+    private static bool IsCustomSpawn(MethodInfo method) => method.Module.Assembly == typeof(CustomInstantiate).Assembly &&
+        method.DeclaringType?.FullName == "CUCoreLib.Patches.RecipeRegistryPatches" && method.Name == "SpawnCustomResult";
+
+    private static IEnumerable<CodeInstruction> WrapCustomSpawn(IEnumerable<CodeInstruction> source)
+    {
+        var code = source.ToList();
+        Replace(code, typeof(CustomInstantiate), nameof(CustomInstantiate.InstantiateReturn),
+            [typeof(string), typeof(Vector3), typeof(Quaternion), typeof(float?)], nameof(CreateCustomOutput), 1);
+        Replace(code, typeof(Body), nameof(Body.AutoPickUpItem), [typeof(Item)], nameof(PickUpOutput), 1);
         return code;
     }
 
@@ -226,9 +244,14 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         batch.Commit();
     }
 
-    private static GameObject CreateOutput(string id, Vector2 position, float rotation)
+    private static GameObject CreateOutput(string id, Vector2 position, float rotation) =>
+        TrackOutput(Utils.Create(id, position, rotation));
+
+    private static GameObject CreateCustomOutput(string id, Vector3 position, Quaternion rotation, float? condition) =>
+        TrackOutput(CustomInstantiate.InstantiateReturn(id, position, rotation, condition));
+
+    private static GameObject TrackOutput(GameObject obj)
     {
-        var obj = Utils.Create(id, position, rotation);
         if (_pending is { _spawning: true } batch && obj) batch._created.Add(obj);
         return obj;
     }

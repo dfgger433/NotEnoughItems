@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.21
+
+### English
+
+- Fixed offline orders stopping at zero batches with an inventory space warning even after modded items such as cloth reached the inventory. If a whole batch cannot fit, its new items are removed and its materials returned.
+
+### 中文
+
+- 修复单机下单制作布料等模组物品时，产物已入包却提示背包空间不足、停在 0 批的问题。若确实放不下整批产物，会移除本批新生成的物品并退回材料。
+
 ## 0.5.20
 
 ### English

@@ -1,2 +1,2 @@
-The order quantity selector and its output tooltip no longer show material and tool condition requirements. You can still see them in pattern tooltips, the plan list and the plan tree.
-下单选择数量时，不再显示材料和工具的耐久要求，悬停成品图标时也不再提示。仍可在样板提示、计划列表和树图中查看耐久要求。
+Fixed offline orders stopping at zero batches with an inventory space warning even after modded items such as cloth reached the inventory. If a whole batch cannot fit, its new items are removed and its materials returned.
+修复单机下单制作布料等模组物品时，产物已入包却提示背包空间不足、停在 0 批的问题。若确实放不下整批产物，会移除本批新生成的物品并退回材料。
