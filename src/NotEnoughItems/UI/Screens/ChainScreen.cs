@@ -602,7 +602,8 @@ internal sealed partial class NeiWindow
         }
         if (!_orderMode && BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
         {
-            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), chain: _book.IsChainEnabled(_group, entry.Group));
+            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), chain: _book.IsChainEnabled(_group, entry.Group),
+                itemData: ActiveBookmarkData(entry));
             return;
         }
         if (entry.IsRecipe && button == 0)

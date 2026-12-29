@@ -4,6 +4,16 @@
 
 ---
 
+## 0.7.0
+
+### English
+
+- Added “Save item data in bookmarks” under Options → Items, off by default. Inventory items with different condition, labels, ammo, liquids or container contents get separate bookmarks. Turning the option off keeps the data until you delete the bookmark. Turn it back on to restore previews and single-player spawns.
+
+### 中文
+
+- 在「选项 → 物品」新增「书签是否保存物品数据」，默认关闭。开启后，耐久、标签、弹药、液体或容器内容等数据不同的背包物品会分开收藏。关闭后按普通物品使用，重新开启即可恢复预览和单机刷取时的原数据，删除书签才会清除对应数据。
+
 ## 0.6.0
 
 ### English

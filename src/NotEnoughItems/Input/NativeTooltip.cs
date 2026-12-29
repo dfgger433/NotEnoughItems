@@ -24,14 +24,18 @@ internal static class NativeTooltip
 
     /// <summary>Reads native tooltip content; NEI annotations and provenance stay separate from its markup.</summary>
     internal static Content ForItem(string title, CatalogItem? entry, string? details,
-        bool expanded = false, bool chinese = false, float? liquidVolume = null, bool showId = true, bool showCategory = false)
+        bool expanded = false, bool chinese = false, float? liquidVolume = null, bool showId = true, bool showCategory = false) =>
+        ForSlot(title, entry, details, expanded, chinese, liquidVolume, showId, showCategory, null);
+
+    internal static Content ForSlot(string title, CatalogItem? entry, string? details, bool expanded, bool chinese,
+        float? liquidVolume, bool showId, bool showCategory, BookmarkItemData? data)
     {
         string name = title;
         string description = entry?.Description ?? string.Empty;
         if (entry is { IsVirtual: false, Kind: CatalogItemKind.Item })
         {
             if (string.IsNullOrWhiteSpace(description)) description = entry.NativeItemInfo?.description ?? string.Empty;
-            if (ReadItem(entry, expanded, chinese) is { } native)
+            if (ReadItem(entry, expanded, chinese, data) is { } native)
             {
                 // A recipe or generic requirement can have its own title; keep that context.
                 if ((title == entry.DisplayName || PlainGameText(title).Length == 0) && PlainGameText(native.Name).Length > 0)
@@ -96,12 +100,12 @@ internal static class NativeTooltip
         }));
     }
 
-    private static (string Name, string Description)? ReadItem(CatalogItem entry, bool expanded, bool chinese)
+    private static (string Name, string Description)? ReadItem(CatalogItem entry, bool expanded, bool chinese, BookmarkItemData? data = null)
     {
         if (entry.NativeItemInfo == null) return null;
         try
         {
-            return NativeTooltipPreview.Get(entry) is { } preview ? TryDescribe(preview, expanded, chinese) : null;
+            return NativeTooltipPreview.Get(entry, data) is { } preview ? TryDescribe(preview, expanded, chinese) : null;
         }
         catch (Exception)
         {

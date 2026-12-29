@@ -96,6 +96,8 @@ internal sealed partial class BookmarkBook
         /// <summary>Canonical condition payload for generic requirements.</summary>
         internal string? RequirementCondition { get; set; }
         internal string Id { get; } = id;
+        internal BookmarkItemData? ItemData { get; set; }
+        internal BookmarkItemData? ActiveData(bool enabled) => enabled ? ItemData : null;
         internal int Quantity = quantity;
         internal bool IsRecipe => IsRecipeKey(Id);
         internal string? RecipeId => IsRecipe ? Id.Substring(RecipePrefix.Length) : null;
@@ -181,11 +183,23 @@ internal sealed partial class BookmarkBook
 
     // The original overload searches across the page, for callers without a specific group target.
     internal bool Toggle(string page, string id, int quantity, bool showQuantity = false)
-        => Entries.Find(e => e.Page == page && e.Id == id && e.ShortageOrder == null) is { } entry
+        => Entries.Find(e => e.Page == page && e.Id == id && e.ShortageOrder == null && e.ItemData == null) is { } entry
             ? Remove(entry) : Add(page, id, quantity, showQuantity: showQuantity) != null;
 
-    internal bool Toggle(string page, string id, int quantity, string group, bool showQuantity = false)
-        => Find(page, id, group) is { } entry ? Remove(entry) : Add(page, id, quantity, group, showQuantity: showQuantity) != null;
+    internal bool Toggle(string page, string id, int quantity, string group, bool showQuantity = false, BookmarkItemData? data = null)
+    {
+        // A plain toggle (including while disabled) must never consume a hidden snapshot.
+        if (data != null && data.BrowseId != id) return false;
+        if (Entries.Find(e => e.Page == page && e.Group == group && e.Id == id && e.ItemData == data) is { } entry)
+            return Remove(entry);
+        if (data != null && !FitsItemDataBudget(data.Json.Length)) return false;
+        var added = Add(page, id, quantity, group, showQuantity: showQuantity);
+        if (added == null) return false;
+        added.ItemData = data;
+        return true;
+    }
+
+    private bool FitsItemDataBudget(long extra) => Entries.Sum(e => (long)(e.ItemData?.Json.Length ?? 0)) + extra <= 12 * 1024 * 1024;
 
     internal bool ToggleRecipe(string page, string recipeKey, int quantity, bool showRecipe, string? productId = null,
         string group = "", bool showQuantity = false)
@@ -667,6 +681,8 @@ internal sealed partial class BookmarkBook
                 .Append(':').Append(Number(entry.Quantity)).Append(':').Append(Number(flags)).Append(':').Append(Escape(entry.ProductId ?? ""))
                 .Append(':').Append(string.Join(",", entry.Variants.OrderBy(pair => pair.Key).Select(pair => Number(pair.Key) + "=" + Escape(pair.Value))))
                 .Append(':').Append(string.Join(",", entry.IngredientOrder.Select(Number)));
+            if (entry.ItemData is { } data)
+                text.Append(':').Append(Convert.ToBase64String(StrictUtf8.GetBytes(data.Json)));
             if (fullSave && entry.ShortageOrder is { } order)
                 text.Append(':').Append(Escape(order.Id)).Append(':').Append(Number(order.Quantity));
             if (entry.IsRequirement)
@@ -755,6 +771,7 @@ internal sealed partial class BookmarkBook
             if ((import || validateRecords) && !valid) return false;
         }
 
+        if (!FitsItemDataBudget(entries.Sum(e => (long)(e.ItemData?.Json.Length ?? 0)))) return false;
         var liveGroups = entries.Where(entry => entry.Group.Length > 0).Select(entry => (entry.Page, entry.Group)).ToHashSet();
         var itemIds = ItemIds(entries).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (import && (groups.Keys.Any(key => !liveGroups.Contains(key)) || Entries.Count + entries.Count > Limit ||
@@ -779,7 +796,7 @@ internal sealed partial class BookmarkBook
             if (_favoriteRoutes.Count < Limit) changed |= _favoriteRoutes.TryAdd(pair.Key, pair.Value);
 
         var replacements = new Dictionary<(string Page, string Group), string>();
-        var seenLegacy = !v3 ? Entries.Select(entry => (entry.Page, entry.Group, entry.Id)).ToHashSet() : null;
+        var seenLegacy = !v3 ? Entries.Where(entry => entry.ItemData == null).Select(entry => (entry.Page, entry.Group, entry.Id)).ToHashSet() : null;
         var touched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
@@ -831,7 +848,8 @@ internal sealed partial class BookmarkBook
         bool isRequirement = (flags & 16) != 0;
         int baseLength = 9 + (isRequirement ? 4 : 0);
         bool hasShortage = fields.Length == baseLength + 2;
-        if (fields.Length != baseLength && !hasShortage) return null;
+        bool hasData = !isRequirement && fields.Length == 10 && HasTypedId(id, "item:");
+        if (fields.Length != baseLength && !hasShortage && !hasData) return null;
         var entry = new Entry(page, group, id, quantity)
         {
             ShowRecipe = (flags & 1) != 0,
@@ -843,6 +861,13 @@ internal sealed partial class BookmarkBook
             ProductId = product.Length == 0 ? null : product
         };
         if (isRequirement && (entry.IsRecipe || !IsRequirementId(id))) return null;
+        if (hasData)
+        {
+            if (fields[9].Length > BookmarkItemData.MaxLength * 4) return null;
+            try { entry.ItemData = BookmarkItemData.Parse(id, StrictUtf8.GetString(Convert.FromBase64String(fields[9]))); }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or System.IO.InvalidDataException or
+                Newtonsoft.Json.JsonException or OverflowException) { return null; }
+        }
         if (!entry.IsRecipe && ((flags & 11) != 0 || entry.SupplyOnly || product.Length != 0 || (!isRequirement && fields[7].Length != 0) || fields[8].Length != 0)) return null;
         if (fields[7].Length > VariantLimit || fields[8].Length > SlotLimit * 4) return null;
         if (fields[7].Length > 0)

@@ -650,16 +650,18 @@ public sealed class Plugin : BaseUnityPlugin
         }
         var id = _window.ItemAt(mouse);
         string[]? contents = null;
+        Item? bookmarkItem = null;
         if (id == null && !_window.Hit(mouse) && _surface.HoveredItem(_active) is { } native)
         {
             id = "item:" + native.id;
+            bookmarkItem = native;
             if (!bookmark && native.TryGetComponent<WaterContainerItem>(out var container) && container.stack != null)
                 contents = container.stack.Where(stack => stack != null && stack.amount > 0 && !string.IsNullOrWhiteSpace(stack.liquidId))
                     .Select(stack => "liquid:" + stack.liquidId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
         if (bookmark)
         {
-            if (!candidatePopup && _window.HandleBookmarkShortcut(mouse, id, control, shift, bookmarkAction)) CaptureKey();
+            if (!candidatePopup && _window.HandleBookmarkShortcut(mouse, id, control, shift, bookmarkAction, bookmarkItem)) CaptureKey();
             return;
         }
         if (string.IsNullOrEmpty(id)) return;

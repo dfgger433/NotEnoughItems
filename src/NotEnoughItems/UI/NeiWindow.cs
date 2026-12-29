@@ -16,6 +16,8 @@ internal sealed partial class NeiWindow
     private readonly Catalog _catalog = Catalog.Shared;
     private readonly BookmarkStorage _bookmarkStorage;
     private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipCategory;
+    private readonly ConfigEntry<bool> _saveBookmarkItemData;
+    private BookmarkItemData? ActiveBookmarkData(BookmarkBook.Entry entry) => entry.ActiveData(_saveBookmarkItemData?.Value == true);
     private readonly ConfigEntry<bool> _showGrid;
     private readonly ConfigEntry<bool> _showInventoryGrid;
     private readonly ConfigEntry<bool> _showWorldItems;
@@ -139,6 +141,8 @@ internal sealed partial class NeiWindow
         _showHistory = config.Bind("NotEnoughItems", "HistoryStrip", true, "Show recently inspected items in the catalog.");
         _showTooltipId = BindTooltipId(config);
         _showTooltipCategory = BindTooltipCategory(config);
+        _saveBookmarkItemData = config.Bind("NotEnoughItems", "SaveBookmarkItemData", false,
+            "Keep inventory item state in bookmarks. Disabling this hides saved state without erasing it.");
         _showGrid = config.Bind("NotEnoughItems", "ItemList", true, "Show the right-hand item catalog beside the Inventory Terminal.");
         _showInventoryGrid = config.Bind("NotEnoughItems", "ItemListInInventory", true, "Show the right-hand item catalog beside the native radial inventory.");
         _showWorldItems = config.Bind("NotEnoughItems", "ShowWorldItems", false, "Include blocks and world objects in the item catalog for browsing.");
@@ -639,7 +643,7 @@ internal sealed partial class NeiWindow
             $"phase=entry page={NeiDiagnostics.Value(page)} group={NeiDiagnostics.Value(group)} id={NeiDiagnostics.Value(id)} removed={removed}");
     }
 
-    internal bool HandleBookmarkShortcut(Vector2 pointer, string? id, bool control, bool shift, PatternShortcut action)
+    internal bool HandleBookmarkShortcut(Vector2 pointer, string? id, bool control, bool shift, PatternShortcut action, Item? nativeItem = null)
     {
         if (DialogOpen || action == PatternShortcut.Ignore) return false;
         Vector2 local = pointer / Mathf.Max(.01f, _scale);
@@ -709,7 +713,22 @@ internal sealed partial class NeiWindow
         {
             if (_book.ToggleRecipe(_group, RecipeKey(preferred), control ? BookmarkQuantity : 1, true, id, showQuantity: control)) SaveBookmarks();
         }
-        else if (_book.Toggle(_group, id, control ? BookmarkQuantity : 1, string.Empty, control)) SaveBookmarks();
+        else
+        {
+            BookmarkItemData? data = null;
+            if (nativeItem && _saveBookmarkItemData.Value)
+            {
+                try { data = BookmarkItemState.Capture(nativeItem!); }
+                catch (Exception error)
+                {
+                    Debug.LogWarning("NEI could not capture bookmark item: " + error.Message);
+                    Status(L("bookmark.data.failed"));
+                    return true;
+                }
+            }
+            if (_book.Toggle(_group, id, control ? BookmarkQuantity : 1, string.Empty, control, data)) SaveBookmarks();
+            else if (data != null) Status(L("bookmark.data.failed"));
+        }
         return true;
     }
 
@@ -727,7 +746,7 @@ internal sealed partial class NeiWindow
         }
         var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
         if (cell == null) return false;
-        if (cell.IsMissingItem || (withRecipe && cell.Entry.IsRecipe)) CopyBookmark(_book.CopyEntry(cell.Entry));
+        if (cell.IsMissingItem || cell.Entry.ItemData != null || (withRecipe && cell.Entry.IsRecipe)) CopyBookmark(_book.CopyEntry(cell.Entry));
         else
         {
             var single = new BookmarkBook();

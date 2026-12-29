@@ -42,7 +42,7 @@ internal sealed partial class BookmarkBook
         owner.Quantity == quantity && StringComparer.OrdinalIgnoreCase.Equals(owner.Id, target);
 
     private static bool IsTargetId(Entry entry, string target) =>
-        StringComparer.OrdinalIgnoreCase.Equals(entry.Id, target);
+        entry.ItemData == null && StringComparer.OrdinalIgnoreCase.Equals(entry.Id, target);
 
     private Entry[] GroupEntries(string page, string group) =>
         Entries.Where(entry => entry.Page == page && entry.Group == group).ToArray();
@@ -309,7 +309,7 @@ internal sealed partial class BookmarkBook
         : "P|" + row.Id.ToUpperInvariant();
 
     private static bool SameShortage(Entry entry, ShortageRow row) =>
-        entry.IsRequirement == row.IsRequirement && StringComparer.OrdinalIgnoreCase.Equals(entry.Id, row.Id) &&
+        entry.ItemData == null && entry.IsRequirement == row.IsRequirement && StringComparer.OrdinalIgnoreCase.Equals(entry.Id, row.Id) &&
         (!entry.IsRequirement || (StringComparer.Ordinal.Equals(entry.RequirementKey, row.RequirementKey) &&
             StringComparer.Ordinal.Equals(entry.RequirementCondition, row.RequirementCondition)));
 }

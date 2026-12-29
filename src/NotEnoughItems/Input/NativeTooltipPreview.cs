@@ -17,16 +17,18 @@ internal static class NativeTooltipPreview
     private static readonly MethodInfo? LiquidAwake = AccessTools.DeclaredMethod(typeof(WaterContainerItem), "Awake");
     private static GameObject? _root;
     private static CatalogItem? _entry;
+    private static BookmarkItemData? _data;
     private static Item? _preview;
 
-    internal static Item? Get(CatalogItem entry)
+    internal static Item? Get(CatalogItem entry, BookmarkItemData? data)
     {
-        if (ReferenceEquals(entry, _entry) && (_root is null || _root)) return _preview;
+        if (ReferenceEquals(entry, _entry) && ReferenceEquals(data, _data) && (_root is null || _root)) return _preview;
         Release();
         if (entry.NativeItemInfo == null || Item.GlobalItems?.ContainsKey(entry.Id) != true || !PlayerCamera.main)
             return null;
 
         _entry = entry;
+        _data = data;
         try
         {
             var prefab = Resources.Load<GameObject>(entry.Id);
@@ -62,6 +64,7 @@ internal static class NativeTooltipPreview
                 if (liquid.Capacity > 0f) liquid.UpdateCondition();
             }
             InitializeWetness(preview);
+            if (data != null) BookmarkItemState.Apply(preview, data.Open());
             return _preview = preview;
         }
         catch (Exception)
@@ -69,6 +72,7 @@ internal static class NativeTooltipPreview
             // Do not retry a broken preview on every repaint of the same slot.
             Release();
             _entry = entry;
+            _data = data;
             return null;
         }
     }
@@ -82,6 +86,7 @@ internal static class NativeTooltipPreview
         if (_root != null && _root) Object.Destroy(_root);
         _root = null;
         _entry = null;
+        _data = null;
         _preview = null;
     }
 }

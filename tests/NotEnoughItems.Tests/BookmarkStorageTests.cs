@@ -18,6 +18,99 @@ internal static class BookmarkStorageTests
         DamagedFileIsNotOverwritten();
     }
 
+    internal static void ItemDataIsPerBookmarkAndReversible()
+    {
+        const string id = "item:flask";
+        var source = JObject.Parse("""
+            {"id":"flask","condition":0.625,"favourited":true,"label":"药|水:50%","swatch":3,"wetTime":-1000,
+             "decayMultiplier":1,"nameAppend":null,"components":{"WaterContainerItem:0":{"stack":[{"liquidId":"water","amount":100}]}},
+             "providers":{"demo":{"version":3,"payload":{"note":"2026-10-01T12:00:00Z"}}},"contents":[]}
+            """);
+        BookmarkItemData Read() => BookmarkItemData.Parse(id, source.ToString());
+        var a = Read();
+        var reordered = new JObject(source.Properties().Reverse());
+        Check(a == BookmarkItemData.Parse(id, reordered.ToString()), "Object key order is not item identity.");
+        source["components"]!["WaterContainerItem:0"]!["stack"]![0]!["amount"] = 99;
+        var b = Read();
+        source["contents"] = new JArray(b.Open());
+        var c = Read();
+        Check(a != b && b != c && (int)a.Open()["components"]!["WaterContainerItem:0"]!["stack"]![0]!["amount"]! == 100,
+            "Snapshot identity includes components and nested items, with no live references.");
+        var book = new BookmarkBook();
+        foreach (var data in new[] { a, b, c }) Check(book.Toggle("0", id, 1, "", data: data), "Bookmark each variant.");
+        Check(book.Entries.Count == 3 && book.Toggle("0", id, 9, "", data: b) && book.Entries.Count == 2 &&
+            book.Entries[0].ItemData == a && book.Entries[1].ItemData == c, "Toggle removes only the exact snapshot, regardless of requested count.");
+        Check(book.Toggle("0", id, 1) && book.Entries.Count == 3 && book.Toggle("0", id, 1, "") && book.Entries.Count == 2,
+            "Plain and disabled toggles cannot erase a saved variant.");
+        Check(!book.Toggle("0", "item:other", 1, "", data: a), "Do not attach a snapshot to another item.");
+        book.SetQuantity(book.Entries[0], 7);
+        book.GroupRange(book.Entries[0], book.Entries[1]);
+        var copy = new BookmarkBook();
+        Check(copy.Import(book.CopyGroup("0", book.Entries[0].Group), "new") && copy.Entries[0].ItemData == a &&
+            copy.Entries[1].ItemData == c && copy.Entries[0].Quantity == 7, "Copied groups must preserve variant data and quantity.");
+        string before = copy.Serialize();
+        Check(!copy.Import(book.CopyEntry(book.Entries[0]).Replace("item%3Aflask", "item%3Aother")) &&
+            !copy.Import(book.CopyEntry(book.Entries[1]) + "!") && copy.Serialize() == before,
+            "Reject mismatched or damaged clipboard data atomically.");
+
+        using var storage = new TestDirectory();
+        storage.WriteBook(book);
+        var config = storage.OpenConfig();
+        var window = Open(storage, config);
+        var setting = config.Bind("NotEnoughItems", "SaveBookmarkItemData", true);
+        object? Active()
+        {
+            object instance = Window.GetField("_book", Instance)!.GetValue(window)!;
+            var rows = (System.Collections.IList)instance.GetType().GetField("Entries", Instance)!.GetValue(instance)!;
+            return Window.GetMethod("ActiveBookmarkData", Instance)!.Invoke(window, [rows[0]]);
+        }
+        Check(!setting.Value && Active() == null, "Existing installations default to plain bookmarks.");
+        Toggle(window, id);
+        setting.Value = true;
+        window = Open(storage, storage.OpenConfig());
+        Check(Active() != null, "Enabling after saving and reopening brings the original snapshot back.");
+        var reloaded = BookmarkBook.FromJson(File.ReadAllText(storage.Bookmarks));
+        Check(reloaded.Entries.Count == 3 && reloaded.Entries[0].ActiveData(true) == a && reloaded.Entries[1].ItemData == c &&
+            reloaded.Entries[2].ItemData == null, "The disabled save kept both variants and added a plain row.");
+        reloaded.Remove(reloaded.Entries[1]);
+        Check(BookmarkBook.FromJson(reloaded.ToJson()).Entries.Select(e => e.ItemData).SequenceEqual([a, null]),
+            "Only deleting an entry discards its own data.");
+    }
+
+    internal static void ItemFieldsRoundTrip()
+    {
+        static Item NewItem() => (Item)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Item));
+        var item = NewItem();
+        item.id = "test"; item.condition = .12345678f; item.favourited = true; item.label = "label"; item.colorSwatch = 4;
+        item.wetTime = 7.5f; item.nameAppend = "suffix"; item.decayMultiplier = .75f;
+        var state = Window.Assembly.GetType("NotEnoughItems.BookmarkItemState", true)!;
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var serializer = (Newtonsoft.Json.JsonSerializer)state.GetMethod("Serializer", flags)!.Invoke(null, null)!;
+        var ammo = (AmmoScript)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(AmmoScript));
+        var bottle = (WaterContainerItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WaterContainerItem));
+        ammo.rounds = 3; ammo.maxRounds = 15;
+        bottle.stack = [new LiquidStack("water", 12.5f)];
+        var components = new JObject { ["AmmoScript:0"] = JObject.FromObject(ammo, serializer),
+            ["WaterContainerItem:0"] = JObject.FromObject(bottle, serializer) };
+        var fields = (JObject)state.GetMethod("CaptureFields", flags)!.Invoke(null, [item, components, new JObject(), new JArray()])!;
+        var data = BookmarkItemData.Parse("item:test", fields.ToString());
+        var restored = NewItem();
+        restored.id = item.id;
+        state.GetMethod("RestoreFields", flags)!.Invoke(null, [restored, data.Open()]);
+        Check(restored.condition == item.condition && restored.favourited && restored.label == item.label && restored.colorSwatch == 4 &&
+            restored.wetTime == item.wetTime && restored.nameAppend == item.nameAppend && restored.decayMultiplier == item.decayMultiplier,
+            "Snapshot round trip preserves native item state rather than resetting to full condition.");
+        ammo.rounds = 15;
+        bottle.stack[0].amount = 40f;
+        var saved = data.Open()["components"]!;
+        using var ammoReader = saved["AmmoScript:0"]!.CreateReader();
+        using var bottleReader = saved["WaterContainerItem:0"]!.CreateReader();
+        serializer.Populate(ammoReader, ammo);
+        serializer.Populate(bottleReader, bottle);
+        Check(ammo.rounds == 3 && ammo.maxRounds == 15 && bottle.stack.Count == 1 && bottle.stack[0].amount == 12.5f,
+            "Restoration replaces default liquid stacks and ammo counts, rather than appending or refilling.");
+    }
+
     private static void CheckLocalDirectory()
     {
         var library = typeof(Catalog).Assembly.GetType("NotEnoughItems.RecipePatternLibrary", true)!;

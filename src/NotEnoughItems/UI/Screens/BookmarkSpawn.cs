@@ -27,7 +27,11 @@ internal sealed partial class NeiWindow
         if (group == null) return false;
         if (_book.IsChainEnabled(_group, group)) SpawnBookmarkGroupMissing(group, "hotkey");
         else if (group.Length > 0)
-            Status(NeiActions.SpawnGroupItems(_catalog, () => BookmarkGroupEntries(group).Select(BookmarkSpawnQuantity)));
+            Status(NeiActions.SpawnGroupItems(_catalog, () => BookmarkGroupEntries(group).Select(entry =>
+            {
+                var (id, quantity) = BookmarkSpawnQuantity(entry);
+                return (id, quantity, ActiveBookmarkData(entry));
+            })));
         else return false;
         return true;
     }

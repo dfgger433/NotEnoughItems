@@ -4,15 +4,20 @@ using System.Linq;
 
 namespace NotEnoughItems;
 
-internal sealed class MissingMaterialSpawn(CatalogItem item, int amount)
+internal sealed class MissingMaterialSpawn(CatalogItem item, int amount, BookmarkItemData? data = null)
 {
     internal CatalogItem Item { get; } = item;
     internal int Amount { get; } = amount;
+    internal BookmarkItemData? Data { get; } = data;
 }
 
 internal static class MissingMaterialSpawnPolicy
 {
     internal static string? BuildGroup(Catalog catalog, IEnumerable<(string Id, double Quantity)> entries,
+        int maximum, Func<float>? getBottleCapacity, Func<string, object[], string> text, out List<MissingMaterialSpawn> batch) =>
+        BuildSavedGroup(catalog, entries.Select(e => (e.Id, e.Quantity, (BookmarkItemData?)null)), maximum, getBottleCapacity, text, out batch);
+
+    internal static string? BuildSavedGroup(Catalog catalog, IEnumerable<(string Id, double Quantity, BookmarkItemData? Data)> entries,
         int maximum, Func<float>? getBottleCapacity, Func<string, object[], string> text, out List<MissingMaterialSpawn> batch)
     {
         batch = new();
@@ -28,19 +33,22 @@ internal static class MissingMaterialSpawnPolicy
                 item.Kind is not (CatalogItemKind.Item or CatalogItemKind.Liquid))
                 return text("chain.spawn.unsupported_item", new object[] { rows.Key ?? string.Empty });
 
-            double units = rows.Sum(row => row.Quantity);
-            if (item.IsLiquid)
+            foreach (var variant in rows.GroupBy(row => row.Data))
             {
-                if (getBottleCapacity == null) return text("bookmark.spawn.together_liquid", Array.Empty<object>());
-                float capacity = bottleCapacity ??= getBottleCapacity();
-                if (!float.IsFinite(capacity) || capacity <= 0f)
-                    return text("actions.error.temporary_bottle_unavailable", Array.Empty<object>());
-                units /= capacity;
+                double units = variant.Sum(row => row.Quantity);
+                if (item.IsLiquid)
+                {
+                    if (getBottleCapacity == null) return text("bookmark.spawn.together_liquid", Array.Empty<object>());
+                    float capacity = bottleCapacity ??= getBottleCapacity();
+                    if (!float.IsFinite(capacity) || capacity <= 0f)
+                        return text("actions.error.temporary_bottle_unavailable", Array.Empty<object>());
+                    units /= capacity;
+                }
+                double amount = Math.Ceiling(units);
+                if (!(amount >= 1 && amount <= remaining)) return text("bookmark.spawn.limit", new object[] { maximum });
+                prepared.Add(new MissingMaterialSpawn(item, (int)amount, variant.Key));
+                remaining -= (int)amount;
             }
-            double amount = Math.Ceiling(units);
-            if (!(amount >= 1 && amount <= remaining)) return text("bookmark.spawn.limit", new object[] { maximum });
-            prepared.Add(new MissingMaterialSpawn(item, (int)amount));
-            remaining -= (int)amount;
         }
         if (prepared.Count == 0) return text("bookmark.spawn.empty", Array.Empty<object>());
         batch = prepared;

@@ -164,7 +164,7 @@ internal static class NeiActions
             return error;
         });
 
-    internal static string GiveChainSlot(CatalogItem item, int button, double quantity) =>
+    internal static string GiveChainSlot(CatalogItem item, int button, double quantity, BookmarkItemData? data) =>
         SpawnBookmarkBatch(chain: true, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
         {
             batch = new();
@@ -178,13 +178,13 @@ internal static class NeiActions
                 count /= capacity;
             }
             if (!(count > 0 && count <= int.MaxValue)) return Text("chain.spawn.invalid_plan");
-            batch.Add(new(item, (int)Math.Ceiling(count)));
+            batch.Add(new(item, (int)Math.Ceiling(count), data));
             return null;
         }, singleSlot: true);
 
-    internal static string SpawnGroupItems(Catalog catalog, Func<IEnumerable<(string Id, double Quantity)>> entries) =>
+    internal static string SpawnGroupItems(Catalog catalog, Func<IEnumerable<(string Id, double Quantity, BookmarkItemData? Data)>> entries) =>
         SpawnBookmarkBatch(chain: false, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
-            MissingMaterialSpawnPolicy.BuildGroup(catalog, entries(), MaxGiveAmount, getBottleCapacity, Text, out batch));
+            MissingMaterialSpawnPolicy.BuildSavedGroup(catalog, entries(), MaxGiveAmount, getBottleCapacity, Text, out batch));
 
     private static string SpawnBookmarkBatch(bool chain, PlanSpawn plan, bool singleSlot = false)
     {
@@ -214,6 +214,7 @@ internal static class NeiActions
             if (error != null) return error;
             if (!offline)
             {
+                if (batch.Any(row => row.Data != null)) return Text("bookmark.data.offline");
                 if (chain)
                 {
                     var request = CheatPermission.EncodeChain(batch.Select(row => (row.Item.Id, row.Amount, row.Item.IsLiquid)));
@@ -236,21 +237,21 @@ internal static class NeiActions
 
             // Resolve every prefab before creating anything. A factory can still fail
             // at runtime; report what was delivered and stop rather than retrying.
-            var prepared = new List<(CatalogItem Item, int Amount, string PrefabId, bool Custom)>();
+            var prepared = new List<(MissingMaterialSpawn Row, string PrefabId, bool Custom)>();
             foreach (var row in batch)
             {
                 error = PrepareOfflineGive(row.Item, out var prefabId, out bool custom);
                 if (error != null) return error;
-                prepared.Add((row.Item, row.Amount, prefabId, custom));
+                prepared.Add((row, prefabId, custom));
             }
             int delivered = 0, dropped = 0;
-            foreach (var (item, amount, prefabId, custom) in prepared)
+            foreach (var (row, prefabId, custom) in prepared)
             {
-                error = GiveOffline(camera, item, amount, prefabId, custom, out int given, out int left, inventoryOnly: chain);
+                error = GiveOffline(camera, row.Item, row.Amount, prefabId, custom, out int given, out int left, inventoryOnly: chain, data: row.Data);
                 delivered += given;
                 dropped += left;
                 if (error != null) return chain ? Text("chain.spawn.partial", delivered, error) : Text("bookmark.spawn.partial", delivered, dropped, error);
-                if (chain && given < amount) return Text("chain.spawn.full", delivered);
+                if (chain && given < row.Amount) return Text("chain.spawn.full", delivered);
             }
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction(action, $"phase=complete batch={prepared.Count} delivered={delivered} dropped={dropped}");
@@ -266,7 +267,7 @@ internal static class NeiActions
     }
 
     /// <summary>Gives registered items or containers filled with the selected liquid. Returns null on success.</summary>
-    private static string? Give(CatalogItem entry, int amount, out int dropped, out bool submitted, out bool ivBag)
+    private static string? Give(CatalogItem entry, int amount, out int dropped, out bool submitted, out bool ivBag, BookmarkItemData? data)
     {
         dropped = 0;
         submitted = ivBag = false;
@@ -283,6 +284,7 @@ internal static class NeiActions
         string itemId = entry.Id;
         if (session.Access != CheatAccess.Offline)
         {
+            if (data != null) return Text("bookmark.data.offline");
             if (entry.IsLiquid)
             {
                 if (!IsRegisteredLiquid(itemId)) return Text("actions.error.liquid_unregistered", itemId);
@@ -299,7 +301,7 @@ internal static class NeiActions
         }
         var error = PrepareOfflineGive(entry, out var prefabId, out bool custom);
         if (error != null) return error;
-        return GiveOffline(camera, entry, amount, prefabId, custom, out _, out dropped);
+        return GiveOffline(camera, entry, amount, prefabId, custom, out _, out dropped, data: data);
     }
 
     internal static bool IsRegisteredLiquid(string id) =>
@@ -338,8 +340,26 @@ internal static class NeiActions
             if (!tryGive(delivered)) break;
     }
 
+    private static Item CreateOfflineItem(CatalogItem entry, string prefabId, bool custom, Vector2 position)
+    {
+        if (entry.CompatibilityFactory is { } factory && factory(position) is { } result) return result;
+        if (entry.CompatibilityFactory != null) throw new InvalidOperationException("The item factory failed.");
+        var instance = custom ? CustomInstantiate.InstantiateReturn(entry.Id, position, Quaternion.identity) : Utils.Create(prefabId, position, 0f);
+        if (instance && instance.TryGetComponent<Item>(out var item)) return item;
+        if (instance) UnityEngine.Object.Destroy(instance);
+        throw new InvalidOperationException("The item factory did not return an item.");
+    }
+
+    private static Item CreateContainedItem(string id, Vector2 position)
+    {
+        if (!Catalog.Shared.TryGetItem("item:" + id, out var entry) || entry.IsVirtual || entry.Kind != CatalogItemKind.Item ||
+            PrepareOfflineGive(entry, out var prefab, out bool custom) != null)
+            throw new InvalidOperationException("Unavailable item in saved container.");
+        return CreateOfflineItem(entry, prefab, custom, position);
+    }
+
     private static string? GiveOffline(PlayerCamera camera, CatalogItem entry, int amount, string prefabId, bool custom,
-        out int delivered, out int dropped, bool inventoryOnly = false)
+        out int delivered, out int dropped, bool inventoryOnly = false, BookmarkItemData? data = null)
     {
         var world = WorldGeneration.world;
         var body = camera.body;
@@ -356,23 +376,12 @@ internal static class NeiActions
             DeliverToCapacity(amount, index =>
             {
                 var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, index, vanilla);
-                var compatibilityFactory = entry.CompatibilityFactory;
-                Item? item;
-                if (compatibilityFactory != null)
-                {
-                    item = compatibilityFactory(position);
-                    if (item) instance = item!.gameObject;
-                }
-                else
-                {
-                    instance = custom
-                        ? CustomInstantiate.InstantiateReturn(itemId, position, Quaternion.identity)
-                        : Utils.Create(prefabId, position, 0f);
-                    item = instance ? instance.GetComponent<Item>() : null;
-                }
-                if (!item) throw new InvalidOperationException("The item factory did not return an item.");
+                var item = CreateOfflineItem(entry, prefabId, custom, position);
+                instance = item.gameObject;
 
-                if (entry.IsLiquid)
+                if (data != null)
+                    BookmarkItemState.Apply(item, data.Open(), id => CreateContainedItem(id, position));
+                else if (entry.IsLiquid)
                 {
                     // Fill before checking carry capacity so stowing sees the full bottle's weight.
                     if (!instance!.TryGetComponent<WaterContainerItem>(out var bottle))
@@ -380,7 +389,7 @@ internal static class NeiActions
                     FillTemporaryBottle(bottle, itemId);
                     UnityEngine.Object.Destroy(instance, TemporaryBottleLifetime);
                 }
-                else if (compatibilityFactory == null)
+                else if (entry.CompatibilityFactory == null)
                 {
                     // Match the native spawn command; a mod factory already initialized its variant.
                     item!.SetCondition(1f);
@@ -445,7 +454,8 @@ internal static class NeiActions
 
     /// <summary>Left-click prefers the bookmark quantity; right-click gives one. Shift keeps the lookup gesture.</summary>
     internal static bool TryHandleGiveFromSlot(CatalogItem entry, int button, bool shift, int configuredQuantity,
-        double? bookmarkQuantity, out int amount, out string? error, out int dropped, out bool submitted, out bool ivBag)
+        double? bookmarkQuantity, out int amount, out string? error, out int dropped, out bool submitted, out bool ivBag,
+        BookmarkItemData? data = null)
     {
         error = null;
         amount = dropped = 0;
@@ -461,7 +471,7 @@ internal static class NeiActions
 
         amount = ResolveSlotGiveAmount(button, configuredQuantity, bookmarkQuantity, entry.IsLiquid, _enabledSession.Access == CheatAccess.Offline);
         if (amount == 0) return false;
-        error = Give(entry, amount, out dropped, out submitted, out ivBag);
+        error = Give(entry, amount, out dropped, out submitted, out ivBag, data);
         return true;
     }
 

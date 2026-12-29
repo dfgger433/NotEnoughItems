@@ -154,6 +154,8 @@ static int RunTests()
         ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),
         ("one local pattern library safely replaces per-output files", PatternStorageTests.Run),
         ("bookmark JSON keeps groups together and migrates only the old cfg", BookmarkStorageTests.Run),
+        ("bookmark variants survive disable, save, reload, re-enable and independent deletion", BookmarkStorageTests.ItemDataIsPerBookmarkAndReversible),
+        ("native item, ammo and liquid data round-trip without live references", BookmarkStorageTests.ItemFieldsRoundTrip),
         ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
         ("order terminal searches and sorts encoded patterns", OrderPatternQueryTests.Run),
         ("unavailable patterns stay in management and return to ordering when their provider is restored", PatternAvailabilityTests.Run),

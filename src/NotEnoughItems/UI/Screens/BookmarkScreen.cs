@@ -369,7 +369,8 @@ internal sealed partial class NeiWindow
                     candidateRequirement: candidates != null ? RequirementTitle(ingredient!) : null,
                     selectCandidate: candidates != null && (current.Ingredient >= 0 || current.Entry.IsRequirement)
                         ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
-                    candidateSource: CandidateSource.Bookmark, alert: current.Alert, missingBookmark: current.IsMissingItem);
+                    candidateSource: CandidateSource.Bookmark, alert: current.Alert, missingBookmark: current.IsMissingItem,
+                    itemData: ActiveBookmarkData(current.Entry));
             }
         }
         BookmarkCell? gridTail = null;
@@ -499,6 +500,8 @@ internal sealed partial class NeiWindow
             if (!string.IsNullOrEmpty(line)) details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
         }
 
+        if (ActiveBookmarkData(cell.Entry) is { } data)
+            Add(L("bookmark.data.summary", data.ConditionPercent, data.Swatch, data.ContentsCount));
         if (e.shift && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
         if (moving || DialogOpen || _layoutEditing || _plugin.NativePointerActive) return details;
         bool chain = _book.IsChainEnabled(_group, cell.Entry.Group);

@@ -56,6 +56,7 @@ internal sealed partial class BookmarkBook
     private static JObject WriteJsonEntry(Entry entry)
     {
         var row = new JObject { ["id"] = entry.Id, ["quantity"] = entry.Quantity, ["showQuantity"] = entry.ShowQuantity };
+        if (entry.ItemData is { } data) row["itemData"] = data.Json;
         if (entry.IsRecipe)
         {
             row["recipe"] = new JObject
@@ -95,6 +96,7 @@ internal sealed partial class BookmarkBook
         }
         if (format == FlatJsonFormat) book.ReadFlatJsonEntries(root);
         else book.ReadGroupedJsonEntries(root);
+        if (!book.FitsItemDataBudget(0)) throw BadJson("item snapshot limit");
         foreach (var token in JsonArray(root, "favorites"))
         {
             string id = JsonText(token, IdLimit);
@@ -170,6 +172,11 @@ internal sealed partial class BookmarkBook
         string id = JsonText(row["id"], IdLimit);
         if (!ValidId(id)) throw BadJson("invalid entry ID");
         var entry = new Entry(page, group, id, JsonInt(row["quantity"], 0, MaximumQuantity)) { ShowQuantity = JsonBool(row["showQuantity"]) };
+        if (row["itemData"] is { } data)
+        {
+            if (row["shortageOrder"] != null || data.Type != JTokenType.String) throw BadJson("invalid item snapshot");
+            entry.ItemData = BookmarkItemData.Parse(id, (string)data!);
+        }
         if (row["recipe"] is { } recipe)
         {
             if (!entry.IsRecipe) throw BadJson("recipe settings on a non-recipe entry");

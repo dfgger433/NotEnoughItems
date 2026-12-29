@@ -13,7 +13,8 @@ internal sealed partial class NeiWindow
         bool interactive = true, Color? backing = null, string? corner = null, bool diagram = false,
         IReadOnlyList<CatalogItem>? candidates = null, string? candidateRequirement = null, bool iconOnly = false,
         RecipeIngredient? requirementIngredient = null, Action<CatalogItem>? selectCandidate = null,
-        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool missingBookmark = false)
+        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool missingBookmark = false,
+        BookmarkItemData? itemData = null)
     {
         _catalog.TryGetItem(id, out var item);
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
@@ -60,7 +61,7 @@ internal sealed partial class NeiWindow
                         details += "\n" + L("bookmark.help.order_favorite");
                 }
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
-                    requirementIngredient, amount?.LiquidVolume);
+                    requirementIngredient, amount?.LiquidVolume, itemData: itemData);
             }
         }
         if (!hover || !interactive) return;
@@ -137,17 +138,18 @@ internal sealed partial class NeiWindow
         item is { Kind: CatalogItemKind.Item or CatalogItemKind.Liquid, IsVirtual: false } &&
         !id.StartsWith("recipe/", StringComparison.Ordinal);
 
-    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null, bool chain = false)
+    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null, bool chain = false,
+        BookmarkItemData? itemData = null)
     {
         // Catalog, history and item bookmarks stay interactive beside the inspector.
         if (PlayerCamera.main && PlayerCamera.main.dragItem) return;
         if (chain && bookmarkQuantity is double units)
         {
-            if (button == 1 || units > 0) Status(NeiActions.GiveChainSlot(item, button, units));
+            if (button == 1 || units > 0) Status(NeiActions.GiveChainSlot(item, button, units, itemData));
             return;
         }
         if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, bookmarkQuantity,
-                out int amount, out var error, out int dropped, out bool submitted, out bool ivBag)) return;
+                out int amount, out var error, out int dropped, out bool submitted, out bool ivBag, itemData)) return;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("item.action", $"phase=give source={NeiDiagnostics.Value(source)} id={NeiDiagnostics.Value(item.Id)} kind={item.Kind} liquid={item.IsLiquid} button={button} amount={amount}");
         if (error != null)
