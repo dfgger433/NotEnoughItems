@@ -135,17 +135,24 @@ internal static class CatalogListingTests
         var create = typeof(Catalog).Assembly.GetType("NotEnoughItems.WorldCatalog", true)!
             .GetMethod("CreateBlock", BindingFlags.Static | BindingFlags.NonPublic)!;
         CatalogItem Block(CustomTileDefinition? definition, string? owner) =>
-            (CatalogItem)create.Invoke(null, [(ushort)121, "锂矿", tile, definition, owner])!;
-        var ore = new CustomTileDefinition { ID = "lithiumore", CustomData = new() };
-        if (Block(null, null).Source != "native" || Block(ore, null).Source != "CUCoreLib")
+            (CatalogItem)create.Invoke(null, [(ushort)199, "铬铁矿脉（Cr）", tile, definition, owner])!;
+        var ore = new CustomTileDefinition { ID = "chromiumore", CustomData = new() };
+        if (Block(null, null) is not { Id: "block:199", Source: "native" } || Block(ore, null).Source != "CUCoreLib")
             throw new InvalidOperationException("Only registered blocks should fall back to CUCoreLib, regardless of index.");
+        if (Block(new CustomTileDefinition { ID = " " }, "example.provider").Id != "block:199")
+            throw new InvalidOperationException("A missing registration ID must leave the block index usable.");
         ore.CustomData["mineral.ownerModGuid"] = " ";
-        if (Block(ore, "example.provider").Source != "example.provider")
-            throw new InvalidOperationException("Empty metadata must not hide the tile registry owner.");
+        if (Block(ore, "example.provider") is not { Id: "block:chromiumore", Source: "example.provider" })
+            throw new InvalidOperationException("Empty metadata must not hide the tile registration ID or owner.");
         ore.CustomData["mineral.ownerModGuid"] = content;
         var mineral = Block(ore, "example.provider");
         string SourceName(string id) => id == content ? "Mineral Expansion Content" : id;
-        if (mineral.Source != content || mineral.BrowseId != "virtual:block:121" ||
+        if (mineral.Id != "block:chromiumore" || mineral.BrowseId != "virtual:block:199" ||
+            CatalogListing.Filter([mineral], "chromiumore &block:chromiumore", null).Length != 1 ||
+            CatalogListing.Filter([mineral], "block:199 &199", null).Length != 1 ||
+            CatalogListing.Filter([mineral], "&铬铁矿脉", null).Length != 0)
+            throw new InvalidOperationException("Show the registered tile ID and keep the runtime index searchable without treating names as IDs.");
+        if (mineral.Source != content ||
             CatalogListing.Filter([mineral], "@" + content, null).Length != 1 ||
             CatalogListing.Filter([mineral], "@MineralExpansionContent $Block", null, SourceName).Length != 1 ||
             CatalogListing.Filter([mineral], "@CasualtiesUnknown", null).Length != 0)

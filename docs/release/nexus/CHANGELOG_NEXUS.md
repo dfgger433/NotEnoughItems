@@ -4,6 +4,16 @@
 
 ---
 
+## 0.8.2
+
+### English
+
+- Modded blocks now show their registered IDs when available. You can still search by numeric block ID.
+
+### 中文
+
+- 模组物块现在优先显示注册 ID，仍可按数字编号搜索。没有注册 ID 的物块继续显示编号。
+
 ## 0.8.1
 
 ### English

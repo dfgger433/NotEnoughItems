@@ -64,7 +64,7 @@ internal static class CatalogListing
     internal static CatalogItem[] Filter(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
         Func<string, string>? sourceName = null, Func<CatalogItem, string>? readDescription = null) => sortedItems
         .Where(item => NeiSearch.Matches(query, item.SearchText, item.Source,
-            item.CategoryId, item.Description, item.Id, pinyin, sourceName,
+            item.CategoryId, item.Description, item.SearchIds, pinyin, sourceName,
             readDescription == null ? null : () => readDescription(item)))
         .ToArray();
 

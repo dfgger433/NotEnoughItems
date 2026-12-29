@@ -28,7 +28,10 @@ internal sealed class WorldCatalog
         if (definition?.CustomData?.TryGetValue("mineral.ownerModGuid", out var value) == true &&
             value is string contentOwner && !string.IsNullOrWhiteSpace(contentOwner)) owner = contentOwner;
         string source = !string.IsNullOrWhiteSpace(owner) ? owner.Trim() : definition != null ? "CUCoreLib" : "native";
-        return new CatalogItem("block:" + index, name, categoryId: "Block", kind: CatalogItemKind.Virtual,
+        string runtimeId = "block:" + index;
+        string? registeredId = definition?.ID?.Trim();
+        string id = string.IsNullOrEmpty(registeredId) ? runtimeId : "block:" + registeredId;
+        return new CatalogItem(id, runtimeId, name, categoryId: "Block",
             icon: (tile as Tile)?.sprite, source: source, tags: new[] { "world", "世界物品", "物块" });
     }
 

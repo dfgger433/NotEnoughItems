@@ -54,14 +54,28 @@ namespace NotEnoughItems
             Source = string.IsNullOrWhiteSpace(source) ? (kind == CatalogItemKind.Virtual ? "api" : "native") : source.Trim();
             Qualities = Snapshot(qualities);
             Tags = NormalizeTags(tags);
+            SearchIds = Id;
             SearchText = BuildSearchText(Id, DisplayName, Description, CategoryId, Source, Tags, Qualities);
+        }
+
+        // World tiles are distinct by slot even if two definitions supply the same ID.
+        private readonly string? _runtimeId;
+
+        internal CatalogItem(string id, string runtimeId, string displayName, string categoryId, Sprite? icon,
+            string source, IEnumerable<string> tags)
+            : this(id, displayName, categoryId: categoryId, kind: CatalogItemKind.Virtual, icon: icon, source: source, tags: tags)
+        {
+            if (runtimeId == Id) return;
+            _runtimeId = runtimeId;
+            SearchIds = Id + "\n" + runtimeId;
+            SearchText += " " + runtimeId;
         }
 
         /// <summary>Stable raw ID used by native recipes.</summary>
         public string Id { get; }
         /// <summary>Type-qualified ID used for bookmarks and unambiguous lookups.</summary>
         public string BrowseId => IsVirtual && (Id.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) || Id.StartsWith("quality:", StringComparison.OrdinalIgnoreCase))
-            ? Id : (IsVirtual ? "virtual:" : IsLiquid ? "liquid:" : "item:") + Id;
+            ? Id : (IsVirtual ? "virtual:" : IsLiquid ? "liquid:" : "item:") + (_runtimeId ?? Id);
         /// <summary>Localized display name, when one is available.</summary>
         public string DisplayName { get; }
         /// <summary>Localized or provider-supplied description.</summary>
@@ -89,6 +103,8 @@ namespace NotEnoughItems
         public IReadOnlyList<global::CraftingQuality> Qualities { get; }
         /// <summary>Provider tags associated with the entry.</summary>
         public IReadOnlyList<string> Tags { get; }
+        /// <summary>IDs matched by the &amp; filter, including the runtime block ID when different.</summary>
+        public string SearchIds { get; }
         /// <summary>Pre-combined, case-insensitive search text.</summary>
         public string SearchText { get; }
         /// <summary>True when this entry represents a liquid.</summary>
