@@ -52,12 +52,12 @@ internal static class OrderToolTests
         RecipeIngredient[] Conditions(Formula recipe) => (RecipeIngredient[])T("InputConditions")
             .GetMethod("ForRecipe", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [recipe])!;
         var plain = Recipe("plain", [new("paper"), new("water", isLiquid: true, minimumCondition: .8f)], new RecipeOutput("plain"));
-        Check(Conditions(plain).Length == 0, "Liquids and unrestricted inputs do not add badges to the terminal or amount dialog.");
+        Check(Conditions(plain).Length == 0, "Pattern tooltips omit condition requirements for liquids and unrestricted inputs.");
         var sheet = Recipe("graded-sheet", [new("ore", minimumCondition: .375f)], new RecipeOutput("graded-sheet"));
         var folded = Recipe("folded", [new("graded-sheet"), new("graded-sheet", minimumCondition: .5f), new("graded-sheet", minimumCondition: .8f),
             new("graded-sheet", minimumCondition: .8f), Hammer(.9f)], new RecipeOutput("folded"));
         Check(Conditions(folded).Select(i => (i.MinimumCondition, i.IsCatalyst)).SequenceEqual([(.5f, false), (.8f, false), (.9f, true)]),
-            "The draft lists actual material and tool limits, suppressing identical repeats but not distinct grades.");
+            "Pattern tooltips list material and tool limits, suppressing identical repeats but not distinct grades.");
         foreach (int quantity in new[] { 1, 5 })
         {
             var order = Order(folded, quantity, new() { ["hammer"] = 1 }, sheet);

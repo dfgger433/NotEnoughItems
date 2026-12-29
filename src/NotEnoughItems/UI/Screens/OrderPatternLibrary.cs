@@ -282,6 +282,22 @@ internal sealed partial class NeiWindow
     private string PatternUnavailableDetails(OrderPatternRow row) => L("order.pattern_placeholder", row.OutputId,
         row.Pattern.RecipeId, NativeTooltip.SourceName(row.Pattern.Source));
 
+    private Recipe? _conditionRecipe;
+    private RecipeIngredient[] _orderConditions = Array.Empty<RecipeIngredient>();
+
+    private RecipeIngredient[] OrderConditions(Recipe recipe)
+    {
+        if (!ReferenceEquals(_conditionRecipe, recipe))
+        {
+            _orderConditions = InputConditions.ForRecipe(recipe);
+            _conditionRecipe = recipe;
+        }
+        return _orderConditions;
+    }
+
+    private string OrderConditionDetails(RecipeIngredient[] conditions) => string.Join("\n", conditions.Select(input =>
+        (input.MatchesAny ? RequirementTitle(input) : Display(input.BrowseId)) + "  " + L("recipe.condition", InputConditions.Caption(input)!)));
+
     private void DrawStorageCell(Rect rect, float u, OrderPatternRow row, bool hover, bool management)
     {
         if (!row.IsCraftable)

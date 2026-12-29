@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.20
+
+### English
+
+- The order quantity selector and its output tooltip no longer show material and tool condition requirements. You can still see them in pattern tooltips, the plan list and the plan tree.
+
+### 中文
+
+- 下单选择数量时，不再显示材料和工具的耐久要求，悬停成品图标时也不再提示。仍可在样板提示、计划列表和树图中查看耐久要求。
+
 ## 0.5.19
 
 ### English
