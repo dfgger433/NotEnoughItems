@@ -169,6 +169,7 @@ static int RunTests()
         ("plan previews summarize allocations and connect actual dependencies", PlanPreviewTests.Run),
         ("order terminal validates units, navigation and the confirmed snapshot", OrderTerminalTests.Run),
         ("order planning does not add a cheat permission mode", NeiModeContract),
+        ("Cheat mode stays with the current run and resets before the next one", TogetherCheatSmoke.RunLifetime),
         ("the installed Together binds the directional NEI cheat callbacks and native console input hook", TogetherCheatSmoke.Run),
         ("Together guest spawns stay on the ground, publish after filling and discard failed deliveries", TogetherCheatSmoke.GuestDelivery),
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),

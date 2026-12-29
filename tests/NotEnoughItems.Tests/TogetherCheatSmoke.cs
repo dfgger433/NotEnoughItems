@@ -11,6 +11,75 @@ internal static class TogetherCheatSmoke
     private const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic;
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    internal static void RunLifetime()
+    {
+        var nei = typeof(Catalog).Assembly;
+        var actions = nei.GetType("NotEnoughItems.NeiActions", true)!;
+        var mode = actions.GetProperty("Mode", Static)!;
+        var enabled = actions.GetProperty("Enabled", Static)!;
+        var update = actions.GetMethod("UpdateRun", Static)!;
+        var enter = actions.GetMethod("EnterMode", Static)!;
+        var session = nei.GetType("NotEnoughItems.CheatSession", true)!;
+        var access = nei.GetType("NotEnoughItems.CheatAccess", true)!;
+        var suspend = nei.GetType("NotEnoughItems.TogetherCheats", true)!.GetMethod("Suspend", Static)!;
+        // Stand-ins for identity only: no scene, inventory or live connection is needed.
+        var world = (WorldGeneration)RuntimeHelpers.GetUninitializedObject(typeof(WorldGeneration));
+        var body = (Body)RuntimeHelpers.GetUninitializedObject(typeof(Body));
+        var camera = (PlayerCamera)RuntimeHelpers.GetUninitializedObject(typeof(PlayerCamera));
+        var previous = WorldGeneration.world;
+        var previousCamera = PlayerCamera.main;
+        void Enter(string role)
+        {
+            var binding = Activator.CreateInstance(session, [Enum.Parse(access, role), role == "Offline" ? null : new object()]);
+            enter.Invoke(null, [camera, binding]);
+            Expect(true);
+        }
+        void Expect(bool active)
+        {
+            if (mode.GetValue(null)!.ToString() != (active ? "Cheat" : "Recipe") || (bool)enabled.GetValue(null)! != active ||
+                !active && actions.GetProperty("CanGive", Static)!.GetValue(null) is true)
+                throw new InvalidOperationException($"Expected Cheat mode to be {(active ? "active" : "off")} for this run.");
+        }
+        try
+        {
+            WorldGeneration.world = world;
+            PlayerCamera.main = camera;
+            camera.body = body;
+            Enter("Offline");
+            WorldGeneration.world = null;
+            update.Invoke(null, null); // No NEI window is open to read Mode on the main menu.
+            WorldGeneration.world = world;
+            Expect(false);
+
+            Enter("Offline");
+            suspend.Invoke(null, null);
+            Expect(true);
+            WorldGeneration.world = (WorldGeneration)RuntimeHelpers.GetUninitializedObject(typeof(WorldGeneration));
+            Expect(false);
+
+            Enter("Offline");
+            camera.body = (Body)RuntimeHelpers.GetUninitializedObject(typeof(Body));
+            Expect(false);
+
+            Enter("Offline");
+            enabled.SetValue(null, false);
+            Expect(false);
+
+            Enter("Host");
+            suspend.Invoke(null, null);
+            Expect(false);
+            Enter("GrantedClient");
+            PlayerCamera.main = null;
+            Expect(false);
+        }
+        finally
+        {
+            enabled.SetValue(null, false);
+            PlayerCamera.main = previousCamera;
+            WorldGeneration.world = previous;
+        }
+    }
+
     internal static void Run()
     {
         var nei = typeof(Catalog).Assembly;

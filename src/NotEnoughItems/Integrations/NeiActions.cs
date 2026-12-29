@@ -45,45 +45,53 @@ internal static class NeiActions
     private static WorldGeneration? _enabledWorld;
     private static Body? _enabledBody;
     private static CheatSession _enabledSession;
-    private static LocalMode _mode;
 
-    /// <summary>The two-state NEI mode: recipe browsing or cheat actions.</summary>
-    internal static LocalMode Mode => _mode;
+    /// <summary>Display the mode of the current run, not the last mode selected in a previous run.</summary>
+    internal static LocalMode Mode => Enabled ? LocalMode.Cheat : LocalMode.Recipe;
 
     /// <summary>Whether item-giving shortcuts are active for the current mode.</summary>
-    internal static bool CanGive => _mode == LocalMode.Cheat && GetContext(out _, out _) == null;
+    internal static bool CanGive => Enabled && GetContext(out _, out _) == null;
 
     /// <summary>Whether a cheat mode can be entered. This deliberately excludes opt-in so the UI can explain it.</summary>
     internal static bool CanEnter => GetContext(out _, out _, requireEnabled: false, requireOptIn: false) == null;
 
-    /// <summary>Whether cheat mode is currently enabled.</summary>
+    /// <summary>Cheat mode belongs to the run in which it was explicitly enabled.</summary>
     internal static bool Enabled
     {
-        get => _mode == LocalMode.Cheat;
+        get
+        {
+            if (_enabledSession.Access == CheatAccess.Unavailable) return false;
+            // Check identity, not CanGive: pausing or losing consciousness only blocks actions temporarily.
+            if (ReferenceEquals(_enabledWorld, WorldGeneration.world) && ReferenceEquals(_enabledBody, PlayerCamera.main?.body))
+                return true;
+            ResetMode();
+            return false;
+        }
         set => SetEnabled(value);
+    }
+
+    internal static void UpdateRun()
+    {
+        // Unity can leave destroyed objects in the static fields while returning to the menu.
+        if (Enabled && (!_enabledWorld || !_enabledBody || !PlayerCamera.main)) ResetMode();
     }
 
     internal static void DisableOfflineCheats()
     {
-        if (_enabledSession.Access == CheatAccess.Offline) SetMode(LocalMode.Recipe);
+        if (_enabledSession.Access == CheatAccess.Offline) ResetMode();
     }
 
     internal static void DisableMultiplayerCheats()
     {
-        if (_enabledSession.Access is CheatAccess.Host or CheatAccess.GrantedClient) SetMode(LocalMode.Recipe);
+        if (_enabledSession.Access is CheatAccess.Host or CheatAccess.GrantedClient) ResetMode();
     }
 
     /// <summary>Changes cheat mode for compatibility with existing shutdown/reset paths.</summary>
     internal static bool SetEnabled(bool value)
     {
-        if (!value)
-        {
-            SetMode(LocalMode.Recipe);
-            return true;
-        }
-
-        if (_mode == LocalMode.Recipe && TrySetMode(LocalMode.Cheat)) return true;
-        return Enabled;
+        if (value) return Enabled || TryEnableCheats() == null;
+        ResetMode();
+        return true;
     }
 
     /// <summary>Compatibility property used by existing shutdown/reset callers.</summary>
@@ -96,66 +104,40 @@ internal static class NeiActions
     /// <summary>Cycles Recipe → Cheat, after the explicit local-cheat opt-in check.</summary>
     internal static bool TryCycleMode(out string notice)
     {
-        if (_mode == LocalMode.Cheat)
+        if (Enabled)
         {
-            SetMode(LocalMode.Recipe);
+            ResetMode();
             notice = Text("actions.mode.recipe_notice");
             return true;
         }
-        var blocked = GetContext(out var camera, out var session, requireEnabled: false);
-        if (blocked != null)
-        {
-            SetMode(LocalMode.Recipe);
-            notice = blocked;
-            return false;
-        }
-
-        EnterMode(LocalMode.Cheat, camera, session);
-        notice = Text("actions.mode.cheat_notice");
-        return true;
+        var blocked = TryEnableCheats();
+        notice = blocked ?? Text("actions.mode.cheat_notice");
+        return blocked == null;
     }
 
     internal static string ModeName(LocalMode mode) => mode == LocalMode.Cheat
         ? Text("actions.mode.cheat") : Text("actions.mode.recipe");
 
-    private static void SetMode(LocalMode mode)
+    private static void ResetMode()
     {
-        if (mode == LocalMode.Recipe)
-        {
-            _mode = mode;
-            _enabledWorld = null;
-            _enabledBody = null;
-            _enabledSession = default;
-            return;
-        }
-
-        if (!TrySetMode(mode))
-        {
-            _mode = LocalMode.Recipe;
-            _enabledWorld = null;
-            _enabledBody = null;
-            _enabledSession = default;
-        }
+        _enabledWorld = null;
+        _enabledBody = null;
+        _enabledSession = default;
     }
 
-    private static bool TrySetMode(LocalMode mode)
+    private static string? TryEnableCheats()
     {
-        if (GetContext(out var camera, out var session, requireEnabled: false) != null) return false;
-        EnterMode(mode, camera, session);
-        return true;
+        var blocked = GetContext(out var camera, out var session, requireEnabled: false);
+        if (blocked == null) EnterMode(camera, session);
+        return blocked;
     }
 
-    private static void EnterMode(LocalMode mode, PlayerCamera camera, CheatSession session)
+    private static void EnterMode(PlayerCamera camera, CheatSession session)
     {
-        _mode = mode;
         _enabledWorld = WorldGeneration.world;
         _enabledBody = camera.body;
         _enabledSession = session;
     }
-
-    private static bool SessionMatches(PlayerCamera camera, CheatSession session) =>
-        _enabledWorld == WorldGeneration.world && _enabledBody == camera.body && _enabledSession.Access == session.Access &&
-        ReferenceEquals(_enabledSession.Transport, session.Transport);
 
     // Vanilla has no filled-liquid spawn; preserve NEI's existing bottled-liquid delivery.
     internal static bool UsesVanillaPickup(SpawnMode mode, CatalogItemKind kind) =>
@@ -288,7 +270,7 @@ internal static class NeiActions
     {
         dropped = 0;
         submitted = ivBag = false;
-        if (_mode != LocalMode.Cheat)
+        if (!Enabled)
             return Text("actions.error.cheat_mode_required");
         var blocked = GetContext(out var camera, out var session);
         if (blocked != null) return blocked;
@@ -471,7 +453,7 @@ internal static class NeiActions
         if (button != 0 && button != 1) return false;
         if (shift) return false;
 
-        if (_mode != LocalMode.Cheat)
+        if (!Enabled)
         {
             error = Text("actions.error.cheat_mode_required");
             return true;
@@ -554,7 +536,7 @@ internal static class NeiActions
         camera = PlayerCamera.main;
         var world = WorldGeneration.world;
         session = default;
-        if (requireEnabled && _mode != LocalMode.Cheat)
+        if (requireEnabled && !Enabled)
             return Text("actions.error.select_cheat_mode");
         if (!camera || !world || world.generatingWorld || world.cutsceneActive || PauseHandler.paused ||
             camera.didDeathScreen || camera.selfDestructActive || !camera.body || !camera.body.alive || !camera.body.conscious ||
@@ -566,8 +548,11 @@ internal static class NeiActions
             return Text("actions.error.permission_unverified");
         if (requireOptIn && session.Access == CheatAccess.Offline && Plugin.Instance?.AllowCheats != true)
             return Text("actions.error.opt_in_required");
-        if (requireEnabled && !SessionMatches(camera, session))
+        if (requireEnabled && (_enabledSession.Access != session.Access || !ReferenceEquals(_enabledSession.Transport, session.Transport)))
+        {
+            ResetMode();
             return Text("actions.error.reenter_mode");
+        }
         return null;
     }
 

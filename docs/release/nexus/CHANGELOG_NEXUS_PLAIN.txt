@@ -1,2 +1,2 @@
-Unpinned crafting chain ingredients and tools cycle through all eligible choices, with liquid volumes updated automatically. Chain spawning stops at inventory capacity instead of 64 items and gives the full bill regardless of stock.
-合成链中未指定的原料和工具会轮流显示所有可用候选，液体用量同步换算。合成链刷取不再限于 64 件，背包装不下时停止；整链按完整用量刷取，不扣除已有库存。
+Fixed the wrench and settings still showing Cheat mode after leaving a run even though item spawning was disabled. Re-entering the game now starts in Recipe mode without changing the single-player cheats setting.
+修复退出本局再进入游戏后，扳手和设置仍显示「作弊」却无法刷取物品的问题。重进后恢复「配方」模式，保留「单机作弊」设置。

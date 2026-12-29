@@ -508,6 +508,7 @@ public sealed class Plugin : BaseUnityPlugin
         // Apply between GUI events, never while a control or scroll view is drawing.
         if (_window != null) NeiSkin.SelectPack(TexturePack);
         if (_harmony is { } harmony) TogetherCheats.Update(harmony, Logger);
+        NeiActions.UpdateRun();
         TogetherCraftCapability.Update(Logger);
         if (_window != null) _window.FlushDebugSnapshot();
         ReadInput();

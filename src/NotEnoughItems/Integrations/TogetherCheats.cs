@@ -127,6 +127,9 @@ internal static class TogetherCheats
         if (transport != null && !server && !api.IsClient) transport = null;
         var localPlayer = transport != null ? api.LocalPlayer : null;
         if (ReferenceEquals(transport, _transport) && server == _server && ReferenceEquals(localPlayer, _localPlayer)) return;
+        // Opening a lobby can reuse the offline world and body, but not its cheat opt-in.
+        if (transport != null) NeiActions.Enabled = false;
+        else NeiActions.DisableMultiplayerCheats();
         Grants.SetTransport(server ? transport : null);
         if (transport == null || !server || !ReferenceEquals(transport, _transport)) UnregisterCommand();
         _transport = transport;
@@ -489,6 +492,7 @@ internal static class TogetherCheats
 
     private static void ResetSession()
     {
+        NeiActions.DisableMultiplayerCheats();
         UnregisterCommand();
         Grants.SetTransport(null);
         _transport = _localPlayer = null;

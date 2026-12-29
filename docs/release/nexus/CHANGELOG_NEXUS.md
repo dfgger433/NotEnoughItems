@@ -4,6 +4,16 @@
 
 ---
 
+## 0.5.17
+
+### English
+
+- Fixed the wrench and settings still showing Cheat mode after leaving a run even though item spawning was disabled. Re-entering the game now starts in Recipe mode without changing the single-player cheats setting.
+
+### 中文
+
+- 修复退出本局再进入游戏后，扳手和设置仍显示「作弊」却无法刷取物品的问题。重进后恢复「配方」模式，保留「单机作弊」设置。
+
 ## 0.5.16
 
 ### English
