@@ -45,6 +45,7 @@ internal static class BookmarkParityTests
             RetainedToolsCountOneQualifyingCopy,
             VariantSelectionKeepsSlotsAndTypes,
             ChainRequirementListsAndSwitchesAlternatives,
+            ChainChoicesFollowEligibleSets,
             RequirementBookmarkSelectsCandidateWithoutOpeningRecipes,
             LiquidBookmarkPreviewsRotateWithoutSavingOrChangingChainAllocation,
             BookmarkCandidatePinSurvivesStockRefresh,
@@ -1038,7 +1039,7 @@ internal static class BookmarkParityTests
         select.Invoke(window, [entry, 0, paper]);
         Check((string?)variant.Invoke(entry, [0]) == diluted.BrowseId && (string?)variant.Invoke(entry, [1]) == cloth.BrowseId &&
             variant.Invoke(otherEntry, [0]) == null && variant.Invoke(otherEntry, [1]) == null,
-            "A chain choice only edits the given bookmark and slot, and rejects a candidate of the wrong type.");
+            "With chain mode off, a choice edits only the given bookmark and slot and rejects the wrong type.");
         var plan = Calculate(catalog, Entries(windowType.GetMethod("BalanceEntry", instance)!.Invoke(window, [entry])!));
         Amount(plan, "Inputs", diluted.BrowseId, 400);
         Amount(plan, "Inputs", cloth.BrowseId, 1);
@@ -1051,6 +1052,54 @@ internal static class BookmarkParityTests
             (string?)wheel.Invoke(null, [items, null, paper.BrowseId, -1]) == cloth.BrowseId &&
             wheel.Invoke(null, [items, paper.BrowseId, paper.BrowseId, 1]) == null,
             "Shift+wheel changes the visible material from automatic and can also revert to automatic.");
+    }
+
+    private static void ChainChoicesFollowEligibleSets()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var catalog = new Catalog();
+        var cloth = new CatalogItem("cloth", qualities: [new CraftingQuality("fiber", 2), new CraftingQuality("fabric", 1)]);
+        var silk = new CatalogItem("silk", qualities: [new CraftingQuality("fiber", 3), new CraftingQuality("fabric", 1)]);
+        var straw = new CatalogItem("straw", qualities: [new CraftingQuality("fiber", 1)]);
+        foreach (var item in new[] { cloth, silk, straw }) catalog.RegisterItem(item);
+        var fiber = new RecipeIngredient("", 2, qualityId: "fiber");
+        var first = Recipe("thread", [fiber, new RecipeIngredient("", qualityId: "fabric")], [new RecipeOutput("thread")]);
+        var second = Recipe("weave", [new RecipeIngredient("thread"), fiber, new RecipeIngredient("", qualityId: "fiber"),
+            new RecipeIngredient("", qualityId: "fiber", ignoredItemId: "silk")], [new RecipeOutput("weave")]);
+        catalog.RegisterRecipe(first);
+        catalog.RegisterRecipe(second);
+        var (window, type, book) = CreateLiquidTestWindow(catalog);
+        object Add(ProviderRecipe recipe, string page = "0", string group = "linked") => book.GetType().GetMethod("Add", instance)!
+            .Invoke(book, [page, "recipe/" + recipe.Source + "/" + recipe.Id, 1, group, true, recipe.Outputs[0].BrowseId, true])!;
+        var a = Add(first);
+        var b = Add(second);
+        var otherGroup = Add(first, group: "other");
+        var otherPage = Add(first, page: "other");
+        var select = type.GetMethod("SelectBookmarkVariant", instance)!;
+        string? Pin(object entry, int slot) => (string?)entry.GetType().GetMethod("Variant", instance)!.Invoke(entry, [slot]);
+        select.Invoke(window, [b, 1, silk]);
+        select.Invoke(window, [b, 2, straw]);
+        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "linked"]);
+        select.Invoke(window, [a, 0, cloth]);
+        Check(Pin(a, 0) == cloth.BrowseId && Pin(a, 1) == cloth.BrowseId && Pin(b, 1) == cloth.BrowseId,
+            "A choice replaces prior pins across recipes and matches different requirements with the same eligible items.");
+        Check(Pin(b, 0) == null && Pin(b, 2) == straw.BrowseId && Pin(b, 3) == null &&
+            Pin(otherGroup, 0) == null && Pin(otherPage, 0) == null,
+            "Fixed inputs, supersets, overlapping sets of the same size, other groups and other pages stay independent.");
+
+        var cells = (IEnumerable)type.GetMethod("CellsForBookmark", instance)!.Invoke(window, [b, false, true])!;
+        var cell = cells.Cast<object>().Single(c => Property<int>(c, "Ingredient") == 1);
+        int direction = catalog.GetMatchingItems(fiber)[0] == cloth ? 1 : -1;
+        type.GetMethod("CycleBookmarkVariant", instance)!.Invoke(window, [cell, direction]);
+        Check(Pin(a, 0) == silk.BrowseId && Pin(a, 1) == silk.BrowseId && Pin(b, 1) == silk.BrowseId,
+            "Shift+wheel on a different recipe updates the same chain slots in reverse.");
+        var restored = new BookmarkBook();
+        Check(restored.Load((string)book.GetType().GetMethod("Serialize", instance)!.Invoke(book, [null])!) &&
+            restored.Entries[0].Variant(0) == silk.BrowseId && restored.Entries[0].Variant(1) == silk.BrowseId &&
+            restored.Entries[1].Variant(1) == silk.BrowseId, "All linked selections survive a bookmark reload.");
+        select.Invoke(window, [a, 1, silk]);
+        Check(Pin(a, 1) == null && Pin(a, 0) == silk.BrowseId && Pin(b, 1) == silk.BrowseId,
+            "Returning one slot to automatic is not a material choice and keeps other pins intact.");
     }
 
     private static void RequirementBookmarkSelectsCandidateWithoutOpeningRecipes()

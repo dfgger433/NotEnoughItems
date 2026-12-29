@@ -529,7 +529,7 @@ internal sealed partial class NeiWindow
         if (!TryBookmarkRequirement(cell.Entry, cell.Ingredient, out int slot, out var ingredient)) return false;
         var matches = _catalog.GetMatchingItems(ingredient);
         if (matches.Count == 0) return true;
-        SetBookmarkVariant(cell.Entry, slot,
+        SetBookmarkVariant(cell.Entry, slot, ingredient,
             NextBookmarkVariant(matches, BookmarkVariantId(cell.Entry, slot, ingredient), cell.Id, direction));
         return true;
     }
@@ -547,15 +547,46 @@ internal sealed partial class NeiWindow
         return next < 0 ? null : matches[next].BrowseId;
     }
 
-    private void SetBookmarkVariant(BookmarkBook.Entry entry, int ingredientIndex, string? selection)
+    private void SetBookmarkVariant(BookmarkBook.Entry entry, int slot, RecipeIngredient ingredient, string? selection)
     {
-        if (_book.SetVariant(entry, ingredientIndex, selection)) SaveBookmarks();
+        if (!_book.SetVariant(entry, slot, selection)) return;
+        if (selection != null && _book.IsChainEnabled(entry.Page, entry.Group))
+            SyncChainVariants(entry, slot, ingredient, selection);
+        SaveBookmarks();
+    }
+
+    private void SyncChainVariants(BookmarkBook.Entry source, int slot, RecipeIngredient ingredient, string selection)
+    {
+        var ids = _catalog.GetMatchingItems(ingredient).Select(item => item.BrowseId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (ids.Count < 2 || !ids.Contains(selection)) return;
+
+        // Compare eligible types, not the displayed preview, stock, or property label.
+        EnsureDiagramRevision();
+        foreach (var entry in _book.Page(source.Page))
+        {
+            if (entry.Group != source.Group) continue;
+            if (entry.IsRequirement && entry != source && TryBookmarkRequirement(entry, -1, out _, out var requirement))
+                Sync(entry, 0, _catalog.GetMatchingItems(requirement));
+            if (!entry.IsRecipe || BookmarkedRecipe(entry.Id) is not { } recipe) continue;
+            for (int i = 0; i < recipe.Inputs.Count; i++)
+            {
+                var input = recipe.Inputs[i];
+                if (!input.MatchesAny || input.IsLiquid != ingredient.IsLiquid || (entry == source && i == slot)) continue;
+                Sync(entry, i, DiagramAlternatives(recipe, i, input).Eligible);
+            }
+        }
+
+        void Sync(BookmarkBook.Entry entry, int index, IReadOnlyList<CatalogItem> candidates)
+        {
+            if (ids.SetEquals(candidates.Select(item => item.BrowseId)))
+                _book.SetVariant(entry, index, selection);
+        }
     }
 
     private void SelectBookmarkVariant(BookmarkBook.Entry entry, int ingredientIndex, CatalogItem candidate)
     {
         if (!TryBookmarkRequirement(entry, ingredientIndex, out int slot, out var ingredient) || !ingredient.Matches(candidate)) return;
-        SetBookmarkVariant(entry, slot,
+        SetBookmarkVariant(entry, slot, ingredient,
             SameId(BookmarkVariantId(entry, slot, ingredient), candidate.BrowseId) ? null : candidate.BrowseId);
     }
 

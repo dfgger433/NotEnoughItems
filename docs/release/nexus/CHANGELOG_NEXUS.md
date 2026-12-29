@@ -4,6 +4,16 @@
 
 ---
 
+## 0.9.7
+
+### English
+
+- Choosing a material by clicking a candidate or using Shift + scroll now updates every slot with the same set of choices in that crafting chain. Switching back to automatic selection affects only the current slot.
+
+### 中文
+
+- 在合成链中点击候选物品或用 Shift＋滚轮选材时，所有可选物品完全相同的多选槽位都会改用该物品。切回自动选择只影响当前槽位。
+
 ## 0.9.6
 
 ### English

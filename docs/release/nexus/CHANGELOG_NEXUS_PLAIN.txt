@@ -1,2 +1,2 @@
-Fixed inventory updates occasionally closing the bookmark candidate list or resetting its page while Shift was held. Saved items now keep their last details instead of reverting to the default description when a preview is temporarily unavailable.
-修复长按 Shift 查看书签时，库存刷新偶尔让候选列表消失或跳回首页的问题。带物品数据的书签在预览暂时不可用时会保留上次显示的详情，不再退回默认描述。
+Choosing a material by clicking a candidate or using Shift + scroll now updates every slot with the same set of choices in that crafting chain. Switching back to automatic selection affects only the current slot.
+在合成链中点击候选物品或用 Shift＋滚轮选材时，所有可选物品完全相同的多选槽位都会改用该物品。切回自动选择只影响当前槽位。
