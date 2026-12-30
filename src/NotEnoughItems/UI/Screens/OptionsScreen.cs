@@ -88,7 +88,7 @@ internal sealed partial class NeiWindow
         switch (_optionsTab)
         {
             case OptionsTab.Display:
-                DrawDisplayOptions(row);
+                DrawDisplayOptions(row, display.SlotLabelSize);
                 DrawTexturePackTrigger(display.TexturePack, openMenu == NeiLayout.OptionsDropdown.TexturePack && display.VisibleRows > 0);
                 DrawLanguageTrigger(display.Language, openMenu == NeiLayout.OptionsDropdown.Language && display.VisibleRows > 0);
                 DrawCatalogSortTrigger(display.CatalogSort, openMenu == NeiLayout.OptionsDropdown.CatalogSort && display.VisibleRows > 0);
@@ -114,7 +114,7 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private void DrawDisplayOptions(Rect row)
+    private void DrawDisplayOptions(Rect row, Rect labelRow)
     {
         if (NeiSkin.Checkbox(row, L("options.display.inventory_catalog"), _showInventoryGrid.Value))
             _showInventoryGrid.Value = !_showInventoryGrid.Value;
@@ -134,6 +134,16 @@ internal sealed partial class NeiWindow
             L("options.display.sidebar_scale", scale), TextAnchor.MiddleCenter);
         if (NeiSkin.IconButton(new Rect(row.xMax - 26, row.y, 26, row.height), "add", L("options.display.larger_sidebar"), scale < 1.4f))
             _plugin.Scale = Mathf.Round((scale + .05f) * 100f) / 100f;
+
+        int size = _slotLabelSize.Value;
+        if (NeiSkin.IconButton(new Rect(labelRow.x, labelRow.y, 26, labelRow.height), "remove",
+            L("options.display.smaller_slot_labels"), size > SlotConditionLayout.MinFontSize))
+            _slotLabelSize.Value = size - 1;
+        NeiSkin.Label(new Rect(labelRow.x + 28, labelRow.y, labelRow.width - 56, labelRow.height),
+            L("options.display.slot_label_size", size), TextAnchor.MiddleCenter);
+        if (NeiSkin.IconButton(new Rect(labelRow.xMax - 26, labelRow.y, 26, labelRow.height), "add",
+            L("options.display.larger_slot_labels"), size < SlotConditionLayout.MaxFontSize))
+            _slotLabelSize.Value = size + 1;
     }
 
     internal void CloseOptionMenus()

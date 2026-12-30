@@ -11,6 +11,7 @@ internal static class CatalogQuantityTests
     {
         EditorAndStepper();
         ConfigAndDelivery();
+        SlotLabelSettings();
         CompactLayout();
     }
 
@@ -62,6 +63,42 @@ internal static class CatalogQuantityTests
         }
         finally { File.Delete(path); }
 
+    }
+
+    private static void SlotLabelSettings()
+    {
+        var assembly = typeof(Catalog).Assembly;
+        var skin = assembly.GetType("NotEnoughItems.NeiSkin", throwOnError: true)!;
+        var labels = skin.GetMethod("SlotLabels", InternalStatic)!;
+        var amount = skin.GetMethod("SlotAmount", InternalStatic)!;
+        Check(labels.GetParameters().Length == 7 && amount.GetParameters().Length == 2 &&
+            Nullable.GetUnderlyingType(labels.GetParameters()[2].ParameterType) == amount.GetParameters()[1].ParameterType,
+            "Mods can still patch SlotLabels and call SlotAmount by name with the same quantity.");
+
+        var bind = assembly.GetType("NotEnoughItems.NeiWindow", true)!.GetMethod("BindSlotLabelSize", InternalStatic)!;
+        var current = skin.GetProperty("SlotLabelSize", InternalStatic)!;
+        string path = Path.Combine(AppContext.BaseDirectory, $"nei-slot-size-{Guid.NewGuid():N}.cfg");
+        ConfigEntry<int> Reload() => (ConfigEntry<int>)bind.Invoke(null, [new ConfigFile(path, saveOnInit: false)])!;
+        int Size() => (int)current.GetValue(null)!;
+        int original = Size();
+        try
+        {
+            var setting = Reload();
+            Check(setting.Value == 10 && Size() == 10, "Existing installations keep the original 10-point target.");
+            setting.Value = 12;
+            Check(Size() == 12, "Resizing immediately updates the renderer.");
+            setting = Reload();
+            Check(setting.Value == 12 && Size() == 12, "The display size survives a config reload.");
+            setting.Value = int.MaxValue;
+            Check(Size() == 13, "The largest size stays inside the style cache.");
+            setting.Value = int.MinValue;
+            Check(Size() == 7 && Reload().Value == 7, "Invalid small values are clamped and persisted.");
+        }
+        finally
+        {
+            current.SetValue(null, original);
+            File.Delete(path);
+        }
     }
 
     private static void CompactLayout()

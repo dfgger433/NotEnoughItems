@@ -4,6 +4,16 @@
 
 ---
 
+## 0.12.0
+
+### English
+
+- NEI now adds a thin black outline to volumes (mL), durability percentages and item counts for better contrast on bright icons. Adjust the font under NEI Settings → Display → Slot label size (7 to 13, default 10). NEI remembers your choice and shrinks labels to fit small slots.
+
+### 中文
+
+- NEI 槽位上的液体容量（mL）、耐久百分比和物品数量默认带细黑边，在浅色图标上更清楚。可在「NEI 设置 → 显示 → 槽位字号」调整大小（7～13，默认 10）。设置会自动保存，空间不足时标签仍会缩小以适应槽位。
+
 ## 0.11.7
 
 ### English

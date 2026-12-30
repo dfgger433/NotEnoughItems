@@ -311,7 +311,8 @@ internal sealed partial class NeiWindow
         if (!management) RegisterItemTarget(rect, row.OutputId, null);
         var stock = new SlotQuantity(row.StoredAmount, row.IsLiquid);
         if (row.StoredAmount > 0)
-            OrderTerminalSkin.Badge(rect, u, stock.Fit(value => value.Length <= 5), row.IsLiquid);
+            NeiSkin.ScaledSlotValue(OrderTerminalSkin.Pad(rect, u), stock.Fit(value => value.Length <= 5),
+                5 * u, row.IsLiquid ? TextAnchor.LowerLeft : TextAnchor.LowerRight, bold: true);
         else if (!management) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
         if (!hover) return;
         string info = L("order.stock", stock.FullText) + "\n" + row.Recipe!.Name;

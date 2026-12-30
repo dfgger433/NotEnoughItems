@@ -45,6 +45,7 @@ internal sealed partial class NeiWindow
     private int _selectedRecipeIngredient = -1;
     private int _page, _bookmarkPage;
     private readonly ConfigEntry<int> _spawnAmount;
+    private readonly ConfigEntry<int> _slotLabelSize;
     private readonly ConfigEntry<int> _bookmarkWidth, _catalogWidth, _panelY, _iconSize;
     private readonly ConfigEntry<int> _bookmarkX, _bookmarkY, _catalogX, _catalogY;
     internal (int Bookmark, int Catalog, int Y, int Icon, bool History, int LeftX, int LeftY, int RightX, int RightY) LayoutOptions =>
@@ -146,6 +147,7 @@ internal sealed partial class NeiWindow
         _plugin = plugin;
         _bookmarkStorage = new BookmarkStorage(bookmarkDirectory);
         _showHistory = config.Bind("NotEnoughItems", "HistoryStrip", true, "Show recently inspected items in the catalog.");
+        _slotLabelSize = BindSlotLabelSize(config);
         _showTooltipId = BindTooltipId(config);
         _showTooltipCategory = BindTooltipCategory(config);
         _saveBookmarkItemData = config.Bind("NotEnoughItems", "SaveBookmarkItemData", false,
@@ -178,6 +180,16 @@ internal sealed partial class NeiWindow
 
         ConfigEntry<int> LayoutOption(string key, int defaults, int min, int max, string description) =>
             config.Bind("Layout", key, defaults, new ConfigDescription(description, new AcceptableValueRange<int>(min, max)));
+    }
+
+    private static ConfigEntry<int> BindSlotLabelSize(ConfigFile config)
+    {
+        var size = config.Bind("NotEnoughItems", "SlotLabelSize", SlotConditionLayout.DefaultFontSize,
+            new ConfigDescription("Preferred font size for slot amounts, volumes and condition percentages. Labels shrink to fit.",
+                new AcceptableValueRange<int>(SlotConditionLayout.MinFontSize, SlotConditionLayout.MaxFontSize)));
+        NeiSkin.SlotLabelSize = size.Value;
+        size.SettingChanged += (_, _) => NeiSkin.SlotLabelSize = size.Value;
+        return size;
     }
 
     private string L(string key, params object[] args) => NeiText.Get(key, _plugin.Chinese, args);

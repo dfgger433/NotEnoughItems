@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 
@@ -139,17 +138,14 @@ internal sealed partial class NeiWindow
                     NeiSkin.TreeFrame(icon, symbol, Color.white);
                     if (hit == i) Tip(card.Title, card.Note);
                 }
-                DrawTreeCount(icon, state.Counts[i], z);
+                NeiSkin.ScaledSlotValue(SlotConditionLayout.PlanTreeCount(frame, icon, z), state.Counts[i],
+                    6 * z, TextAnchor.LowerRight);
             }
         }
         finally { GUI.EndGroup(); }
     }
 
-    // GuiCraftingTree uses half-scale, bottom-right white counts and a four-character SI form.
-    // Pick the IMGUI font size in screen units so clipping and pointing stay in the same space.
-    private static readonly Dictionary<int, GUIStyle> TreeCountStyles = new();
-    private static readonly GUIContent TreeCountContent = new();
-
+    // GuiCraftingTree uses a four-character SI form.
     private static string TreeCount(double value)
     {
         string full = value.ToString("0.##", CultureInfo.InvariantCulture);
@@ -165,21 +161,4 @@ internal sealed partial class NeiWindow
         return full;
     }
 
-    private static void DrawTreeCount(Rect icon, string text, float z)
-    {
-        int size = Mathf.Max(1, Mathf.RoundToInt(6 * z));
-        if (!TreeCountStyles.TryGetValue(size, out var style))
-        {
-            style = new GUIStyle { fontSize = size, alignment = TextAnchor.LowerRight, clipping = TextClipping.Overflow };
-            TreeCountStyles.Add(size, style);
-        }
-        TreeCountContent.text = text;
-        var rect = new Rect(icon.x - 3*z, icon.y + 6*z, icon.width + 3*z, 11*z);
-        style.normal.textColor = Color.black;
-        rect.position += new Vector2(.5f*z, .5f*z);
-        style.Draw(rect, TreeCountContent, false, false, false, false);
-        rect.position -= new Vector2(.5f*z, .5f*z);
-        style.normal.textColor = Color.white;
-        style.Draw(rect, TreeCountContent, false, false, false, false);
-    }
 }
