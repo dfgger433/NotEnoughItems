@@ -111,21 +111,21 @@ internal static class NeiSkin
         BookmarkSlotAlert alert = BookmarkSlotAlert.None, string? corner = null, string? toggle = null, bool warning = false)
     {
         if (!CanPaint(rect)) return;
-        if (ingredient is { } input && InputConditions.Caption(input) is { } condition)
+        string? condition = InputConditions.Caption(ingredient);
+        string? badge = ingredient == null ? null : SlotDecoration.For(ingredient).Badge;
+        if (!string.IsNullOrEmpty(badge)) corner = string.IsNullOrEmpty(corner) ? badge : badge + " " + corner;
+        if (condition == corner) condition = null;
+        if (condition != null || !string.IsNullOrEmpty(corner))
         {
             var layout = new SlotConditionLayout(rect, amount.HasValue, !string.IsNullOrEmpty(corner), toggle != null,
-                warning, SlotAlertBorder(alert).HasValue);
-            if (!SlotCaption(layout.Condition, condition, TextAnchor.UpperRight) && input.MinimumCondition > 0)
+                warning, SlotAlertBorder(alert).HasValue, condition != null);
+            if (condition != null && !SlotCaption(layout.Condition, condition, TextAnchor.UpperRight) && ingredient is { MinimumCondition: > 0 } input)
                 SlotCaption(layout.Condition, SlotConditionLayout.Percent(input.MinimumCondition), TextAnchor.UpperRight);
-            SlotCaption(layout.Corner, corner, TextAnchor.UpperLeft, auxiliary: true);
+            SlotCaption(layout.Corner, corner, TextAnchor.UpperLeft);
             SlotCaption(layout.Toggle, toggle, TextAnchor.UpperRight, auxiliary: true);
             rect = layout.AmountSlot;
         }
-        else
-        {
-            if (!string.IsNullOrEmpty(corner)) SlotMarker(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!, TextAnchor.MiddleLeft);
-            if (toggle != null) SlotMarker(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), toggle, TextAnchor.MiddleRight);
-        }
+        else if (toggle != null) SlotMarker(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), toggle, TextAnchor.MiddleRight);
         if (amount is { } quantity) SlotAmount(rect, quantity);
     }
 

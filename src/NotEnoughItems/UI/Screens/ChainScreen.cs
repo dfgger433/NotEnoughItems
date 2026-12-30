@@ -425,7 +425,7 @@ internal sealed partial class NeiWindow
                     if (!chain || !ingredient.UsesCondition || batches == 0)
                         return LiquidInputVolume(ingredient, candidate) * copies ?? amount;
                     if (planned != null && SameId(candidate.BrowseId, planned.ItemId)) return planned.Quantity;
-                    return Math.Max(1, Math.Ceiling(ingredient.ConditionCost(candidate) * batches - 1e-7));
+                    return Math.Max(1, Math.Ceiling(ingredient.GetConditionCost(candidate) * batches - 1e-7));
                 }
             }
             var inputAlert = BookmarkChainStatus.MaterialAlert(assessment);

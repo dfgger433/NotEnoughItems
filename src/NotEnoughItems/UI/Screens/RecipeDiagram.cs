@@ -59,8 +59,9 @@ internal sealed partial class NeiWindow
     private static IEnumerable<T[]> DisplayInputGroups<T>(IEnumerable<T> slots, Func<T, RecipeIngredient?> ingredient, Func<T, int> index) =>
         slots.GroupBy(slot => ingredient(slot) is { MatchesAny: false, IsCatalyst: false } input
             ? (input.BrowseId.ToUpperInvariant(), input.IsLiquid, input.IsLiquid ? 0f : input.MinimumCondition, input.UsesCondition,
-                !input.IsLiquid && input.NoMaxCondition, input.IgnoredItemId.ToUpperInvariant(), -1)
-            : (string.Empty, false, 0f, false, false, string.Empty, index(slot))).Select(group => group.ToArray());
+                !input.IsLiquid && input.NoMaxCondition, input.IgnoredItemId.ToUpperInvariant(), -1,
+                input.ConditionCost, input.ConditionDeltaPercent, input.Badge, input.TooltipExtra)
+            : (string.Empty, false, 0f, false, false, string.Empty, index(slot), (float?)null, (float?)null, null, null)).Select(group => group.ToArray());
 
     private RecipeDiagramPlan BuildRecipeDiagramPlan(Recipe recipe, Rect area)
     {
@@ -128,11 +129,11 @@ internal sealed partial class NeiWindow
                 continue;
             }
             var output = recipe.Outputs[i];
-            string? details = !output.IsLiquid && output.Condition < 1f
+            string? details = !output.IsLiquid && !output.BaseCondition.HasValue && output.Condition < 1f
                 ? L("recipe.condition", output.Condition.ToString("P0", CultureInfo.InvariantCulture))
                 : null;
             ItemSlot(grid.Output(i), output.BrowseId, amount: Amount(output.Amount, output.IsLiquid),
-                fallback: output.DisplayName, clipping: viewport, globalOffset: offset, details: details, diagram: true);
+                fallback: output.DisplayName, clipping: viewport, globalOffset: offset, details: details, diagram: true, output: output);
         }
 
         if (plan.Choices.Count > 0 && TryExpandedInput(recipe, out int expanded, out var requirement))

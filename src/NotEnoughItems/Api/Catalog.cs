@@ -199,7 +199,7 @@ namespace NotEnoughItems
             ItemId = itemId?.Trim() ?? string.Empty;
             Amount = amount;
             IsLiquid = isLiquid;
-            IsCatalyst = isCatalyst;
+            _isCatalyst = isCatalyst;
             MatchesAny = matchesAny || string.IsNullOrWhiteSpace(ItemId);
             QualityId = qualityId?.Trim() ?? string.Empty;
             MinimumCondition = minimumCondition;
@@ -218,38 +218,72 @@ namespace NotEnoughItems
         public float Amount { get; }
         /// <summary>True when ItemId refers to a liquid.</summary>
         public bool IsLiquid { get; }
+        private readonly bool _isCatalyst;
         /// <summary>True when the input is retained rather than consumed.</summary>
-        public bool IsCatalyst { get; }
+        public bool IsCatalyst => _isCatalyst || NativeWear && WearOverride == 0;
         /// <summary>True when any item satisfying QualityId may be used.</summary>
         public bool MatchesAny { get; }
         /// <summary>Optional crafting quality identifier.</summary>
         public string QualityId { get; }
         /// <summary>Minimum condition for a specific item input.</summary>
         public float MinimumCondition { get; }
+        /// <summary>Signed change in percentage points; zero is distinct from unspecified native wear.</summary>
+        public float? ConditionDeltaPercent => _overlay?.ConditionDeltaPercent;
+        /// <summary>Explicit wear fraction per use, independent of the minimum. Zero disables wear.</summary>
+        public float? ConditionCost => _overlay?.ConditionCost;
+        /// <summary>Optional short upper-left caption.</summary>
+        public string? Badge => _overlay?.Badge;
+        /// <summary>Optional additional text for hover and plan cards.</summary>
+        public string? TooltipExtra => _overlay?.TooltipExtra;
+        private RecipeSlotOverlay? _overlay;
+        internal void Apply(RecipeSlotOverlay overlay) => _overlay = overlay.Over(_overlay);
+
+        /// <summary>Decorates a copy of this input, preserving its matching rules.</summary>
+        /// <param name="overlay">Metadata to layer onto this slot.</param>
+        /// <returns>A new ingredient, leaving the original untouched.</returns>
+        public RecipeIngredient WithOverlay(RecipeSlotOverlay overlay)
+        {
+            var copy = (RecipeIngredient)MemberwiseClone();
+            copy.Apply(overlay ?? throw new ArgumentNullException(nameof(overlay)));
+            return copy;
+        }
         /// <summary>Native recipe item ID that is ignored when selecting candidates.</summary>
         public string IgnoredItemId { get; }
         /// <summary>Whether a native non-liquid candidate must be below 99.1% condition.</summary>
         public bool NoMaxCondition { get; internal set; }
         // Native UseItem wears the object even when NEI lists it as a material (e.g. nails).
         // Provider catalysts have no such contract; their minimum is just an eligibility test.
-        internal bool UsesCondition { get; set; }
+        private float? WearOverride => ConditionCost ?? (ConditionDeltaPercent is float delta ? Math.Clamp(-delta / 100f, 0f, 1f) : (float?)null);
+        internal bool NativeWear { get; set; }
+        /// <summary>Whether the planner charges wear rather than only testing condition.</summary>
+        public bool UsesCondition => !IsLiquid && (WearOverride is float cost ? cost > 0 : NativeWear);
 
         internal bool IsPartialMaterial => UsesCondition && IsConsumed && !MatchesAny;
 
         // A draw must fit on one copy. Two 20% scraps cannot supply a single 30% slot.
         internal double UsableCondition(double condition)
         {
+            if (WearOverride is > 0 && !IsLiquid)
+            {
+                // The minimum is checked before each draw. A 60% gate and 20% cost
+                // allow three draws from a full copy, not one or five.
+                double draw = GetConditionCost(null);
+                if (draw <= 0) return 0;
+                double floor = Math.Max(0, MinimumCondition - draw);
+                return Math.Max(0, Math.Floor((condition - floor + 1e-7) / draw)) * draw;
+            }
             if (!IsPartialMaterial) return condition;
-            double cost = ConditionCost(null);
+            double cost = GetConditionCost(null);
             return cost > 0 ? Math.Floor((condition + 1e-7) / cost) * cost : condition;
         }
 
         internal double MaterialCopies(double uses) => IsPartialMaterial && uses > 0
-            ? Math.Ceiling((uses * ConditionCost(null) - 1e-7) / UsableCondition(1)) : uses;
+            ? Math.Ceiling((uses * GetConditionCost(null) - 1e-7) / UsableCondition(1)) : uses;
 
-        internal double ConditionCost(CatalogItem? item)
+        internal double GetConditionCost(CatalogItem? item)
         {
             if (!UsesCondition || IsLiquid) return 0;
+            if (WearOverride is float cost) return (double)(decimal)cost;
             if (!MatchesAny) return MinimumCondition > 0 && MinimumCondition <= 1 ? (double)(decimal)MinimumCondition : 0;
             if (item == null || QualityId.Length == 0 || !(Amount > 0)) return 0;
             // A tool which remains usable at zero never needs a replacement for this slot.
@@ -265,6 +299,7 @@ namespace NotEnoughItems
         internal const float NativeNoMax = .991f;
         internal float? RepairBelow { get; private set; }
         internal bool AcceptsCondition(float condition) => condition >= MinimumCondition &&
+            (IsLiquid || !WearOverride.HasValue || condition >= WearOverride.Value) &&
             (!NoMaxCondition || condition < NativeNoMax) && (!RepairBelow.HasValue || condition < RepairBelow.Value);
 
         internal RecipeIngredient ForRepair(Recipe recipe, float? required = null)
@@ -357,6 +392,26 @@ namespace NotEnoughItems
         public bool IsLiquid { get; }
         /// <summary>Condition of a produced item, when applicable.</summary>
         public float Condition { get; }
+        /// <summary>Configured percentage-point change, even when Condition is clamped.</summary>
+        public float? ConditionDeltaPercent => _overlay?.ConditionDeltaPercent;
+        /// <summary>Condition fraction before the adjustment. Condition remains the actual result.</summary>
+        public float? BaseCondition => _overlay?.BaseCondition;
+        /// <summary>Optional short upper-left caption.</summary>
+        public string? Badge => _overlay?.Badge;
+        /// <summary>Optional additional text for hover and plan cards.</summary>
+        public string? TooltipExtra => _overlay?.TooltipExtra;
+        private RecipeSlotOverlay? _overlay;
+        internal void Apply(RecipeSlotOverlay overlay) => _overlay = overlay.Over(_overlay);
+
+        /// <summary>Decorates a copy of this output without changing its final condition.</summary>
+        /// <param name="overlay">Metadata to layer onto this slot.</param>
+        /// <returns>A new output, leaving the original untouched.</returns>
+        public RecipeOutput WithOverlay(RecipeSlotOverlay overlay)
+        {
+            var copy = (RecipeOutput)MemberwiseClone();
+            copy.Apply(overlay ?? throw new ArgumentNullException(nameof(overlay)));
+            return copy;
+        }
         /// <summary>Optional provider display label.</summary>
         public string DisplayName { get; }
     }
@@ -523,7 +578,7 @@ namespace NotEnoughItems
                         item.ignoredId)
                     {
                         NoMaxCondition = item.noMaxCondition,
-                        UsesCondition = !item.isLiquid && !item.destroyItem
+                        NativeWear = !item.isLiquid && !item.destroyItem
                     });
                 }
             }
@@ -622,6 +677,7 @@ namespace NotEnoughItems
     public sealed class Catalog
     {
         private const string NativeSource = "native";
+        private readonly RecipeOverlays _overlays = new();
         private readonly Dictionary<string, CatalogItem> _providerItems = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, RecipeCategory> _providerCategories = new Dictionary<string, RecipeCategory>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Dictionary<string, Recipe>> _providerRecipes = new Dictionary<string, Dictionary<string, Recipe>>(StringComparer.OrdinalIgnoreCase);
@@ -823,7 +879,19 @@ namespace NotEnoughItems
             Refresh();
         }
 
-        /// <summary>Replaces all category and recipe registrations owned by a source.</summary>
+        /// <summary>Replaces one source's metadata on one native recipe. Applied on the next catalog query.</summary>
+        /// <param name="source">Registration owner, compared case-insensitively.</param>
+        /// <param name="recipe">Exact game recipe reference, independent of list position.</param>
+        /// <param name="output">Optional result metadata. Omit both metadata arguments to remove this layer.</param>
+        /// <param name="inputs">Optional metadata keyed by zero-based normalized input index.</param>
+        public void SetRecipeOverlay(string source, global::Recipe recipe, RecipeSlotOverlay? output = null,
+            IReadOnlyDictionary<int, RecipeSlotOverlay>? inputs = null)
+        {
+            _overlays.Set(NormalizeSource(source), recipe, output, inputs);
+            Invalidate();
+        }
+
+        /// <summary>Replaces all category and recipe registrations and clears overlays owned by a source.</summary>
         public void ReplaceSource(string source, IEnumerable<RecipeCategory> categories, IEnumerable<Recipe> recipes)
         {
             ClearSource(source, false);
@@ -853,7 +921,7 @@ namespace NotEnoughItems
             Refresh();
         }
 
-        /// <summary>Clears all provider categories and recipes owned by a source.</summary>
+        /// <summary>Clears all provider categories, recipes and overlays owned by a source.</summary>
         public void ClearSource(string source)
         {
             ClearSource(source, true);
@@ -1115,6 +1183,7 @@ namespace NotEnoughItems
                 Recipe? recipe = Recipe.FromNative(native, i, _itemsByBrowseId);
                 if (recipe == null)
                     continue;
+                _overlays.Apply(recipe);
                 _recipes.Add(recipe);
                 if (!categoriesById.ContainsKey(recipe.CategoryId))
                     categoriesById[recipe.CategoryId] = new RecipeCategory(recipe.CategoryId, recipe.CategoryId, string.Empty, string.Empty, null, NativeSource);
@@ -1229,6 +1298,7 @@ namespace NotEnoughItems
             foreach (string categoryId in categoryIds)
                 _providerCategories.Remove(categoryId);
             _providerRecipes.Remove(owner);
+            _overlays.Clear(owner);
             if (refresh)
                 Refresh();
         }
@@ -1403,6 +1473,10 @@ namespace NotEnoughItems
         {
             Catalog.RegisterRecipe(recipe);
         }
+
+        /// <inheritdoc cref="NotEnoughItems.Catalog.SetRecipeOverlay"/>
+        public static void SetRecipeOverlay(string source, global::Recipe recipe, RecipeSlotOverlay? output = null,
+            IReadOnlyDictionary<int, RecipeSlotOverlay>? inputs = null) => Catalog.SetRecipeOverlay(source, recipe, output, inputs);
 
         /// <summary>Replaces all registrations from one provider source.</summary>
         public static void ReplaceSource(string source, IEnumerable<RecipeCategory> categories, IEnumerable<Recipe> recipes)

@@ -152,6 +152,7 @@ static int RunTests()
         ("neiadmin matches one exact player or numeric ID and rejects ambiguous names", MultiplayerPlayerSelection),
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
+        ("native overlays follow the original recipe and keep pattern identity", RecipeDisplayApiTests.NativeOverlay),
         ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),
         ("one local pattern library safely replaces per-output files", PatternStorageTests.Run),
         ("bookmark JSON keeps groups together and migrates only the old cfg", BookmarkStorageTests.Run),

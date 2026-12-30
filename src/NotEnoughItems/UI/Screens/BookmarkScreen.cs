@@ -358,7 +358,8 @@ internal sealed partial class NeiWindow
                     selectCandidate: candidates != null && (current.Ingredient >= 0 || current.Entry.IsRequirement)
                         ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
                     candidateSource: CandidateSource.Bookmark, alert: current.Alert, bookmark: current,
-                    itemData: ActiveBookmarkData(current.Entry));
+                    itemData: ActiveBookmarkData(current.Entry), output: current.Ingredient < 0 && current.Entry.ShowRecipe
+                        ? BookmarkedRecipe(current.Entry.Id)?.Outputs.FirstOrDefault(o => SameId(o.BrowseId, current.Id)) : null);
             }
         }
         BookmarkCell? gridTail = null;

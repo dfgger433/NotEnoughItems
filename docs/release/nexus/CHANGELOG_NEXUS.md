@@ -4,6 +4,16 @@
 
 ---
 
+## 0.14.0
+
+### English
+
+- Mods can add durability changes, badges and tooltips to native recipes without new tabs or changes to bookmarks and order patterns. Recipe diagrams, the pattern library and order previews show the configured change even at full durability. The planner now supports separate minimum durability and wear costs.
+
+### 中文
+
+- 其他 Mod 可直接为原生配方添加耐久变化、角标和悬停说明，保留原分类、书签和下单样板。配方图、样板库和下单预览保留耐久封顶前的调整值，规划器支持分别设置最低耐久要求与实际消耗。
+
 ## 0.13.2
 
 ### English

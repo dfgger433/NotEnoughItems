@@ -13,14 +13,14 @@ internal readonly struct SlotConditionLayout
     internal const float AlertSize = 6f;
     internal readonly Rect Condition, Corner, Toggle, AmountSlot;
 
-    internal SlotConditionLayout(Rect slot, bool amount, bool corner, bool toggle, bool warning, bool alert)
+    internal SlotConditionLayout(Rect slot, bool amount, bool corner, bool toggle, bool warning, bool alert, bool condition = true)
     {
         float height = Math.Min(14.5f, Math.Max(0f, slot.height - 2f) / (amount ? 2f : 1f));
         float left = slot.x + 1f + (warning ? 4f : 0f);
         float right = slot.xMax - 1f - (alert ? AlertSize + 1f : 0f);
         float width = Math.Max(0f, right - left);
         float toggleWidth = toggle ? Math.Min(9f, width * .25f) : 0f;
-        float cornerWidth = corner ? Math.Min(27f, (width - toggleWidth) * .4f) : 0f;
+        float cornerWidth = !corner ? 0f : condition ? Math.Min(30f, (width - toggleWidth) * .5f) : width - toggleWidth;
         Corner = new Rect(left, slot.y + 1f, cornerWidth, height);
         Toggle = new Rect(Corner.xMax, Corner.y, toggleWidth, height);
         Condition = new Rect(Toggle.xMax, Corner.y, Math.Max(0f, right - Toggle.xMax), height);
@@ -33,6 +33,9 @@ internal readonly struct SlotConditionLayout
     internal static int ScaledFontSize(float baseline) => Math.Max(1, Mathf.RoundToInt(baseline));
 
     internal static string Percent(float value) => value.ToString("0.##%", CultureInfo.InvariantCulture);
+
+    internal static string? Delta(float? points) => points?.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) is { } value
+        ? value + "%" : null;
 
     internal static (Rect Icon, Rect Caption) PlanMaterial(Rect card, float size)
     {

@@ -66,7 +66,7 @@ internal sealed class CraftConditions
     internal double MaterialCopies(RecipeIngredient input, double uses)
     {
         if (!input.IsPartialMaterial || !_copies.TryGetValue(input.BrowseId, out var copies)) return input.MaterialCopies(uses);
-        double needed = uses * input.ConditionCost(null);
+        double needed = uses * input.GetConditionCost(null);
         int taken = 0;
         foreach (float value in copies)
         {

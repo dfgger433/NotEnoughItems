@@ -1,2 +1,2 @@
-Fixed the 64-item cap on left-clicks and Ctrl+Shift+M in ordinary bookmark groups, including groups created from orders. Spawning uses the saved quantities and stops when the next item will not fit, without dropping excess items on the ground.
-修复普通书签组左键刷取被截到 64 件、整组超过 64 件时无法用 Ctrl+Shift+M 刷取的问题。下单生成的书签组也按保存数量刷取，背包放不下下一件时停止，余量不会掉在地上。
+Mods can add durability changes, badges and tooltips to native recipes without new tabs or changes to bookmarks and order patterns. Recipe diagrams, the pattern library and order previews show the configured change even at full durability. The planner now supports separate minimum durability and wear costs.
+其他 Mod 可直接为原生配方添加耐久变化、角标和悬停说明，保留原分类、书签和下单样板。配方图、样板库和下单预览保留耐久封顶前的调整值，规划器支持分别设置最低耐久要求与实际消耗。

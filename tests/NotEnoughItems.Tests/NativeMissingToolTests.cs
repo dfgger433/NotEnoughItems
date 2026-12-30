@@ -357,6 +357,14 @@ internal static class NativeMissingToolTests
         var provider = new RecipeIngredient("hammer", isCatalyst: true, minimumCondition: .5f);
         Check(Missing(Plan([], Entry("plain", 30, provider))) == 1,
             "A provider minimum condition alone does not imply a durability cost.");
+        var wear = new RecipeIngredient("file", isCatalyst: true, minimumCondition: .6f).WithOverlay(new(-20, conditionCost: .2f));
+        Check(Missing(Plan([], Entry("wear", 3, wear))) == 1 && Missing(Plan([], Entry("wear", 4, wear))) == 2,
+            "A 60% minimum permits three 20% draws from one full tool.");
+        Check(Missing(Plan([], Entry("first", 1, wear), Entry("second", 2, wear))) == 1,
+            "One draw leaves 80% actual condition for subsequent steps, even with a 60% minimum.");
+        Check(Missing(Plan([], Entry("gate", 30, wear.WithOverlay(new(conditionCost: 0))))) == 1 &&
+            Missing(Plan([], Entry("gate", 30, nails.WithOverlay(new(0))))) == 1,
+            "Explicit zero takes precedence over a negative delta and a check-only native material is retained.");
         var original = Recipes.recipes;
         try
         {

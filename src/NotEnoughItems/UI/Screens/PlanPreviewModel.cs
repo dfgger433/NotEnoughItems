@@ -12,6 +12,7 @@ internal sealed class PlanPreviewModel
     {
         internal BookmarkChainBalanceAmount Amount { get; } = amount;
         internal string? Condition { get; set; }
+        internal SlotDecoration Decoration { get; set; }
         internal double Stored, Craft, Missing, Startup;
     }
 
@@ -26,6 +27,7 @@ internal sealed class PlanPreviewModel
         internal int Step { get; } = step;
         internal bool Goal => Parent < 0;
         internal string? Condition { get; set; }
+        internal SlotDecoration Decoration { get; set; }
         internal bool HasChildren { get; set; }
         internal bool HasMissing { get; set; }
         internal BookmarkSlotAlert Alert { get; set; } = kind == Kind.Missing ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None;
@@ -76,18 +78,28 @@ internal sealed class PlanPreviewModel
         {
             foreach (var missing in plan.Missing.Where(row => row.IsCatalyst || !plan.Produces(row.ItemId))) Row(missing).Missing += missing.Quantity;
         }
-        foreach (var output in plan.Steps.SelectMany(step => step.Outputs))
+        foreach (var step in plan.Steps)
+        foreach (var output in step.Outputs)
         {
             assignedTools.TryGetValue(output.ItemId, out double retained);
             double reserved = Math.Min(output.Quantity, retained);
             if (reserved > 0) assignedTools[output.ItemId] = retained - reserved;
-            if (output.Quantity > reserved) Row(output).Craft += output.Quantity - reserved;
+            if (output.Quantity > reserved)
+            {
+                var row = Row(output);
+                row.Craft += output.Quantity - reserved;
+                row.Decoration = row.Decoration.Merge(SlotDecoration.Output(step.Recipe, output.ItemId));
+            }
         }
         // A fully crafted intermediate has only an output row in the bill. Read its limits
         // from the consuming slots, preserving distinct requirements without splitting allocations.
         foreach (var group in plan.Steps.SelectMany(step => step.Inputs)
             .GroupBy(a => (a.BillItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst)))
-            if (buckets.TryGetValue(group.Key, out var row)) row.Condition = InputConditions.Summary(group);
+            if (buckets.TryGetValue(group.Key, out var row))
+            {
+                row.Condition = InputConditions.Summary(group);
+                row.Decoration = SlotDecoration.Inputs(group).Merge(row.Decoration);
+            }
         return buckets.Values
             .Where(row => row.Stored > Epsilon || row.Craft > Epsilon || row.Missing > Epsilon || row.Startup > Epsilon)
             .OrderByDescending(row => row.Missing > Epsilon)
@@ -157,6 +169,9 @@ internal sealed class PlanPreviewModel
             if (units <= Epsilon || status.ForEntry(entry) is not { } source) return;
             nodes[parent].Craft += units;
             int operation = Add(Kind.Craft, nodes[parent].Amount, parent, units, entry);
+            var decoration = SlotDecoration.Output(source.Step.Recipe, nodes[parent].Amount.ItemId);
+            nodes[operation].Decoration = decoration;
+            nodes[parent].Decoration = nodes[parent].Decoration.Merge(decoration);
             if (!source.CanComplete)
             {
                 nodes[operation].HasMissing = true;
@@ -196,6 +211,7 @@ internal sealed class PlanPreviewModel
                     if (stored + missing + planned <= Epsilon) continue;
                     int request = Add(Kind.Request, first, operation, stored + missing + planned);
                     nodes[request].Condition = InputConditions.Summary(group);
+                    nodes[request].Decoration = SlotDecoration.Inputs(group);
                     AddExternal(request, stored, missing);
                     foreach (var source in links[(step.EntryIndex, group.Key.Id)].Where(e => e.IsCatalyst == group.Key.IsCatalyst)
                         .GroupBy(e => e.ProducerEntryIndex!.Value))

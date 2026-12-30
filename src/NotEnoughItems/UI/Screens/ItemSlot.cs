@@ -14,11 +14,15 @@ internal sealed partial class NeiWindow
         IReadOnlyList<CatalogItem>? candidates = null, string? candidateRequirement = null, bool iconOnly = false,
         RecipeIngredient? requirementIngredient = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, BookmarkCell? bookmark = null,
-        BookmarkItemData? itemData = null)
+        BookmarkItemData? itemData = null, RecipeOutput? output = null)
     {
         _catalog.TryGetItem(id, out var item);
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
         var result = recipeBookmark?.Outputs.FirstOrDefault();
+        output ??= result;
+        var decoration = output == null ? default : SlotDecoration.For(output);
+        if (!string.IsNullOrEmpty(decoration.Badge))
+            corner = string.IsNullOrEmpty(corner) ? decoration.Badge : decoration.Badge + " " + corner;
         if (result != null) _catalog.TryGetItem(result.BrowseId, out item);
         bool missingBookmark = bookmark?.IsMissingItem == true;
         string title;
@@ -67,7 +71,7 @@ internal sealed partial class NeiWindow
                     if (!_orderMode && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
                         details += "\n" + L("bookmark.help.order_favorite");
                 }
-                ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
+                ItemHover(absolute, title, item, SlotDecoration.Append(details, decoration.Details), candidates, candidateRequirement, selectCandidate, candidateSource,
                     requirementIngredient, amount?.LiquidVolume, itemData: itemData, previewOnly: previewOnly);
             }
         }

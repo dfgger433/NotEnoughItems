@@ -8,10 +8,11 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private sealed class PlanCard(BookmarkChainBalanceAmount amount, string title, string note,
-        string[] lines, BookmarkSlotAlert alert, string search = "", string? condition = null)
+        string[] lines, BookmarkSlotAlert alert, string search = "", string? condition = null, SlotDecoration decoration = default)
     {
         internal readonly BookmarkChainBalanceAmount Amount = amount;
-        internal readonly string Title = title, Note = note, Search = title + "\n" + amount.ItemId + "\n" + search;
+        internal readonly string Title = title, Note = SlotDecoration.Append(note, decoration.Details)!, Search = title + "\n" + amount.ItemId + "\n" + search;
+        internal readonly string? Badge = decoration.Badge;
         internal readonly string[] Lines = lines;
         internal readonly string? Condition = condition;
         internal readonly BookmarkSlotAlert Alert = alert;
@@ -116,7 +117,7 @@ internal sealed partial class NeiWindow
             if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
             var alert = row.Missing > 1e-7 ? BookmarkSlotAlert.Missing :
                 row.Startup > 1e-7 ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.None;
-            return new PlanCard(a, TreeName(a), note, lines, alert, note, row.Condition ?? InputConditions.Caption(a.Ingredient));
+            return new PlanCard(a, TreeName(a), note, lines, alert, note, row.Condition ?? InputConditions.Caption(a.Ingredient), row.Decoration);
         }).ToArray();
         state.Nodes = state.Model.Nodes.Select(node =>
         {
@@ -127,7 +128,7 @@ internal sealed partial class NeiWindow
             {
                 var row = PreviewStepRow(state.Model.Status, source);
                 return new PlanCard(a, row.Title, row.Note + "\n" + name + "  ×" + units,
-                    Array.Empty<string>(), node.Alert, L("plan.view.craft", units));
+                    Array.Empty<string>(), node.Alert, L("plan.view.craft", units), decoration: node.Decoration);
             }
             if (role != PlanPreviewModel.Kind.Request)
                 return new PlanCard(a, L(role == PlanPreviewModel.Kind.Missing ? "plan.view.missing" : "plan.view.stored", units), name,
@@ -136,7 +137,7 @@ internal sealed partial class NeiWindow
             var lines = PlanAmounts(a, node.Stored, node.Craft, node.Missing);
             string note = string.Join("\n", new[] { quantity }.Concat(lines));
             if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
-            return new PlanCard(a, name, note, lines, node.Alert, condition: node.Condition ?? InputConditions.Caption(a.Ingredient));
+            return new PlanCard(a, name, note, lines, node.Alert, condition: node.Condition ?? InputConditions.Caption(a.Ingredient), decoration: node.Decoration);
         }).ToArray();
         state.Counts = state.Model.Nodes.Select(node => TreeCount(node.Role == PlanPreviewModel.Kind.Craft &&
             state.Model.Status.ForEntry(node.Step) is { } source ? source.Step.Batches : node.Quantity)).ToArray();
@@ -234,6 +235,7 @@ internal sealed partial class NeiWindow
                 bool concrete = _catalog.TryGetItem(amount.ItemId, out var item);
                 DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, card.Title,
                     amount.Ingredient, liquid: amount.IsLiquid);
+                if (!string.IsNullOrEmpty(card.Badge)) NeiSkin.SlotLabels(icon, null, alert: card.Alert, corner: card.Badge);
                 float y = rect.center.y - (card.Lines.Length + 1) * 7.5f;
                 NeiSkin.Label(new Rect(rect.x + 4, y, textWidth, 16), card.Title);
                 for (int line = 0; line < card.Lines.Length; line++)
@@ -258,7 +260,7 @@ internal sealed partial class NeiWindow
     {
         var ingredient = card.Amount.Ingredient;
         string? summary = card.Condition != InputConditions.Caption(ingredient) ? card.Condition : null;
-        ItemHover(hit, card.Title, item, card.Note, ingredient: ingredient, conditionSummary: summary);
+        ItemHover(hit, card.Title, item, card.Note, ingredient: ingredient, conditionSummary: summary, includeDecoration: false);
     }
 
     private static void DrawPlanScrollbar(Rect viewport, TerminalScrollGeometry bar, float step, PlanPreviewState state)

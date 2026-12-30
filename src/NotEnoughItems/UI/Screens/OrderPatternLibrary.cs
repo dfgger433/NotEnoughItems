@@ -292,7 +292,11 @@ internal sealed partial class NeiWindow
     }
 
     private string OrderConditionDetails(RecipeIngredient[] conditions) => string.Join("\n", conditions.Select(input =>
-        (input.MatchesAny ? RequirementTitle(input) : Display(input.BrowseId)) + "  " + L("recipe.condition", InputConditions.Caption(input)!)));
+    {
+        string? limit = InputConditions.Caption(input) is { } caption ? L("recipe.condition", caption) : null;
+        return (input.MatchesAny ? RequirementTitle(input) : Display(input.BrowseId)) + "  " +
+            SlotDecoration.Append(limit, SlotDecoration.For(input).Details);
+    }));
 
     private void DrawStorageCell(Rect rect, float u, OrderPatternRow row, bool hover, bool management)
     {
@@ -304,6 +308,8 @@ internal sealed partial class NeiWindow
         }
         _catalog.TryGetItem(row.OutputId, out var item);
         DrawItemSprite(OrderTerminalSkin.Pad(rect, 3 * u), row.OutputId, item, row.DisplayName, liquid: row.IsLiquid);
+        var decoration = SlotDecoration.Output(row.Recipe!, row.OutputId);
+        if (!string.IsNullOrEmpty(decoration.Badge)) NeiSkin.SlotLabels(rect, null, corner: decoration.Badge);
         if (!management) RegisterItemTarget(rect, row.OutputId, null);
         var stock = new SlotQuantity(row.StoredAmount, row.IsLiquid);
         if (row.StoredAmount > 0)
@@ -312,6 +318,7 @@ internal sealed partial class NeiWindow
         else if (!management) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
         if (!hover) return;
         string info = L("order.stock", stock.FullText) + "\n" + row.Recipe!.Name;
+        if (!string.IsNullOrEmpty(decoration.Details)) info += "\n" + decoration.Details;
         var conditions = OrderConditions(row.Recipe);
         if (conditions.Length > 0) info += "\n" + OrderConditionDetails(conditions);
         info += "\n" + L(management ? "order.manage_cell_hint" : "order.cell_hint");
@@ -430,6 +437,6 @@ internal sealed partial class NeiWindow
         }
         NeiSkin.RecipeArrow(arrow);
         var output = recipe.Outputs.FirstOrDefault(o => SameId(o.BrowseId, id));
-        ItemSlot(outputRect, id, amount: output == null ? null : Amount(output.Amount, output.IsLiquid), diagram: true, interactive: false);
+        ItemSlot(outputRect, id, amount: output == null ? null : Amount(output.Amount, output.IsLiquid), diagram: true, interactive: false, output: output);
     }
 }

@@ -609,10 +609,10 @@ internal static class BookmarkChainBalance
                         if (requirement)
                         {
                             var alternatives = Matches(ingredient);
-                            choice = alternatives.OrderBy(ingredient.ConditionCost).FirstOrDefault();
+                            choice = alternatives.OrderBy(ingredient.GetConditionCost).FirstOrDefault();
                             if (alternatives.Length == 1) input.OnlyCandidate = choice!.BrowseId;
                         }
-                        input.Wear = ingredient.ConditionCost(choice);
+                        input.Wear = ingredient.GetConditionCost(choice);
                     }
                     if (_producers.TryGetValue(key, out var outputs))
                     {
@@ -957,7 +957,11 @@ internal static class BookmarkChainBalance
                     double needed = input.Wear * input.Owner.Batches;
                     var lots = new List<ConditionLot>();
                     bool Usable(Output output) => Allows(input, output) && !WouldCycle(output.Owner, input.Owner);
-                    double Copies(double capacity = 1) => Math.Ceiling((needed - Epsilon) / input.Ingredient.UsableCondition(capacity));
+                    double Copies(double capacity = 1)
+                    {
+                        var usable = input.Ingredient.UsableCondition(capacity);
+                        return usable > 0 ? Math.Ceiling((needed - Epsilon) / usable) : 0;
+                    }
 
                     foreach (var copy in partials)
                     {
@@ -965,6 +969,7 @@ internal static class BookmarkChainBalance
                         if (copy.Left <= Epsilon || !input.Ingredient.AcceptsCondition((float)copy.Left) ||
                             copy.Output != null && !Usable(copy.Output)) continue;
                         double use = Math.Min(input.Ingredient.UsableCondition(copy.Left), needed);
+                        if (use <= Epsilon) continue;
                         copy.Left -= use;
                         needed -= use;
                         lots.Add(copy.Lot);
@@ -1010,13 +1015,15 @@ internal static class BookmarkChainBalance
                     void Spend(double count, double capacity, Output? output, bool fromStock, bool missing = false)
                     {
                         if (count <= 0 || !(capacity > 0)) return;
-                        double left = count * input.Ingredient.UsableCondition(capacity) - needed;
+                        double usable = input.Ingredient.UsableCondition(capacity);
+                        double left = count * usable - needed;
                         needed = Math.Max(0, -left);
                         if (!tool && output == null) accumulate(input.IsRequirement ? representative : input, count, missing ? 0 : count);
                         if (left > Epsilon)
                         {
                             var last = new ConditionLot(1, !missing, output != null);
-                            partials.Add(new(last, left, output, fromStock));
+                            // Carry the physical remainder, not only the wear allowed above this slot's minimum.
+                            partials.Add(new(last, capacity - usable + left, output, fromStock));
                             lots.Add(last);
                             Link(last, output, fromStock);
                             count--;

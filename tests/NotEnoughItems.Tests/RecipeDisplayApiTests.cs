@@ -106,6 +106,55 @@ internal static class RecipeDisplayApiTests
         }
     }
 
+    internal static void NativeOverlay()
+    {
+        var original = Recipes.recipes;
+        var native = new global::Recipe { index = 0, items = [new RecipeItem(.6f)
+            { specific = true, specificId = "test.file", destroyItem = false }],
+            result = new RecipeResult { id = "test.plate", amount = 1, resultCondition = 1 } };
+        var other = new global::Recipe { index = 1, items = [], result = native.result };
+        try
+        {
+            Recipes.recipes = [native, other];
+            RecipeApi.Refresh();
+            var catalog = RecipeApi.Catalog;
+            Row Current() => catalog.GetRecipesProducing(Product).Single(r => r.NativeRecipe == native);
+            var before = Current();
+            var pattern = new RecipePattern(Product, before.Source, before.Id, RecipePattern.Fingerprint(before));
+            var slots = new Dictionary<int, RecipeSlotOverlay> { [0] = new(-20, conditionCost: .2f, tooltipExtra: "file wear") };
+            RecipeApi.SetRecipeOverlay(Owner, native, new(20, .9f, badge: "+20%", tooltipExtra: "polished"), slots);
+            slots.Clear();
+            var row = Current();
+            Check(row.IsNative && row.NativeIndex == 0 && row.Id == before.Id && row.Source == before.Source &&
+                row.CategoryId == before.CategoryId && pattern.Resolve(catalog) == row && catalog.GetRecipesUsing("test.file").Single() == row,
+                "Existing encoded patterns, producer and usage indexes must resolve the same native row.");
+            Check(row.Outputs.Single() is { Condition: 1, ConditionDeltaPercent: 20, BaseCondition: .9f, Badge: "+20%", TooltipExtra: "polished" } &&
+                row.Inputs.Single() is { MinimumCondition: .6f, ConditionDeltaPercent: -20, ConditionCost: .2f, UsesCondition: true } &&
+                before.Outputs.Single().Badge == null && catalog.GetRecipesProducing(Product).Count == 2 &&
+                catalog.Recipes.Single(r => r.NativeRecipe == other).Outputs[0].Badge == null,
+                "Preserve the pre-clamp change without touching the previous snapshot or another producer.");
+            using var window = new Inspector();
+            Check(Rows(window.Methods().Single()).Count == 2, "Decorations must not introduce a method tab.");
+            Recipes.recipes.Reverse();
+            RecipeApi.SetRecipeOverlay(Other, native, new(badge: "other"));
+            Check(Current().NativeIndex == 1 && Current().Outputs.Single() is { Badge: "other", BaseCondition: .9f },
+                "Follow the reference and merge only supplied fields.");
+            RecipeApi.ClearSource(Other.ToUpperInvariant());
+            Check(Current().Outputs.Single().Badge == "+20%", "Clearing the top layer restores the earlier source.");
+            RecipeApi.SetRecipeOverlay(Owner, native, inputs: new Dictionary<int, RecipeSlotOverlay> { [0] = new(0) });
+            Check(!Current().Inputs.Single().UsesCondition && Current().Outputs.Single().Badge == null, "Replace the entire owner layer.");
+            RecipeApi.ReplaceSource(Owner, [], []);
+            Check(Current().Inputs.Single() is { UsesCondition: true, ConditionDeltaPercent: null } && pattern.Resolve(catalog) == Current(),
+                "Restore original native billing on source replacement.");
+        }
+        finally
+        {
+            Recipes.recipes = original;
+            RecipeApi.ClearSource(Owner);
+            RecipeApi.ClearSource(Other);
+        }
+    }
+
     internal static void AtomicReplacement()
     {
         using var window = new Inspector();

@@ -26,7 +26,8 @@ internal static class PlanPreviewTests
 
     internal static void Run()
     {
-        var gear = new ProviderRecipe("preview-gear", "work", [new RecipeIngredient("ingot", 2)], [new RecipeOutput("gear")]);
+        var gear = new ProviderRecipe("preview-gear", "work", [new RecipeIngredient("ingot", 2).WithOverlay(new(badge: "A", tooltipExtra: "grade A"))],
+            [new RecipeOutput("gear").WithOverlay(new(20, .9f, tooltipExtra: "polished"))]);
         var smelt = new ProviderRecipe("preview-smelt", "work", [new RecipeIngredient("ore", 2)], [new RecipeOutput("ingot", 3)]);
         var entries = Of("BookmarkChainBalanceEntry", New("BookmarkChainBalanceEntry", "item:gear", 1, gear, false, null),
             New("BookmarkChainBalanceEntry", "item:ingot", 1, smelt, false, null));
@@ -35,6 +36,14 @@ internal static class PlanPreviewTests
             [new Catalog(), entries, new Dictionary<string, int> { ["item:ingot"] = ingots }, null]), null);
 
         var full = WithStock(2);
+        foreach (var rows in new[] { Rows(full, "Materials"), Rows(full, "Nodes").Where(n => Role(n) == "Request").ToArray() })
+        {
+            var result = Prop<object>(rows.Single(r => Id(r) == "item:gear"), "Decoration");
+            var input = Prop<object>(rows.Single(r => Id(r) == "item:ingot"), "Decoration");
+            Check(Prop<string>(result, "Badge") == "+20%" && Prop<string>(result, "Details") == "90% → 100% (+20%)\npolished" &&
+                Prop<string>(input, "Badge") == "A" && Prop<string>(input, "Details").Contains("grade A"),
+                "List and tree must retain the selected output's configured change and the consuming slot's note.");
+        }
         Check(Rows(full, "Materials").Select(Id).ToHashSet().SetEquals(["item:gear", "item:ingot"]), "Covered ingots remove the ore row.");
         var ingot = Rows(full, "Materials").Single(row => Id(row) == "item:ingot");
         Check(Count(ingot, "Stored") == 2 && Count(ingot, "Craft") == 0 && Count(ingot, "Missing") == 0, "Only allocated stock supplies the covered input.");

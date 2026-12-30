@@ -43,9 +43,11 @@ internal sealed partial class NeiWindow
     private static bool ItemDetailsHeld => Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
         KeyBinds.GetBind("expanddesc") != KeyCode.None && Input.GetKey(KeyBinds.GetBind("expanddesc"));
 
-    private string? ConditionDetails(string? details, RecipeIngredient? input)
+    private string? ConditionDetails(string? details, RecipeIngredient? input, bool includeDecoration = true)
     {
-        if (input == null || input.IsLiquid) return details;
+        if (input == null) return details;
+        if (includeDecoration) details = SlotDecoration.Append(details, SlotDecoration.For(input).Details);
+        if (input.IsLiquid) return details;
         void Append(string line) => details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
         if (input.MinimumCondition > 0)
             Append(L("recipe.minimum_condition", SlotConditionLayout.Percent(input.MinimumCondition)));
@@ -100,9 +102,9 @@ internal sealed partial class NeiWindow
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null,
-        string? conditionSummary = null, BookmarkItemData? itemData = null, bool previewOnly = false)
+        string? conditionSummary = null, BookmarkItemData? itemData = null, bool previewOnly = false, bool includeDecoration = true)
     {
-        details = conditionSummary == null ? ConditionDetails(details, ingredient) : details + "\n" + L("recipe.condition", conditionSummary);
+        details = conditionSummary == null ? ConditionDetails(details, ingredient, includeDecoration) : details + "\n" + L("recipe.condition", conditionSummary);
         if (PropertyQuery(ingredient) != null)
         {
             string key = _plugin.RecipeKey;
