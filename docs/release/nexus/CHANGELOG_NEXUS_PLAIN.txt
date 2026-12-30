@@ -1,2 +1,2 @@
-Pressing U now shows recipes that consume the item as a specific ingredient first. Recipes that only use it as a tool or match a quality or tag follow. Both groups keep their original order.
-按 U 查询用途时，优先显示将该物品作为普通材料消耗的配方。仅用作工具或仅匹配性质、标签的配方排在后面，各组内保持原有顺序。
+Fixed collapsed bookmark groups showing only the first row. Groups created from order plans still start collapsed. Like manual groups, they show one bookmark per row in Queue and wrap to the available width in Grid.
+修复书签组收起后只显示第一行的问题。从下单计划新建的书签组仍默认收起，和手动分组一样，队列逐项显示，网格按宽度自动换行。

@@ -180,43 +180,36 @@ internal sealed partial class NeiWindow
             int end = start + 1;
             while (end < entries.Length && entries[end].Group == group) end++;
 
-            if (_book.IsCollapsed(_group, group))
+            bool collapsed = _book.IsCollapsed(_group, group);
+            bool chain = _book.IsChainEnabled(_group, group);
+            bool compact = _book.IsCompact(_group, group);
+            bool pack = BookmarkBoardPaging.CanPackBookmarkRow(compact, group);
+            BookmarkRow? row = null;
+            BookmarkCell? fallback = null;
+            for (int i = start; i < end; i++)
             {
-                var row = new BookmarkRow(group);
-                var products = entries.Skip(start).Take(end - start)
-                    .SelectMany(entry => CellsForBookmark(entry, compact: false))
-                    .Where(cell => cell.Ingredient < 0);
-                if (_book.IsChainEnabled(_group, group))
-                    row.Cells.AddRange(products.Where(cell => !cell.Entry.IsRecipe || cell.IsNetProduct || cell.IsMissingItem).Take(columns));
-                else
-                    row.Cells.AddRange(products.Take(columns));
-                // Keep a handle available for a fully balanced cycle, a zero target, or a missing recipe.
-                if (row.Cells.Count == 0) row.Cells.Add(products.First());
-                result.Add(row);
-            }
-            else
-            {
-                bool compact = _book.IsCompact(_group, group);
-                bool pack = BookmarkBoardPaging.CanPackBookmarkRow(compact, group);
-                BookmarkRow? row = null;
-                for (int i = start; i < end; i++)
+                var entry = entries[i];
+                if (hidden.Contains(entry)) continue;
+                // Folding filters products, but leaves the queue/grid layout and wrapping alone.
+                bool primaryOnly = !collapsed && (compact || (entry.IsRecipeCollapsed && chain));
+                foreach (var cell in CellsForBookmark(entry, primaryOnly))
                 {
-                    var entry = entries[i];
-                    if (hidden.Contains(entry)) continue;
-                    if (!pack) row = null;
-                    bool foldedRecipe = entry.IsRecipeCollapsed && _book.IsChainEnabled(_group, group);
-                    var cells = CellsForBookmark(entry, compact || foldedRecipe);
-                    foreach (var cell in cells)
+                    if (collapsed)
                     {
-                        if (row == null || row.Cells.Count >= columns)
-                        {
-                            row = new BookmarkRow(group);
-                            result.Add(row);
-                        }
-                        row.Cells.Add(cell);
+                        if (cell.Ingredient >= 0) continue;
+                        fallback ??= cell;
+                        if (chain && entry.IsRecipe && !cell.IsNetProduct && !cell.IsMissingItem) continue;
                     }
+                    if (row == null || row.Cells.Count >= columns || (!pack && row.Cells[^1].Entry != entry))
+                    {
+                        row = new BookmarkRow(group);
+                        result.Add(row);
+                    }
+                    row.Cells.Add(cell);
                 }
             }
+            // A fully balanced cycle or a zero target still needs a handle to reopen the group.
+            if (row == null && fallback != null) result.Add(new BookmarkRow(group) { Cells = { fallback } });
             start = end;
         }
         return result;

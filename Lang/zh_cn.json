@@ -540,7 +540,7 @@
   "help.basics.overlay_heading": "界面开关与物品丢弃",
   "help.basics.search_body": "• 按 Ctrl+F 聚焦搜索框，右键清空。支持 @来源、$类别、#描述、&ID、-排除、\"短语\" 及 | 备选词（安装 JUC 时支持拼音）。\n• 搜索框右侧数量（1–64）用于作弊左键刷取、带数量收藏与步进调整，不会改写已保存的书签。",
   "help.basics.search_heading": "目录搜索与数量框",
-  "help.bookmarks.group_body": "• 在书签左侧边栏拖动框选，或把书签拖到另一项上创建分组；左／右键拖动括号可扩大或缩小范围，Shift+拖动调整顺序。\n• 左键括号切换队列／网格，Ctrl+左键折叠为单行摘要；对已分组书签或括号按 Alt+左键解散分组并保留书签。对未分组书签按 Alt+左键可展开已折叠的栏目或折叠配方；对组内配方按 Shift+Alt+左键折叠或展开。Ctrl+右键括号也可解散分组。\n• Ctrl+滚轮调整数量或目标批数（再按住 Alt 按选定件数步进）。",
+  "help.bookmarks.group_body": "• 在书签左侧边栏拖动框选，或把书签拖到另一项上创建分组；左／右键拖动括号可扩大或缩小范围，Shift+拖动调整顺序。\n• 左键括号切换队列／网格，Ctrl+左键折叠或展开书签组，保留当前布局。对已分组书签或括号按 Alt+左键解散分组并保留书签。对未分组书签按 Alt+左键可展开已折叠的栏目或折叠配方；对组内配方按 Shift+Alt+左键折叠或展开。Ctrl+右键括号也可解散分组。\n• Ctrl+滚轮调整数量或目标批数（再按住 Alt 按选定件数步进）。",
   "help.bookmarks.group_heading": "分组、视图与数量调整",
   "help.bookmarks.pages_body": "• 点击左栏底部页名可创建、切换或删除自建书签页（默认页保留）。\n• 对条目、括号或上方页码按 Ctrl+C 复制，Ctrl+V 粘贴到当前页；Ctrl+L（或 Ctrl+Shift+L 连同配方）导出可分享文本。",
   "help.bookmarks.pages_heading": "命名书签页与剪贴板",

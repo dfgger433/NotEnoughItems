@@ -675,8 +675,6 @@ internal sealed partial class NeiWindow
             var cell = _bookmarkCells.Find(hit => hit.Rect.Contains(pointer)).Cell;
             if (cell != null)
             {
-                // A folded chain shows a summary cell per bracket. The plain bookmark key still removes
-                // the hovered bookmark; Shift keeps deleting the whole bracket or the saved recipe.
                 bool foldedChain = _book.IsCollapsed(_group, cell.Entry.Group) && _book.IsChainEnabled(_group, cell.Entry.Group);
                 switch (BookmarkRemoval.Resolve(shift, foldedChain, cell.Ingredient >= 0))
                 {

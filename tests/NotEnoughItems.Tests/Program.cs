@@ -2468,29 +2468,37 @@ static void ChainShortageVisualsAndBottleneckSteps()
         object[] RowCells(object row) => ((System.Collections.IEnumerable)Field(row, "Cells")!).Cast<object>().ToArray();
         bool ClickBracket(object row, bool control = false) => (bool)windowType.GetMethod("ApplyBookmarkBracketClick", instance)!
             .Invoke(window, [row, 0, false, control, false])!;
+        void CheckLayout(string pageName, bool compact, bool collapsed)
+        {
+            foreach (int columns in new[] { 1, 2, 3, 8 })
+            {
+                var rows = GridRows(columns);
+                var cells = rows.SelectMany(RowCells).ToArray();
+                string group = (string)Prop(rows[0], "Group");
+                Check((bool)book.GetType().GetMethod("IsCollapsed", instance)!.Invoke(book, [pageName, group])! == collapsed &&
+                    rows.All(row => Equals(Prop(row, "Group"), group)) &&
+                    rows.Select(row => RowCells(row).Length).SequenceEqual(order.Chunk(compact ? columns : 1).Select(chunk => chunk.Length)) &&
+                    cells.Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) &&
+                    cells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(amounts.Select(amount => (double)amount)),
+                    $"{pageName} must keep all counted bookmarks in order at {columns} columns (compact={compact}, collapsed={collapsed}).");
+            }
+        }
         foreach (string pageName in new[] { "order-grid", "manual-grid" })
         {
             windowType.GetMethod("SelectBookmarkGroup", instance)!.Invoke(window, [pageName]);
-            if (pageName == "order-grid")
-            {
-                var folded = GridRows(2).Single();
-                Check(RowCells(folded).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order.Take(2)) &&
-                    ClickBracket(folded, control: true), "The new order fits one row, target first, and Ctrl+click expands it.");
-            }
-            foreach (int columns in new[] { 1, 2, 3, 8 })
-            {
-                var cells = GridRows(columns).Select(row => RowCells(row).Single()).ToArray();
-                Check(cells.Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) &&
-                    cells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(amounts.Select(amount => (double)amount)),
-                    $"{pageName} shows one counted bookmark per row when expanded, even at {columns} columns.");
-            }
-            Check(ClickBracket(GridRows(2)[^1]) && GridRows(2).Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
-                GridRows(2).SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) && GridRows(1).Length == 5,
-                $"{pageName}: left click on a continuation row switches to compact wrapping without folding.");
-            Check(ClickBracket(GridRows(2)[^1], control: true) && RowCells(GridRows(3).Single()).Length == 3 &&
-                ClickBracket(GridRows(3).Single(), control: true) && GridRows(3).Select(row => RowCells(row).Length).SequenceEqual(new[] { 3, 2 }) &&
-                ClickBracket(GridRows(3)[0]) && GridRows(8).Length == 5,
-                $"{pageName}: Ctrl+click folds and reopens the group independently of the chosen layout.");
+            if (pageName == "manual-grid")
+                Check(ClickBracket(GridRows(2)[0], control: true), "Fold the manual group to match the new order.");
+            CheckLayout(pageName, compact: false, collapsed: true);
+            Check(ClickBracket(GridRows(2)[^1], control: true), $"{pageName}: expand from the last row.");
+            CheckLayout(pageName, compact: false, collapsed: false);
+            Check(ClickBracket(GridRows(2)[^1]), $"{pageName}: switch to the grid from a continuation row.");
+            CheckLayout(pageName, compact: true, collapsed: false);
+            Check(ClickBracket(GridRows(2)[^1], control: true), $"{pageName}: fold the grid.");
+            CheckLayout(pageName, compact: true, collapsed: true);
+            Check(ClickBracket(GridRows(3)[^1], control: true), $"{pageName}: reopen the grid from the last row.");
+            CheckLayout(pageName, compact: true, collapsed: false);
+            Check(ClickBracket(GridRows(3)[0]), $"{pageName}: return to the queue.");
+            CheckLayout(pageName, compact: false, collapsed: false);
         }
     }
     finally { if (File.Exists(path)) File.Delete(path); }

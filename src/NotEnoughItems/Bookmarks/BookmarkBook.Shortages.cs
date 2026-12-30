@@ -187,7 +187,7 @@ internal sealed partial class BookmarkBook
             }
             if (GroupRange(targetEntry, targetEntry))
             {
-                SetGroupState(page, targetEntry.Group, new DisplayState(compact: false, chain: false, collapsed: true));
+                ToggleCollapsed(page, targetEntry.Group);
                 changed = true;
             }
         }

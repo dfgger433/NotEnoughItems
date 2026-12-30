@@ -4,6 +4,16 @@
 
 ---
 
+## 0.11.7
+
+### English
+
+- Fixed collapsed bookmark groups showing only the first row. Groups created from order plans still start collapsed. Like manual groups, they show one bookmark per row in Queue and wrap to the available width in Grid.
+
+### 中文
+
+- 修复书签组收起后只显示第一行的问题。从下单计划新建的书签组仍默认收起，和手动分组一样，队列逐项显示，网格按宽度自动换行。
+
 ## 0.11.6
 
 ### English
