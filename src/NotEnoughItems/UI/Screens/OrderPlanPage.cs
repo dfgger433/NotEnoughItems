@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using UnityEngine;
 
@@ -38,7 +37,7 @@ internal sealed partial class NeiWindow
         return new OrderPlan(pattern.OutputId, quantity, review.Plan, review.Block, review.AutoMaterials);
     }
 
-    internal string? RequestOrderReview(string id, int quantity)
+    internal string? RequestOrder(string id, int quantity, bool chooseQuantity)
     {
         if (!AcceptsMiddleOrder || SearchFocused || ModalOpen && !(OrderTerminalVisible && OrderTerminalAtHome)) return "busy";
         // Match normal mode entry's reload, but do not replace an existing view on rejection.
@@ -46,16 +45,13 @@ internal sealed partial class NeiWindow
             _orderPatterns?.DirectoryPath ?? RecipePatternLibrary.LocalDirectory);
         if (library.Find(id) is not { } pattern) return "missing_pattern";
         if (pattern.Resolve(_catalog) == null) return "unresolved_pattern";
-        var review = BuildOrderPlan(library, pattern.OutputId, quantity);
+        var review = chooseQuantity ? null : BuildOrderPlan(library, pattern.OutputId, quantity);
         if (!_orderMode)
         {
             _orderPatterns = library;
             SwitchOrderMode("api", reloadPatterns: false);
         }
-        _selectedPattern = _orderProduct = pattern.OutputId;
-        _orderAmount = quantity.ToString(CultureInfo.InvariantCulture);
-        ApplyOrderPlan(pattern.OutputId, quantity, "preview", review);
-        ShowOrderReview(pattern.OutputId, quantity);
+        OpenResolvedOrder(pattern, quantity, "api", review);
         return null;
     }
 

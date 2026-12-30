@@ -45,12 +45,30 @@ public static class OrderApi
     public static OrderPlan? PreviewOrder(string? outputId, int quantity) =>
         Validate(outputId, quantity, out var id) == null ? Window?.PreviewOrder(id, quantity) : null;
 
+    /// <summary>Opens the quantity selector with one output unit selected.</summary>
+    /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
+    /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
+    /// <returns>True if the player can now edit the quantity. No plan has been calculated.</returns>
+    public static bool TryOpenOrderQuantity(string? outputId, out string? reason) =>
+        TryOpenOrderQuantity(outputId, 1, out reason);
+
+    /// <summary>Opens the editable quantity selector. Only Next calculates and previews a plan.</summary>
+    /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
+    /// <param name="initialQuantity">Initial output units (mL for liquids), from 1 to <see cref="MaximumQuantity"/>.</param>
+    /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
+    /// <returns>True if the selector opened, not an authorization to craft.</returns>
+    public static bool TryOpenOrderQuantity(string? outputId, int initialQuantity, out string? reason) =>
+        TryOpenOrder(outputId, initialQuantity, chooseQuantity: true, out reason);
+
     /// <summary>Opens the normal plan page for player review. Does not start crafting.</summary>
     /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
     /// <param name="quantity">Requested new units, or mL for liquids.</param>
     /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
     /// <returns>True if the review page opened, even when materials are missing.</returns>
-    public static bool TryRequestOrder(string? outputId, int quantity, out string? reason)
+    public static bool TryRequestOrder(string? outputId, int quantity, out string? reason) =>
+        TryOpenOrder(outputId, quantity, chooseQuantity: false, out reason);
+
+    private static bool TryOpenOrder(string? outputId, int quantity, bool chooseQuantity, out string? reason)
     {
         reason = Validate(outputId, quantity, out var id);
         if (reason != null) return false;
@@ -59,7 +77,7 @@ public static class OrderApi
         _requesting = true;
         try
         {
-            reason = _requestBlock!() ?? window.RequestOrderReview(id, quantity);
+            reason = _requestBlock!() ?? window.RequestOrder(id, quantity, chooseQuantity);
             return reason == null;
         }
         finally { _requesting = false; }

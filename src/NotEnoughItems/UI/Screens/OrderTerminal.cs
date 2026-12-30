@@ -170,25 +170,38 @@ internal sealed partial class NeiWindow
 
     private OrderDraftResult BeginOrderDraft(string id, string source)
     {
-        ResetOrderTerminal();
-        _selectedPattern = id;
         var pattern = _orderPatterns.Find(id);
         if (pattern?.Resolve(_catalog) == null)
         {
-            _awaitingOrderPattern = id;
+            ResetOrderTerminal();
+            _selectedPattern = _awaitingOrderPattern = id;
             Lookup(id, false);
             bool choose = CanChooseOrderRecipe(id);
             if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
                 $"phase=open source={source} product={NeiDiagnostics.Value(id)} result={(choose ? "choose_pattern" : "no_producer")} pattern={(pattern == null ? "missing" : "unresolved")}");
             return choose ? OrderDraftResult.ChoosePattern : OrderDraftResult.NoProducer;
         }
-        _orderProduct = id;
+        OpenResolvedOrder(pattern, 1, source);
+        return OrderDraftResult.Amount;
+    }
+
+    private void OpenResolvedOrder(RecipePattern pattern, int quantity, string source, OrderReview? review = null)
+    {
+        ResetOrderTerminal();
+        string id = pattern.OutputId;
+        _selectedPattern = _orderProduct = id;
+        _orderAmount = quantity.ToString(CultureInfo.InvariantCulture);
+        if (review != null)
+        {
+            ApplyOrderPlan(id, quantity, "preview", review);
+            ShowOrderReview(id, quantity);
+            return;
+        }
         _orderPage = OrderPage.Amount;
         _focusOrderAmount = true;
         _skipFocusFrame = true;
         if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
-            $"phase=open source={source} product={NeiDiagnostics.Value(id)} result=amount pattern=resolved quantity=1 recipe={NeiDiagnostics.Value(pattern.RecipeId)} provider={NeiDiagnostics.Value(pattern.Source)}");
-        return OrderDraftResult.Amount;
+            $"phase=open source={source} product={NeiDiagnostics.Value(id)} result=amount pattern=resolved quantity={quantity} recipe={NeiDiagnostics.Value(pattern.RecipeId)} provider={NeiDiagnostics.Value(pattern.Source)}");
     }
 
     private void DrawOrderTerminal(Rect bounds)

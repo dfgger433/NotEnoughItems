@@ -12,8 +12,10 @@ internal static class OrderApiTests
     internal static void Run()
     {
         const string id = "item:panel";
+        const string liquid = "liquid:water";
         bool Rejected(string? output, int count, string expected) =>
-            !OrderApi.TryRequestOrder(output, count, out string? reason) && reason == expected;
+            !OrderApi.TryRequestOrder(output, count, out string? reason) && reason == expected &&
+            !OrderApi.TryOpenOrderQuantity(output, count, out reason) && reason == expected;
         Check(OrderApi.ApiVersion == 1 && OrderApi.MaximumQuantity == 9999 && !OrderApi.IsAvailable &&
             OrderApi.GetPatterns().Count == 0 && OrderApi.PreviewOrder(id, 1) == null && Rejected(id, 1, "unavailable"),
             "Optional callers can probe before NEI is enabled.");
@@ -25,6 +27,7 @@ internal static class OrderApiTests
         var window = Activator.CreateInstance(type, Instance, null, [plugin, config, root.FullName], null)!;
         FieldInfo Field(string name) => type.GetField(name, Instance)!;
         object? Get(string name) => Field(name).GetValue(window);
+        bool Back() => type.GetMethod("BackOrderTerminal", Instance)!.Invoke(window, null) is true;
         string? block = "surface_unavailable";
         var plans = new List<OrderPlan>();
         var cancelled = new List<(string, int)>();
@@ -34,15 +37,21 @@ internal static class OrderApiTests
             plans.Add(plan);
             reentryBlocked = Rejected(id, 1, "busy");
         }
-        void OnCancel(string product, int units) => cancelled.Add((product, units));
+        void OnCancel(string product, int units)
+        {
+            cancelled.Add((product, units));
+            reentryBlocked = Rejected(id, 1, "busy");
+        }
         static void ThrowingHandler(OrderPlan _) => throw new InvalidOperationException("subscriber failure");
         try
         {
             var catalog = new Catalog();
             var fixture = new RecipePatternLibrary(root.FullName);
             var recipe = new Formula("press", "demo", [new("sheet", 3)], [new("panel", 2)], source: "fixture");
+            var water = new Formula("filter", "demo", [new("filter")], [new("water", 100, isLiquid: true)], source: "fixture");
             catalog.RegisterRecipe(recipe);
-            Check(fixture.TrySave(recipe, id, out _), "Encode the fixture in isolation.");
+            catalog.RegisterRecipe(water);
+            Check(fixture.TrySave(recipe, id, out _) && fixture.TrySave(water, liquid, out _), "Encode the fixtures in isolation.");
             var library = Field("_orderPatterns").FieldType.GetMethod("ReadSnapshot", Static)!.Invoke(null, [root.FullName]);
             Field("_orderPatterns").SetValue(window, library);
             Field("_catalog").SetValue(window, catalog);
@@ -52,7 +61,8 @@ internal static class OrderApiTests
             OrderApi.OrderPreviewed += ThrowingHandler;
             OrderApi.OrderPreviewed += OnPreview;
             OrderApi.OrderCancelled += OnCancel;
-            Check(OrderApi.IsAvailable && OrderApi.GetPatterns().Single() is
+            var panel = OrderApi.GetPatterns().Single(p => p.OutputId == id);
+            Check(OrderApi.IsAvailable && panel is
                 { OutputId: id, Source: "fixture", RecipeId: "press", ResolvedRecipeId: "press" }, "Resolved pattern snapshot.");
             bool offThread = false;
             var thread = new Thread(() => offThread = !OrderApi.IsAvailable && OrderApi.GetPatterns().Count == 0 &&
@@ -65,9 +75,11 @@ internal static class OrderApiTests
             foreach (int count in new[] { -1, 0, 10000, int.MaxValue })
                 Check(Rejected(id, count, "invalid_quantity") && OrderApi.PreviewOrder(id, count) == null, "Invalid units.");
             Check(Rejected(id, 1, "surface_unavailable"), "The host controls review availability.");
+            block = "player_unavailable";
+            Check(Rejected(id, 1, "player_unavailable"), "Both requests need an available player.");
             block = null;
-            Check(Rejected("liquid:panel", 1, "missing_pattern") && OrderApi.PreviewOrder("liquid:panel", 1) == null,
-                "Never substitute a solid for a liquid.");
+            Check(Rejected("liquid:panel", 1, "missing_pattern") && OrderApi.PreviewOrder("liquid:panel", 1) == null &&
+                Get("_open") is false && Get("_orderMode") is false, "Do not substitute a solid or open the recipe chooser.");
             var preview = OrderApi.PreviewOrder(" ITEM:PANEL ", 3)!;
             Check(preview is { OutputId: id, Quantity: 3, StartBlock: "missing_materials" } &&
                 preview.Steps.Single() is { RecipeId: "press", Batches: 2 } &&
@@ -80,10 +92,35 @@ internal static class OrderApiTests
             var draft = Get("_orderPlan");
             Check(Rejected(id, 9, "busy") && OrderApi.PreviewOrder(id, 9)!.Quantity == 9 && ReferenceEquals(draft, Get("_orderPlan")),
                 "A second request or query cannot replace a live draft.");
+            reentryBlocked = false;
             type.GetMethod("CancelOrderPlan", Instance)!.Invoke(window, [id, 3, false]);
-            Check(cancelled.Single() == (id, 3) && Get("_orderMode") is false, "Explicit cancel closes review.");
+            Check(cancelled.Single() == (id, 3) && Get("_orderMode") is false && reentryBlocked,
+                "Explicit cancel closes review without allowing its subscribers to reopen either page.");
+
+            plans.Clear();
+            cancelled.Clear();
+            Check(OrderApi.TryOpenOrderQuantity(panel.OutputId, out reason) && reason == null &&
+                Get("_orderMode") is true && Get("_orderPage")!.ToString() == "Amount" && Get("_orderProduct") is id &&
+                Get("_orderAmount") is "1" && Get("_focusOrderAmount") is true && Get("_orderPlan") == null &&
+                Get("_producing") is false && plans.Count == 0, "An encoded item opens the focused editor at one, without review.");
+            Check(Back() && Get("_orderPage")!.ToString() == "Library" && cancelled.Count == 0,
+                "Leaving quantity selection is not cancelling a plan.");
+            Check(OrderApi.TryOpenOrderQuantity(" LIQUID:WATER ", OrderApi.MaximumQuantity, out reason) && reason == null &&
+                Get("_orderPage")!.ToString() == "Amount" && Get("_orderProduct") is liquid && Get("_selectedPattern") is liquid &&
+                Get("_orderAmount") is "9999" && Get("_focusOrderAmount") is true && Get("_orderPlan") == null && plans.Count == 0,
+                "The terminal also accepts a prefilled mL target from its home page.");
+            Field("_orderAmount").SetValue(window, "250");
+            Check(Rejected(id, 1, "busy") && Get("_orderAmount") is "250" && Get("_orderProduct") is liquid && plans.Count == 0,
+                "Neither request can overwrite the player's edit.");
+            // The two actions behind Next, without requiring a Unity repaint.
+            type.GetMethod("RefreshOrderPlan", Instance)!.Invoke(window, [liquid, 250]);
+            type.GetMethod("ShowOrderReview", Instance)!.Invoke(window, [liquid, 250]);
+            Check(plans.Single() is { OutputId: liquid, Quantity: 250 } && plans[0].Steps.Single().Batches == 3 &&
+                Get("_orderPage")!.ToString() == "Plan" && Get("_producing") is false && Back() && Get("_orderAmount") is "250",
+                "Next previews the edited units once and Back preserves them, without starting crafting.");
+            type.GetMethod("ResetView", Instance)!.Invoke(window, null);
             catalog.ClearSource("fixture");
-            Check(OrderApi.GetPatterns().Single().ResolvedRecipeId == null && OrderApi.PreviewOrder(id, 1) == null &&
+            Check(OrderApi.GetPatterns().All(p => p.ResolvedRecipeId == null) && OrderApi.PreviewOrder(id, 1) == null &&
                 Rejected(id, 1, "unresolved_pattern") && Get("_orderMode") is false && preview.Steps.Single().RecipeId == "press" &&
                 File.ReadAllText(path) == saved, "A stale formula cannot open a draft or mutate an old snapshot or disk.");
         }

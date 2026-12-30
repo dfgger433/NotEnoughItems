@@ -1,2 +1,2 @@
-Added Order API v1 so other mods can list encoded patterns, preview steps and shortages, open an order for player confirmation, and receive order events and crafting results.
-新增下单模式 API v1，其他模组可查询已编码样板，预览步骤和缺料，打开订单供玩家确认，并接收下单事件和制作结果。
+Other mods can now open the quantity selector for an encoded pattern and suggest a starting amount. Players can change it before previewing the plan and must still confirm before crafting.
+其他模组现在可以为已编码的样板打开「选择数量」页并预填初始数量。玩家可先修改数量再预览计划，确认后才会制作。

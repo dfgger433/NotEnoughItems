@@ -2,9 +2,16 @@
 
 `NotEnoughItems.OrderApi` 自 NEI 0.10.0 提供。`ApiVersion` 是接口主版本（目前为 `1`），与插件版本、样板文件格式无关。所有调用及事件均在 Unity 主线程进行。请在玩家操作时查询，不要每帧扫描库存，也不要在 `OnGUI` 重绘时重复下单。
 
+| 需求 | 调用 | 结果 |
+| --- | --- | --- |
+| 让玩家选择数量（0.11.0 起） | `TryOpenOrderQuantity(outputId, out reason)` | 打开「选择数量」，默认填入 1 |
+| 提供可修改的建议数量（0.11.0 起） | `TryOpenOrderQuantity(outputId, initialQuantity, out reason)` | 打开同一页，预填指定数量 |
+| 已确定数量，直接查看计划 | `TryRequestOrder(outputId, quantity, out reason)` | 计算并打开计划页，仍需玩家确认 |
+| 只查询步骤和缺料 | `PreviewOrder(outputId, quantity)` | 返回计划快照，不打开页面 |
+
 ## 引用 NEI 的 Mod
 
-编译时引用 `NotEnoughItems.dll`（不随自己的 Mod 重分发），在插件类标注 `[BepInDependency("casualtiesunknown.notenoughitems", "0.10.0")]`。以下方法放在 `BaseUnityPlugin` 子类中，先 `using NotEnoughItems;`。
+编译时引用 `NotEnoughItems.dll`（不随自己的 Mod 重分发）。使用数量页时，在插件类标注 `[BepInDependency("casualtiesunknown.notenoughitems", "0.11.0")]`；只用原有接口时最低版本仍为 `0.10.0`。以下方法放在 `BaseUnityPlugin` 子类中，先 `using NotEnoughItems;`。
 
 ```csharp
 // 用已编码的产物填充自己的选择器。保留类型前缀，例如 liquid:water。
@@ -16,7 +23,15 @@ void ListProducts()
             Logger.LogInfo($"{pattern.OutputId} ← {pattern.Source}/{pattern.ResolvedRecipeId}");
 }
 
-// 在背包或终端中，玩家点击你的下单按钮时调用。
+// 在背包或终端中，玩家点击你的下单按钮时调用。例如 ChooseQuantity(pattern.OutputId, 12)。
+void ChooseQuantity(string outputId, int initialQuantity = 1)
+{
+    if (OrderApi.ApiVersion != 1 || !OrderApi.IsAvailable) return;
+    if (!OrderApi.TryOpenOrderQuantity(outputId, initialQuantity, out var reason))
+        Logger.LogInfo($"无法打开数量页：{reason}");
+}
+
+// 如果你的 Mod 已经让玩家选好数量，可直接打开计划页。
 void Review(string outputId, int quantity)
 {
     if (OrderApi.ApiVersion != 1 || !OrderApi.IsAvailable) return;
@@ -36,15 +51,16 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
 
 `GetPatterns()` 返回当前样板库的只读快照。首次查询只读取文件，不迁移旧库；在终端重载或编辑样板后重新查询。`RecipeId` 是编码时的配方 ID；原生配方索引变化后，`ResolvedRecipeId` 可能不同。它为 `null` 表示当前无法匹配原配方，不能用同名配方替代。查询不会自动编码。注册展示配方请用 `RecipeApi`，这不会让它获得原生制作能力。
 
-`PreviewOrder` 和 `TryRequestOrder` 均接收 `item:`、`liquid:` 或 `virtual:` 开头的产物 ID。数量为**新增产量**，取值 `1..OrderApi.MaximumQuantity`（当前 9999），液体按 mL，其他按件。不是批次数，也不扣除已持有的成品。
+三个入口均接收 `item:`、`liquid:` 或 `virtual:` 开头的产物 ID。已有样板对象时传 `pattern.OutputId`，不是 `RecipeId`。数量为**新增产量**，取值 `1..OrderApi.MaximumQuantity`（当前 9999），液体按 mL，其他按件。不是批次数，也不扣除已持有的成品。
 
 ## 预览与请求
 
+- `TryOpenOrderQuantity` 成功时返回 `true` 且 `reason == null`，只选中产物并聚焦数量框，不计算计划、不触发 `OrderPreviewed`。玩家可修改数量，点「下一步」或按回车后才按最终数量计算计划并触发预览；从数量页返回样板库不触发 `OrderCancelled`。缺少或无法解析样板时请求失败，不会自动编码或跳转配方选择页。
 - `PreviewOrder` 不打开窗口、改写草稿或触发事件。服务不可用、参数无效或样板缺失、失效时返回 `null`。缺料仍返回计划。没有玩家时库存按空计算。
 - `Steps` 按执行顺序列出配方、批数、投入和产出。`Inputs` 是外部需求，`Surplus` 是余量。`Missing` 包含所有未满足的分配；查看材料账单用 `ExternalShortages` 和 `StartupShortages`。`IsRequirement` 表示未具体选定的要求，`IsCatalyst` 表示保留工具。
 - `StartBlock` 是本次计算的首个开工阻塞原因，例如 `missing_materials`、`batch_limit`、`non_native_recipe`、`no_player`。为 `null` 也不保证制作成功。`Diagnostics` 是规划诊断码，`AutoMaterials` 提示游戏可能自动选择材料。未知代码应保留为不可用状态。
 - `TryRequestOrder` 在 NEI 可用的背包或终端中重算并打开计划页。返回 `true` 且 `reason == null` 仅表示已展示，缺料时也可查看。需要玩家点「开始」，届时再次检查库存、配方、玩家状态及制作权限。没有后台提交或自动刷取。
-- 请求失败时 `reason` 为 `invalid_output`、`invalid_quantity`、`unavailable`、`surface_unavailable`、`player_unavailable`、`busy`、`missing_pattern` 或 `unresolved_pattern`。不要在事件回调中重入下单，也不要循环重试。已有草稿、制作中或其他弹窗占用时不会被替换。
+- 两种打开页面的请求都要求 NEI 可用的背包或终端，失败时 `reason` 为 `invalid_output`、`invalid_quantity`、`unavailable`、`surface_unavailable`、`player_unavailable`、`busy`、`missing_pattern` 或 `unresolved_pattern`。初始数量越界会被拒绝，不会自动截断。不要在事件回调中重入下单，也不要循环重试。已有草稿、制作中或其他弹窗占用时不会被替换。
 
 ## 事件
 
@@ -64,7 +80,7 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
 插件类使用 `[BepInDependency("casualtiesunknown.notenoughitems", BepInDependency.DependencyFlags.SoftDependency)]`。仅声明软依赖不能避免 CLR 解析缺失的类型。下面的调用无需引用 NEI 程序集，也不在字段或方法签名中使用 NEI 类型。
 
 ```csharp
-static bool TryOpenReview(string id, int quantity)
+static bool TryOpenQuantity(string id, int initialQuantity = 1)
 {
     const string guid = "casualtiesunknown.notenoughitems";
     if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(guid, out var info)
@@ -72,11 +88,13 @@ static bool TryOpenReview(string id, int quantity)
     var api = info.Instance.GetType().Assembly.GetType("NotEnoughItems.OrderApi");
     if (api?.GetProperty("ApiVersion")?.GetValue(null) is not 1 ||
         api.GetProperty("IsAvailable")?.GetValue(null) is not true) return false;
-    var args = new object[] { id, quantity, null };
-    return api.GetMethod("TryRequestOrder", new[] {
+    var args = new object[] { id, initialQuantity, null };
+    return api.GetMethod("TryOpenOrderQuantity", new[] {
         typeof(string), typeof(int), typeof(string).MakeByRefType()
     })?.Invoke(null, args) is true;
 }
 ```
+
+0.10.0 的 `ApiVersion` 也是 `1`，但没有数量页入口。按上面的参数类型查找重载，找不到时返回 `false`，不要自动跳过数量选择。若只需直接打开计划页，把示例中的方法名换成 `TryRequestOrder`，传入已确定的数量即可。
 
 插件未启用或从后台线程调用时，`IsAvailable` 为 `false`，样板列表为空、预览为空、请求失败。判断服务是否可用请用 `IsAvailable`，不要用样板数量判断。

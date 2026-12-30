@@ -4,6 +4,16 @@
 
 ---
 
+## 0.11.0
+
+### English
+
+- Other mods can now open the quantity selector for an encoded pattern and suggest a starting amount. Players can change it before previewing the plan and must still confirm before crafting.
+
+### 中文
+
+- 其他模组现在可以为已编码的样板打开「选择数量」页并预填初始数量。玩家可先修改数量再预览计划，确认后才会制作。
+
 ## 0.10.0
 
 ### English
