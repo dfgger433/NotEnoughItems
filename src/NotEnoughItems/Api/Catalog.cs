@@ -630,6 +630,7 @@ namespace NotEnoughItems
 
         /// <summary>The process-wide catalog used by <see cref="RecipeApi"/>.</summary>
         public static Catalog Shared { get; } = new Catalog();
+        internal RecipeDisplayRegistry Displays { get; } = new();
 
         /// <summary>Creates an independent catalog instance.</summary>
         public Catalog()
@@ -860,8 +861,12 @@ namespace NotEnoughItems
         public IReadOnlyList<Recipe> GetRecipesProducing(string itemId)
         {
             EnsureFresh();
-            return GetIndexed(_producedBy, ResolveIndexKey(itemId), itemId);
+            return GetProductionRows(_producedBy, itemId);
         }
+
+        // The inspector's display-only indexes use the same typed/raw ID rules, not the planner's rows.
+        internal IReadOnlyList<Recipe> GetProductionRows(Dictionary<string, List<Recipe>> index, string itemId) =>
+            GetIndexed(index, ResolveIndexKey(itemId), itemId);
 
         /// <summary>Gets recipes requiring an item as material, catalyst, or machine, including every matching property type.</summary>
         /// <param name="itemId">A raw or type-qualified catalog ID.</param>
@@ -1168,7 +1173,7 @@ namespace NotEnoughItems
             }
         }
 
-        private static void AddIndex(Dictionary<string, List<Recipe>> index, string id, Recipe recipe)
+        internal static void AddIndex(Dictionary<string, List<Recipe>> index, string id, Recipe recipe)
         {
             if (string.IsNullOrWhiteSpace(id))
                 return;

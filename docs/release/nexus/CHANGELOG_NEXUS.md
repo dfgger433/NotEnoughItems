@@ -4,6 +4,16 @@
 
 ---
 
+## 0.13.0
+
+### English
+
+- Mods can now use RecipeDisplayApi to add, update or remove crafting method tabs in R recipe lookups. Each tab can have its own name, icon, instructions and recipes. Display-only recipes do not affect U usage lookups, crafting chains or order patterns.
+
+### 中文
+
+- 其他模组现在可用 RecipeDisplayApi 为 R 键配方查询添加、更新或移除制作方式页签，自定义名称、图标、说明和配方。展示配方不影响 U 用途查询、制作链或下单样板。
+
 ## 0.12.2
 
 ### English

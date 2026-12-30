@@ -1,2 +1,2 @@
-The slot outline width, catalog and order quantities, and bookmark group name now use the NEI search field’s idle and focused styles instead of a gray border and black fill. The order terminal search uses the same control and keeps its own textures and scaling.
-槽位文字黑边宽度、目录数量、下单数量和书签组名输入框改用 NEI 搜索框的常态和聚焦样式，移除手绘灰边黑底。下单终端搜索框也改用同一控件，保留原有的材质和缩放。
+Mods can now use RecipeDisplayApi to add, update or remove crafting method tabs in R recipe lookups. Each tab can have its own name, icon, instructions and recipes. Display-only recipes do not affect U usage lookups, crafting chains or order patterns.
+其他模组现在可用 RecipeDisplayApi 为 R 键配方查询添加、更新或移除制作方式页签，自定义名称、图标、说明和配方。展示配方不影响 U 用途查询、制作链或下单样板。

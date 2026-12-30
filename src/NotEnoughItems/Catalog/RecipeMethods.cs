@@ -17,6 +17,15 @@ internal sealed class RecipeMethod
         MachineId = machineId;
         Icon = icon;
         TabLabel = tabLabel ?? name.Substring(0, Math.Min(2, name.Length));
+        TabIconItemId = id == RecipeMethods.ContainerId ? "gravbag" : machineId;
+    }
+
+    internal RecipeMethod(string id, RecipeCategory method, IReadOnlyList<Recipe> recipes, string iconItemId, string? tabLabel)
+        : this(id, method.Name, recipes, method.MachineId.Trim(), method.Icon, tabLabel)
+    {
+        DisplayOnly = true;
+        Description = method.Description;
+        TabIconItemId = iconItemId;
     }
 
     /// <summary>Opaque, locale-independent selection key; compare using OrdinalIgnoreCase.</summary>
@@ -26,7 +35,9 @@ internal sealed class RecipeMethod
     /// <summary>Original rows in lookup order, including alternative recipes.</summary>
     internal IReadOnlyList<Recipe> Recipes { get; }
     internal string MachineId { get; }
-    internal string TabIconItemId => Id == RecipeMethods.ContainerId ? "gravbag" : MachineId;
+    internal bool DisplayOnly { get; }
+    internal string Description { get; } = string.Empty;
+    internal string TabIconItemId { get; }
     internal Sprite? Icon { get; }
     internal string TabLabel { get; }
 }

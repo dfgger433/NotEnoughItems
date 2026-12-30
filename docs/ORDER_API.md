@@ -49,7 +49,7 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
     $"#{job.OrderId} {job.OutputId}: {job.Outcome}, {job.AcceptedBatches} 批，{job.StopReason}");
 ```
 
-`GetPatterns()` 返回当前样板库的只读快照。首次查询只读取文件，不迁移旧库；在终端重载或编辑样板后重新查询。`RecipeId` 是编码时的配方 ID；原生配方索引变化后，`ResolvedRecipeId` 可能不同。它为 `null` 表示当前无法匹配原配方，不能用同名配方替代。查询不会自动编码。注册展示配方请用 `RecipeApi`，这不会让它获得原生制作能力。
+`GetPatterns()` 返回当前样板库的只读快照。首次查询只读取文件，不迁移旧库；在终端重载或编辑样板后重新查询。`RecipeId` 是编码时的配方 ID；原生配方索引变化后，`ResolvedRecipeId` 可能不同。它为 `null` 表示当前无法匹配原配方，不能用同名配方替代。查询不会自动编码。仅供 R 查询的配方请用 [RecipeDisplayApi](<RECIPE_DISPLAY_API.md>)，它们不参与样板选择。登记到目录的 `RecipeApi` 配方也不会因此获得原生制作能力。
 
 三个入口均接收 `item:`、`liquid:` 或 `virtual:` 开头的产物 ID。已有样板对象时传 `pattern.OutputId`，不是 `RecipeId`。数量为**新增产量**，取值 `1..OrderApi.MaximumQuantity`（当前 9999），液体按 mL，其他按件。不是批次数，也不扣除已持有的成品。
 

@@ -9,6 +9,7 @@ internal sealed partial class NeiWindow
 {
     private RecipeMethod[]? _recipeMethods;
     private int _methodRevision = -1;
+    private int _methodDisplayRevision;
     private bool _methodChinese;
     private bool _previewMethodTabs, _previewMethodChinese;
     private RecipeMethod[]? _previewMethods;
@@ -64,8 +65,11 @@ internal sealed partial class NeiWindow
         if (_selectedRecipeBookmark is { } bookmark)
         {
             for (int m = 0; m < methods.Length && jump < 0; m++)
+            {
+                if (methods[m].DisplayOnly) continue;
                 for (int r = 0; r < methods[m].Recipes.Count; r++)
                     if (RecipeKey(methods[m].Recipes[r]) == bookmark) { current = m; jump = r; break; }
+            }
             _selectedRecipeBookmark = null;
         }
 
@@ -90,7 +94,10 @@ internal sealed partial class NeiWindow
             ResetRecipePosition();
         }
         if (panel.MethodTitle.Contains(e.mousePosition))
-            Tip(method.Name, L("recipe.back_hint"));
+        {
+            string hint = L("recipe.back_hint");
+            Tip(method.Name, method.Description.Length == 0 ? hint : NativeTooltip.PlainGameText(method.Description) + "\n" + hint);
+        }
 
         if (method.Id == RecipeMethods.ContainerId)
         {
@@ -221,15 +228,21 @@ internal sealed partial class NeiWindow
     private RecipeMethod[] GetRecipeMethods()
     {
         int revision = _catalog.Revision;
+        // A pattern chooser needs actual producers, never a display-only alternative.
+        bool includeDisplays = !_usage && _item != null && !SameId(_item, _awaitingOrderPattern);
+        int displayRevision = includeDisplays ? _catalog.Displays.Revision : 0;
         bool chinese = _plugin.Chinese;
-        if (_recipeMethods != null && _methodRevision == revision && _methodChinese == chinese) return _recipeMethods;
+        if (_recipeMethods != null && _methodRevision == revision && _methodDisplayRevision == displayRevision &&
+            _methodChinese == chinese) return _recipeMethods;
         _methodChinese = chinese;
         _methodRevision = revision;
+        _methodDisplayRevision = displayRevision;
         IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes :
             _usage ? _catalog.GetUsageRows(_item, _lookupContents) : _catalog.GetRecipesProducing(_item);
         _containerSlots = _usage && _inspectContainer && _item != null ? ReadContainerContents(_item) : null;
         _recipeMethods = RecipeMethods.ForLookup(RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese),
             _usage, _containerSlots != null, chinese);
+        if (includeDisplays) _recipeMethods = _catalog.Displays.AppendMatches(_catalog, _item!, _recipeMethods);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("lookup.results", $"id={NeiDiagnostics.Value(_item)} usage={_usage} contents={_lookupContents.Length} revision={revision} methods={_recipeMethods.Length} recipes={_recipeMethods.Sum(method => method.Recipes.Count)}");
         return _recipeMethods;
@@ -321,11 +334,12 @@ internal sealed partial class NeiWindow
             if (NeiSkin.RecipeTab(panel, rect, selected: i == selected, tooltip: candidate.Name)) selected = i;
             if (Event.current.type != EventType.Repaint) continue;
             var inner = new Rect(rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8);
+            if (candidate.DisplayOnly && TryDrawSprite(inner, candidate.Icon, Color.white)) continue;
             string iconItemId = candidate.TabIconItemId;
             CatalogItem? iconItem = null;
             if (iconItemId.Length > 0) _catalog.TryGetItem(Catalog.ItemKey(iconItemId, false), out iconItem);
             Sprite? icon = iconItem?.Icon;
-            if (!icon) icon = candidate.Icon;
+            if (!icon && !candidate.DisplayOnly) icon = candidate.Icon;
             if (!icon && candidate.Id == RecipeMethods.CraftingId) icon = NativeCraftingButtonSprite();
             if (TryDrawSprite(inner, icon, iconItem?.IconTint ?? Color.white)) continue;
             NeiSkin.RecipeTabLabel(rect, candidate.TabLabel, i == selected);
@@ -404,6 +418,8 @@ internal sealed partial class NeiWindow
 
     private void DrawRecipeActions(Rect row, RecipeGridLayout grid, Recipe recipe, Rect viewport, Vector2 offset)
     {
+        // No favorite/transfer controls or recipe hit targets for read-only displays. Slots remain browsable.
+        if (_pagedMethod!.DisplayOnly) return;
         bool hasOutputs = recipe.Outputs.Count > 0;
         var actions = new RecipeActionHits(grid, viewport, offset, hasOutputs);
         var pointer = Event.current.mousePosition + offset;
@@ -456,6 +472,7 @@ internal sealed partial class NeiWindow
 
     private bool HandleRecipeFavoriteWheel(Rect viewport, int page, Event e)
     {
+        if (_pagedMethod!.DisplayOnly) return false;
         viewport = RecipePanelLayout.ScrollClip(viewport);
         if (!viewport.Contains(e.mousePosition)) return false;
         Vector2 offset = viewport.position - _recipeScroll;

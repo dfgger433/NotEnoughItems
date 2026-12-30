@@ -169,6 +169,10 @@ Together 联机**刷取物品和液体**需要房主和使用该功能的客户�
 
 从 0.10.0 起，其他 BepInEx Mod 可通过 `NotEnoughItems.OrderApi` 查询已编码样板、预览步骤和缺料、请求打开订单确认页，或订阅预览、取消和制作结果事件。从 0.11.0 起，还可用 `TryOpenOrderQuantity` 打开「选择数量」页，预填数量让玩家修改。**下单请求不会自动开工**，玩家点击「开始」后仍会重新核对库存与配方。见[调用示例及可选依赖接入](<docs/ORDER_API.md>)。
 
+## R 键配方展示 API
+
+从 0.13.0 起，其他 Mod 可通过 `NotEnoughItems.RecipeDisplayApi.RegisterMethod` 为产物的 **R 配方查询**追加制作方式页签，自定义名称、图标、说明及多条配方。展示内容不会进入 U 用途查询、制作链或下单样板。见[配方展示示例、更新与可选依赖接入](<docs/RECIPE_DISPLAY_API.md>)。需要同时登记用途和目录索引时，使用下方的 `RecipeApi`。
+
 ## 机器扩展接口
 
 在引用本插件的 BepInEx Mod 中设置 `[BepInDependency("casualtiesunknown.notenoughitems")]`，然后在 Unity 主线程登记。可以只登记展示数据，**不需要现场存在机器或安装机器插件**；外部 Mod 仍负责机器逻辑。原版及 CUCoreLib 已注入游戏的制作配方自动读取；原版加热器烹饪（带 `meat` 标签的物品 → 牛排）单列为机器类别，不要求当前地图上有加热器。

@@ -12,10 +12,12 @@ internal sealed partial class NeiWindow
     private const float RecipeChoiceBottom = 6f;
 
     private int _diagramRevision = -1;
+    private int _diagramDisplayRevision;
     private int _nextRequirementToken = 1;
-    private readonly Dictionary<(string Recipe, int Ingredient), int> _requirementTokens = new();
-    private readonly Dictionary<int, (string Recipe, int Ingredient)> _requirementByToken = new();
-    private readonly Dictionary<(string Recipe, int Ingredient), (IReadOnlyList<CatalogItem> Related, IReadOnlyList<CatalogItem> Eligible)> _diagramAlternatives = new();
+    // Display rows from different methods can legitimately share source and recipe IDs.
+    private readonly Dictionary<(Recipe Recipe, int Ingredient), int> _requirementTokens = new();
+    private readonly Dictionary<int, (Recipe Recipe, int Ingredient)> _requirementByToken = new();
+    private readonly Dictionary<(Recipe Recipe, int Ingredient), (IReadOnlyList<CatalogItem> Related, IReadOnlyList<CatalogItem> Eligible)> _diagramAlternatives = new();
     private readonly Dictionary<Recipe, (int Index, double Amount)[]> _displayInputs = new();
     private int _candidateCycleStep;
     private float _nextCandidateCycle;
@@ -170,9 +172,11 @@ internal sealed partial class NeiWindow
     private void EnsureDiagramRevision()
     {
         int revision = _catalog.Revision;
-        if (_diagramRevision == revision) return;
+        int displayRevision = _catalog.Displays.Revision;
+        if (_diagramRevision == revision && _diagramDisplayRevision == displayRevision) return;
         if (_diagramRevision >= 0) CollapseRecipeRequirement();
         _diagramRevision = revision;
+        _diagramDisplayRevision = displayRevision;
         _displayInputs.Clear();
         _requirementTokens.Clear();
         _requirementByToken.Clear();
@@ -183,7 +187,7 @@ internal sealed partial class NeiWindow
 
     private int RequirementToken(Recipe recipe, int ingredient)
     {
-        var key = (RecipeKey(recipe), ingredient);
+        var key = (recipe, ingredient);
         if (_requirementTokens.TryGetValue(key, out int token)) return token;
         if (_nextRequirementToken == int.MaxValue)
         {
@@ -202,7 +206,7 @@ internal sealed partial class NeiWindow
     {
         EnsureDiagramRevision();
         if (_expandedRequirement > 0 && _requirementByToken.TryGetValue(_expandedRequirement, out var target) &&
-            string.Equals(target.Recipe, RecipeKey(recipe), StringComparison.Ordinal) &&
+            ReferenceEquals(target.Recipe, recipe) &&
             target.Ingredient >= 0 && target.Ingredient < recipe.Inputs.Count && recipe.Inputs[target.Ingredient].MatchesAny)
         {
             index = target.Ingredient;
@@ -217,7 +221,7 @@ internal sealed partial class NeiWindow
     private (IReadOnlyList<CatalogItem> Related, IReadOnlyList<CatalogItem> Eligible) DiagramAlternatives(
         Recipe recipe, int index, RecipeIngredient ingredient)
     {
-        var key = (RecipeKey(recipe), index);
+        var key = (recipe, index);
         if (!_diagramAlternatives.TryGetValue(key, out var matches))
         {
             var related = _catalog.GetMatchingItems(ingredient, includeBelowRequirement: true);
@@ -228,7 +232,7 @@ internal sealed partial class NeiWindow
         return matches;
     }
 
-    private readonly Dictionary<(string Recipe, int Index), CatalogItem[]> _favoriteCandidates = new();
+    private readonly Dictionary<(Recipe Recipe, int Index), CatalogItem[]> _favoriteCandidates = new();
 
     private CatalogItem? CycleCandidate(Recipe recipe, int index, IReadOnlyList<CatalogItem> eligible)
     {
@@ -239,7 +243,7 @@ internal sealed partial class NeiWindow
 
     private CatalogItem[] OrderedCandidates(Recipe recipe, int index, IReadOnlyList<CatalogItem> eligible)
     {
-        var key = (RecipeKey(recipe), index);
+        var key = (recipe, index);
         if (!_favoriteCandidates.TryGetValue(key, out var ordered))
         {
             // Keep a preferred material first, but never hide other valid types from

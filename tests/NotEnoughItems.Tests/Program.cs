@@ -243,6 +243,8 @@ static int RunTests()
         ("built-in cooker labels are bilingual without changing recipe identity", RecipeMethodsTests.BuiltInCookingLocalization),
         ("method groups handle empty lookups and missing process metadata", RecipeMethodsTests.MissingMetadataAndEmptyMatches),
         ("public recipe registrations appear in production and use indexes", RecipeRegistration),
+        ("display API adds scoped, read-only methods to the live R lookup only", RecipeDisplayApiTests.Lookup),
+        ("display API rejects invalid or interrupted replacements without losing the old tab", RecipeDisplayApiTests.AtomicReplacement),
         ("usage queries share ingredient matching semantics without false positives", RecipeUsageMatching),
         ("source replacement clears stale recipes without affecting other sources", RecipeSourceReplacement),
 #endif
