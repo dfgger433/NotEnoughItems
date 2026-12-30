@@ -4,6 +4,16 @@
 
 ---
 
+## 0.11.6
+
+### English
+
+- Pressing U now shows recipes that consume the item as a specific ingredient first. Recipes that only use it as a tool or match a quality or tag follow. Both groups keep their original order.
+
+### 中文
+
+- 按 U 查询用途时，优先显示将该物品作为普通材料消耗的配方。仅用作工具或仅匹配性质、标签的配方排在后面，各组内保持原有顺序。
+
 ## 0.11.5
 
 ### English

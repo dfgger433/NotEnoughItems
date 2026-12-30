@@ -35,6 +35,61 @@ internal static class RecipeMethodsTests
             "Only usage lookups of containers append a non-craftable contents tab, preserving the ordinary methods.");
         Check(withContents[^1] is { TabIconItemId: "gravbag", MachineId: "" },
             "Use the gravity bag icon for container contents without adding a recipe catalyst.");
+
+        MaterialUsesFirst();
+    }
+
+    private static void MaterialUsesFirst()
+    {
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("part", tags: ["metal"], qualities: [new CraftingQuality("cut", 1f)]));
+        catalog.RegisterItem(new CatalogItem("part", kind: CatalogItemKind.Liquid));
+        var tool = new RecipeIngredient("part", isCatalyst: true);
+        var material = new RecipeIngredient("PART");
+        var liquid = new RecipeIngredient("part", isLiquid: true);
+        var quality = new RecipeIngredient("", amount: 2f, qualityId: "cut");
+        Row Bench(string id, params RecipeIngredient[] inputs) => new(id, "bench", inputs, [new RecipeOutput("result")]);
+        // Provider rows enter the index in ID order, deliberately interleaving both roles.
+        var machine = new Row("1.machine", "press", [], [], machineId: "part");
+        var held = Bench("2.held", tool, new RecipeIngredient("other"));
+        var mixed = Bench("3.mixed", quality, tool, material);
+        var generic = Bench("4.generic", quality, new RecipeIngredient("part", ignoredItemId: "part"));
+        var fluid = Bench("5.fluid", tool, liquid);
+        var exact = Bench("6.exact", material, new RecipeIngredient("other", isCatalyst: true));
+        var tag = Bench("7.tag", new RecipeIngredient("", requiredTag: "metal"));
+        catalog.ReplaceSource("test", [], [machine, held, mixed, generic, fluid, exact, tag]);
+
+        // Exercise the built inspector, including its merge of a vessel's uses with its liquid's uses.
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiWindow", true)!;
+        var window = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        void Set(string name, object value) => type.GetField(name, flags)!.SetValue(window, value);
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type.GetField("_plugin", flags)!.FieldType);
+        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(Path.GetTempPath(), $"nei-usage-{Guid.NewGuid():N}.cfg"),
+            saveOnInit: false) { SaveOnConfigSet = false };
+        plugin.GetType().GetField("_language", flags)!.SetValue(plugin, config.Bind("test", "language", "en"));
+        Set("_plugin", plugin);
+        Set("_catalog", catalog);
+        Row[][] Lookup(string id, bool usage, params string[] contents)
+        {
+            Set("_item", id);
+            Set("_usage", usage);
+            Set("_lookupContents", contents);
+            Set("_methodRevision", -1);
+            var methods = (Array)type.GetMethod("GetRecipeMethods", flags)!.Invoke(window, null)!;
+            return methods.Cast<object>().Select(m => ((IEnumerable<Row>)m.GetType().GetProperty("Recipes", flags)!.GetValue(m)!).ToArray()).ToArray();
+        }
+
+        var uses = Lookup("item:part", true);
+        Check(uses.Length == 2 && uses[0].SequenceEqual([mixed, exact, held, generic, fluid, tag]) && uses[1].SequenceEqual([machine]),
+            "Show the material tab first and keep both groups stable, including weak qualities, tags and same-ID liquids.");
+        Row[] combined = [mixed, fluid, exact, held, generic, tag];
+        Check(Lookup("item:part", true, "liquid:part")[0].SequenceEqual(combined) &&
+            Lookup("part", true)[0].SequenceEqual(combined),
+            "A filled vessel or ambiguous raw ID includes the liquid's direct uses. Show each recipe only once.");
+        Check(Lookup("item:result", false).Single().SequenceEqual([held, mixed, generic, fluid, exact, tag]) &&
+            catalog.GetRecipesUsing("item:part").SequenceEqual([machine, held, mixed, generic, fluid, exact, tag]),
+            "Production lookups and the public usage index keep their original order.");
     }
 
     internal static void ContainerGridKeepsEmptyCells()

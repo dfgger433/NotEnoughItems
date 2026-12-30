@@ -1,2 +1,2 @@
-New bookmark groups created from orders start collapsed. Existing groups keep their expanded or collapsed state. Clicking a candidate or using Shift + scroll now selects it in all slots with identical options in the same group, even with chain mode off. Switching back to automatic affects only the current slot.
-从下单计划新建的书签组默认收起，已有组保留原来的展开或收起状态。即使未开启合成链，点击候选物品或用 Shift＋滚轮选材时，同组内可选物品完全相同的槽位也会一起选中该物品。切回自动选择只影响当前槽位。
+Pressing U now shows recipes that consume the item as a specific ingredient first. Recipes that only use it as a tool or match a quality or tag follow. Both groups keep their original order.
+按 U 查询用途时，优先显示将该物品作为普通材料消耗的配方。仅用作工具或仅匹配性质、标签的配方排在后面，各组内保持原有顺序。

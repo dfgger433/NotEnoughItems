@@ -270,6 +270,8 @@ namespace NotEnoughItems
         /// <summary>True when this ingredient is consumed by the recipe.</summary>
         public bool IsConsumed => !IsCatalyst;
 
+        internal bool HasSpecificUse => !MatchesAny && (IsLiquid || !Catalog.SameId(IgnoredItemId, ItemId));
+
         /// <summary>
         /// Returns whether this ingredient can use the supplied catalog entry. A catalog describes
         /// item types, not live item condition, container contents, or the player's exclusions.
@@ -878,6 +880,27 @@ namespace NotEnoughItems
             return direct;
         }
 
+        // The inspector groups rows by first occurrence, so prioritize materials before building tabs.
+        internal IEnumerable<Recipe> GetUsageRows(string itemId, string[] contents)
+        {
+            IEnumerable<Recipe> matches = GetRecipesUsing(itemId);
+            if (contents.Length > 0)
+                matches = matches.Concat(contents.SelectMany(GetRecipesUsing)).Distinct();
+
+            string key = ResolveIndexKey(itemId);
+            var subjects = new HashSet<string>(contents, StringComparer.OrdinalIgnoreCase);
+            if (key.StartsWith("raw:", StringComparison.OrdinalIgnoreCase))
+                subjects.UnionWith(RawIndexKeys(itemId));
+            else
+                subjects.Add(key);
+            _itemsByBrowseId.TryGetValue(key, out var item);
+            string? nativeBase = item?.CompatibilityBaseBrowseId;
+
+            return matches.OrderByDescending(recipe => recipe.Inputs.Any(input =>
+                input.IsConsumed && input.HasSpecificUse &&
+                (subjects.Contains(input.BrowseId) || recipe.IsNative && SameId(input.BrowseId, nativeBase))));
+        }
+
         /// <summary>Alias for <see cref="GetRecipesUsing"/>.</summary>
         public IReadOnlyList<Recipe> GetItemUsages(string itemId)
         {
@@ -1130,12 +1153,12 @@ namespace NotEnoughItems
             if (!string.IsNullOrWhiteSpace(machineId)) AddIndex(_usedIn, ItemKey(machineId, false), recipe);
             foreach (RecipeIngredient input in recipe.Inputs)
             {
-                if (!input.MatchesAny)
+                if (input.HasSpecificUse)
                 {
-                    if (input.IsLiquid || !SameId(input.IgnoredItemId, input.ItemId))
-                        AddIndex(_usedIn, input.BrowseId, recipe);
+                    AddIndex(_usedIn, input.BrowseId, recipe);
                     continue;
                 }
+                if (!input.MatchesAny) continue;
                 // Match the expanded list: every advertised quality type, even when its
                 // strength isn't high enough to craft. Game-defined exclusions still apply.
                 AddIndex(_usedIn, input.BrowseId, recipe);
@@ -1158,16 +1181,18 @@ namespace NotEnoughItems
                 list.Add(recipe);
         }
 
+        private static string[] RawIndexKeys(string rawId)
+        {
+            string id = rawId.Trim();
+            return new[] { "item:" + id, "liquid:" + id, "virtual:" + id };
+        }
+
         private static IReadOnlyList<Recipe> GetIndexed(Dictionary<string, List<Recipe>> index, string key, string rawId)
         {
             if (index.TryGetValue(key, out var recipes)) return recipes.AsReadOnly();
             if (key.StartsWith("raw:", StringComparison.OrdinalIgnoreCase))
-            {
-                string id = rawId.Trim();
-                return Array.AsReadOnly(new[] { "item:", "liquid:", "virtual:" }
-                    .Where(prefix => index.ContainsKey(prefix + id))
-                    .SelectMany(prefix => index[prefix + id]).Distinct().ToArray());
-            }
+                return Array.AsReadOnly(RawIndexKeys(rawId).Where(index.ContainsKey)
+                    .SelectMany(id => index[id]).Distinct().ToArray());
             return Array.Empty<Recipe>();
         }
 

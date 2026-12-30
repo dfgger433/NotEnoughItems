@@ -225,9 +225,8 @@ internal sealed partial class NeiWindow
         if (_recipeMethods != null && _methodRevision == revision && _methodChinese == chinese) return _recipeMethods;
         _methodChinese = chinese;
         _methodRevision = revision;
-        IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes : _usage ? _catalog.GetRecipesUsing(_item) : _catalog.GetRecipesProducing(_item);
-        if (_usage && _lookupContents.Length > 0)
-            matches = matches.Concat(_lookupContents.SelectMany(_catalog.GetRecipesUsing)).Distinct();
+        IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes :
+            _usage ? _catalog.GetUsageRows(_item, _lookupContents) : _catalog.GetRecipesProducing(_item);
         _containerSlots = _usage && _inspectContainer && _item != null ? ReadContainerContents(_item) : null;
         _recipeMethods = RecipeMethods.ForLookup(RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese),
             _usage, _containerSlots != null, chinese);
