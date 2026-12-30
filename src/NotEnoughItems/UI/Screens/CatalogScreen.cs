@@ -165,9 +165,10 @@ internal sealed partial class NeiWindow
             Tip(L("catalog.search_title"), L("catalog.search_help"));
     }
 
-    private string DrawSearchInput(Rect rect, string value, string placeholder, string controlName = SearchControl)
+    private string DrawSearchInput(Rect rect, string value, string placeholder, string controlName = SearchControl,
+        float terminalUnit = 0f)
     {
-        if (rect.width < 22f || rect.height < 15f) return value;
+        if (terminalUnit <= 0f && (rect.width < 22f || rect.height < 15f)) return value;
         var e = Event.current;
         if (e.type == EventType.MouseDown && e.button == 1 && rect.Contains(e.mousePosition))
         {
@@ -175,14 +176,20 @@ internal sealed partial class NeiWindow
             _focusSearch = controlName;
             e.Use();
         }
-        string next = NeiSkin.SearchField(rect, value, controlName, 160);
+        string next = NeiSkin.TextField(rect, value, controlName, 160, terminalUnit);
         if (_focusSearch == controlName && e.type == EventType.Repaint)
         {
             GUI.FocusControl(controlName);
             _focusSearch = null;
         }
-        if (rect.width > 40 && next.Length == 0 && GUI.GetNameOfFocusedControl() != controlName)
-            NeiSkin.Label(new Rect(rect.x + 6, rect.y, rect.width - 12, rect.height), placeholder, muted: true);
+        if (next.Length == 0 && GUI.GetNameOfFocusedControl() != controlName)
+        {
+            if (terminalUnit > 0f)
+                TerminalSkin.Caption(new Rect(rect.x + 3 * terminalUnit, rect.y, rect.width - 6 * terminalUnit, rect.height),
+                    placeholder, 8 * terminalUnit);
+            else if (rect.width > 40)
+                NeiSkin.Label(new Rect(rect.x + 6, rect.y, rect.width - 12, rect.height), placeholder, muted: true);
+        }
         return next;
     }
 }

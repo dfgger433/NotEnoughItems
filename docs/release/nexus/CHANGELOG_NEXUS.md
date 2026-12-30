@@ -4,6 +4,16 @@
 
 ---
 
+## 0.12.2
+
+### English
+
+- The slot outline width, catalog and order quantities, and bookmark group name now use the NEI search field’s idle and focused styles instead of a gray border and black fill. The order terminal search uses the same control and keeps its own textures and scaling.
+
+### 中文
+
+- 槽位文字黑边宽度、目录数量、下单数量和书签组名输入框改用 NEI 搜索框的常态和聚焦样式，移除手绘灰边黑底。下单终端搜索框也改用同一控件，保留原有的材质和缩放。
+
 ## 0.12.1
 
 ### English

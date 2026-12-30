@@ -17,9 +17,6 @@ internal static class NeiSkin
     private static readonly Color32 TooltipAccent = Rgb(0xBDB4E1);
     private static readonly Color32 TooltipFill = new(21, 16, 30, 248);
     private static readonly Color32 TooltipBorder = Rgb(0x635681);
-    private static readonly Color32 FieldBorder = Rgb(0xA0A0A0);
-    private static readonly Color32 FieldUnfocusedInk = Rgb(0x909090);
-    private static readonly Color32 FieldFocusedInk = Rgb(0xE0E0E0);
     private static readonly Color SlotHoverInk = new Color32(255, 255, 255, 96);
     private static readonly Color SlotSelectionInk = Rgb(0xFFD663);
     private static readonly Color IconDisabledTint = new Color(1f, 1f, 1f, .42f);
@@ -840,33 +837,21 @@ internal static class NeiSkin
         Paint(style, rect, Styles.LabelContent);
     }
 
-    /// <summary>Draws a native single-line editor. An optional control name allows IMGUI focus management.</summary>
-    internal static string TextField(Rect rect, string text, string? controlName = null, int maxLength = 128)
-    {
-        // NEI's FormattedTextField draws a one-pixel gray border and a black interior;
-        // widgets.png starts with the hotbar, not a text-field sprite.
-        if (CanPaint(rect))
-        {
-            Fill(rect, FieldBorder);
-            Rect inside = new(rect.x + 1f, rect.y + 1f, rect.width - 2f, rect.height - 2f);
-            if (inside.width > 0f && inside.height > 0f)
-                Fill(inside, Color.black);
-        }
-
-        if (!string.IsNullOrEmpty(controlName))
-            GUI.SetNextControlName(controlName);
-
-        return GUI.TextField(rect, text, maxLength, Styles.TextField);
-    }
-
-    /// <summary>Uses the search skin while keeping the named native editor on every IMGUI event.</summary>
-    internal static string SearchField(Rect rect, string text, string controlName, int maxLength)
+    /// <summary>Uses the pack's search skin for every named single-line editor on every IMGUI event.</summary>
+    internal static string TextField(Rect rect, string text, string controlName, int maxLength, float terminalUnit = 0f)
     {
         SkinStyles styles = Styles;
-        GUIStyle? style = GUI.GetNameOfFocusedControl() == controlName ? styles.SearchFocused : styles.SearchIdle;
-        if (style == null) return TextField(rect, text, controlName, maxLength);
+        bool focused = GUI.GetNameOfFocusedControl() == controlName;
+        GUIStyle? style = focused ? styles.SearchFocused : styles.SearchIdle;
+        if (terminalUnit > 0f && (focused ? styles.OrderSearchFocused : styles.OrderSearchIdle) is { } terminal)
+        {
+            // Only the terminal header scales with its storage grid, independently of the rest of the UI.
+            terminal.fontSize = Mathf.Max(1, Mathf.RoundToInt(8 * terminalUnit));
+            terminal.padding.left = terminal.padding.right = Mathf.RoundToInt(3 * terminalUnit);
+            style = terminal;
+        }
         GUI.SetNextControlName(controlName);
-        return GUI.TextField(rect, text, maxLength, style);
+        return GUI.TextField(rect, text, maxLength, style ?? GUI.skin.textField);
     }
 
     /// <summary>Draws a clipped label in the panel's normal, secondary, or custom accent text color.</summary>
@@ -1382,9 +1367,8 @@ internal static class NeiSkin
         internal readonly GUIStyle DropDownTriggerLabel, DropDownOptionLabel;
         private readonly Dictionary<GUIStyle, GUIStyle> _buttonCaptions = new();
         internal readonly GUIStyle CenteredPanelCaption, RecipeTabLabel;
-        internal readonly GUIStyle TextField;
-        internal readonly GUIStyle? SearchIdle;
-        internal readonly GUIStyle? SearchFocused;
+        internal readonly GUIStyle? SearchIdle, SearchFocused;
+        internal readonly GUIStyle? OrderSearchIdle, OrderSearchFocused;
         internal readonly GUIStyle TooltipTitle;
         internal readonly GUIStyle TooltipDetail;
         internal readonly GUIStyle TooltipDetailShadow;
@@ -1430,12 +1414,10 @@ internal static class NeiSkin
             CenteredPanelCaption = ContentStyle(TextAnchor.MiddleCenter, 2);
             CenteredPanelCaption.normal.textColor = panelInk;
 
-            TextField = ContentStyle(TextAnchor.MiddleLeft, 6);
-            ApplyStates(TextField, null, null, FieldUnfocusedInk, FieldFocusedInk);
-            var searchIdle = GetFrame("search_field");
-            var searchFocused = GetFrame("search_field_focused");
-            SearchIdle = SearchStyle(searchIdle.Texture, OverlayInk);
-            SearchFocused = SearchStyle(searchFocused.Texture, searchFocused.Dark ? OverlayInk : ButtonInk);
+            SearchIdle = SearchStyle("search_field", OverlayInk);
+            SearchFocused = SearchStyle("search_field_focused");
+            OrderSearchIdle = SearchStyle("order_search");
+            OrderSearchFocused = SearchStyle("order_search_focused");
             TooltipTitle = TextStyle(TextAnchor.UpperLeft, TooltipInk, 13, wrap: true);
             TooltipDetail = TextStyle(TextAnchor.UpperLeft, TooltipAccent, 12, wrap: true);
             TooltipDetailShadow = TextStyle(TextAnchor.UpperLeft, Shadow, 12, wrap: true);
@@ -1494,9 +1476,11 @@ internal static class NeiSkin
             return caption;
         }
 
-        private static GUIStyle? SearchStyle(Texture2D? frame, Color ink)
+        private static GUIStyle? SearchStyle(string name, Color? textColor = null)
         {
+            var (frame, dark) = GetFrame(name);
             if (frame == null) return null;
+            Color ink = textColor ?? (dark ? OverlayInk : ButtonInk);
             var style = ContentStyle(TextAnchor.MiddleLeft, 6);
             // One-pixel outline and two extra rows of inset shadow along the top.
             style.border = new RectOffset(1, 1, 3, 1);

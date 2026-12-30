@@ -5,7 +5,7 @@ namespace NotEnoughItems;
 /// <summary>Paints the original storage artwork and overlays at the terminal's pixel pitch.</summary>
 internal readonly struct OrderTerminalSkin(bool dark)
 {
-    private static GUIStyle? _label, _editor;
+    private static GUIStyle? _label;
     private static readonly GUIContent Content = new();
     private Color32 Ink => dark ? new Color32(237, 238, 246, 255) : new Color32(55, 53, 72, 255);
     private Color32 Shell => dark ? new Color32(66, 67, 75, 255) : new Color32(203, 204, 212, 255);
@@ -76,21 +76,6 @@ internal readonly struct OrderTerminalSkin(bool dark)
         Content.text = text;
         while (style.fontSize > 1 && style.CalcSize(Content).x > rect.width) style.fontSize--;
         NeiSkin.PaintSlotValue(cell, rect, style, Content);
-    }
-
-    internal static string Search(Rect rect, float u, string value, string placeholder, string name)
-    {
-        bool focused = GUI.GetNameOfFocusedControl() == name;
-        if (Event.current.type == EventType.Repaint) NeiSkin.OrderTerminalFrame(rect, focused ? "order_search_focused" : "order_search");
-        var style = _editor ??= new GUIStyle(GUIStyle.none) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
-        style.normal.textColor = style.focused.textColor = style.hover.textColor = style.active.textColor = Color.white;
-        style.fontSize = Mathf.Max(1, Mathf.RoundToInt(8 * u));
-        style.padding.left = style.padding.right = Mathf.RoundToInt(3 * u);
-        GUI.SetNextControlName(name);
-        string next = GUI.TextField(rect, value, 160, style);
-        if (next.Length == 0 && !focused && Event.current.type == EventType.Repaint)
-            GUI.Label(rect, placeholder, style);
-        return next;
     }
 
     private static GUIStyle Label(float size, TextAnchor alignment, Color color, bool bold)

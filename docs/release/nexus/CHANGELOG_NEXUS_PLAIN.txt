@@ -1,2 +1,2 @@
-Restored normal slot label fonts. NEI Settings → Display → Slot text outline now controls the black outline width. Enter 0 to 3 pixels, including decimals, or use the buttons to adjust by 0.1 px. The default is 1 px. Enter 0 to turn it off. NEI saves your choice.
-槽位标签恢复原字号。「NEI 设置 → 显示 → 槽位文字黑边」改为调节黑色描边宽度。可直接输入 0～3 像素（支持小数），或用加减按钮每次调整 0.1 像素。默认 1 像素，填 0 关闭，设置自动保存。
+The slot outline width, catalog and order quantities, and bookmark group name now use the NEI search field’s idle and focused styles instead of a gray border and black fill. The order terminal search uses the same control and keeps its own textures and scaling.
+槽位文字黑边宽度、目录数量、下单数量和书签组名输入框改用 NEI 搜索框的常态和聚焦样式，移除手绘灰边黑底。下单终端搜索框也改用同一控件，保留原有的材质和缩放。

@@ -152,11 +152,7 @@ internal sealed partial class NeiWindow
             e.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
         { GUI.FocusControl(null); e.Use(); }
         string previous = _patternSearch;
-        if (e.type == EventType.MouseDown && e.button == 1 && face.Search.Contains(e.mousePosition))
-        { _patternSearch = string.Empty; _focusSearch = OrderSearchControl; e.Use(); }
-        _patternSearch = OrderTerminalSkin.Search(face.Search, u, _patternSearch, L("order.search"), OrderSearchControl);
-        if (_focusSearch == OrderSearchControl && e.type == EventType.Repaint)
-        { GUI.FocusControl(OrderSearchControl); _focusSearch = null; }
+        _patternSearch = DrawSearchInput(face.Search, _patternSearch, L("order.search"), OrderSearchControl, u);
         if (face.Search.Contains(e.mousePosition) && GUI.GetNameOfFocusedControl() != OrderSearchControl)
             Tip(L("catalog.search_title"), L("order.search_hint"));
         bool changed = previous != _patternSearch;

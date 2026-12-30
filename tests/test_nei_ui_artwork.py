@@ -216,6 +216,12 @@ class NeiArtworkTests(unittest.TestCase):
             self.assertEqual(screen.crop(slot.pixels()).tobytes(), textures.frame("recipe_slot").resize((22, 22), Image.Resampling.NEAREST).tobytes())
         self.assertEqual(screen.getpixel((200, 240))[3], 0)  # No fake left inventory panel.
         self.assertEqual(screen.getpixel((1140, 240))[3], 0)  # No fake right-side cell art.
+        for name in ("catalog_search", "catalog_quantity"):
+            field = screen.crop(preview.geometry[name].pixels())
+            expected = nine_slice(textures.frame("search_field"), field.size, (1, 1, 3, 1))
+            # The left padding includes the outline, inset shadow and fill, but no text.
+            strip = (0, 0, 6, field.height)
+            self.assertEqual(field.crop(strip).tobytes(), expected.crop(strip).tobytes(), name)
         tab_x = int(preview.geometry["recipe_tab"].x)
         self.assertEqual(screen.getpixel((tab_x - 5, 170)), (242, 242, 242, 255))  # Tab seam aligns with panel.
         self.assertEqual(screen.getpixel((tab_x, 169)), (65, 63, 84, 255))

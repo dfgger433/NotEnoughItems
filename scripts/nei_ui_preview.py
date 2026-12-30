@@ -203,12 +203,11 @@ class Preview:
         increase = Rect(decrease.x - gap - button, y, button, row)
         quantity = self.record("catalog_quantity", Rect(increase.x - gap - amount, y, amount, row))
         search = self.record("catalog_search", Rect(left, y, quantity.x - gap - left, row))
-        self.sprite("search_field", search, (1, 1, 3, 1))
+        for field in (search, quantity):
+            self.sprite("search_field", field, (1, 1, 3, 1))
         self.label(Rect(search.x + 6, y, search.w - 12, row), self.lang["catalog.search_placeholder"], MUTED,
                    left=True, shadow=True)
-        self.fill(quantity, "#a0a0a0")
-        self.fill(quantity.inset(1), "#000000")
-        self.label(Rect(quantity.x + 6, y, amount - 12, row), "1", "#909090", left=True)
+        self.label(Rect(quantity.x + 6, y, amount - 12, row), "1", left=True)
         self.button(increase, "add")
         self.button(decrease, "remove", enabled=False)
 
