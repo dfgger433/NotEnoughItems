@@ -165,7 +165,7 @@ static int RunTests()
         ("unavailable patterns stay in management and return to ordering when their provider is restored", PatternAvailabilityTests.Run),
         ("order terminal remembers sort mode and direction across config reloads", OrderTerminalTests.VerifySortSettings),
         ("retained tools are reused across slots, batches and dependent crafting steps", OrderToolTests.Run),
-        ("a native lockpicking kit needs one cutting tool and nails remain a consumed material", NativeMissingToolTests.Run),
+        ("native recipes distinguish tools from partially consumed scrap, fabric and nails", NativeMissingToolTests.Run),
         ("middle-click requests an item without submitting a craft or changing its bookmark", MiddleOrderTests.Run),
         ("order diagnostics report plan and cancellation decisions when enabled", OrderDiagnosticsTests.Run),
         ("order API isolates previews and opens a player-confirmed request", OrderApiTests.Run),
@@ -348,7 +348,8 @@ static void LiquidSlotAmounts()
 
 static void IngredientDurability()
 {
-    Check(SlotConditionLayout.Format(0, null) == null && SlotConditionLayout.Format(.375f, null) == "≥37.5%" &&
+    Check(SlotConditionLayout.Format(0, null) == null && SlotConditionLayout.Format(.3f, null) == "≥30%" &&
+        SlotConditionLayout.Format(.375f, null) == "≥37.5%" &&
         SlotConditionLayout.Format(1, null) == "≥100%" && SlotConditionLayout.Format(0, .991f) == "<99.1%" &&
         SlotConditionLayout.Format(.5f, .9f) == "50–<90%", "Keep inclusive minima and strict repair limits distinct.");
     foreach (float size in new[] { 23f, 29f, 44f })
@@ -390,12 +391,13 @@ static void IngredientDurability()
         Check(ContainsRect(frame, count) && !count.Overlaps(SlotConditionLayout.PlanTree(frame, icon, zoom)) &&
             count.yMax <= icon.y + 19 * zoom + .001f, "Tree counts stay clear of the percentage and fold marker.");
     }
-    foreach (float side in new[] { 16f, 20.7f, 29f, 32f, 48f })
+    foreach (float side in new[] { 16f, 20.7f, 22f, 29f, 32f, 48f })
     {
         var slot = new Rect(30, -12.5f, side, side);
         var normal = new SlotConditionLayout(slot, true, false, false, false, false);
-        Check(Math.Abs(normal.Condition.xMax - (slot.xMax - 1)) < .001f && normal.Condition.y == slot.y + 1,
-            "A scrolled ingredient keeps its top-right anchor.");
+        Check(normal.Condition.x == slot.x + 1 && Math.Abs(normal.Condition.xMax - (slot.xMax - 1)) < .001f &&
+            normal.Condition.y == slot.y + 1 && normal.Condition.yMax <= normal.AmountSlot.y + 1,
+            "Recipe and pattern percentages get the full top row, clear of the bottom count.");
         var crowded = new SlotConditionLayout(slot, true, true, true, true, true);
         var count = new SlotQuantity(9999, false).LabelBounds(crowded.AmountSlot,
             new Vector2(side - 2f, crowded.AmountSlot.height - 2f));

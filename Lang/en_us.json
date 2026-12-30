@@ -495,7 +495,6 @@
   "recipe.property.liquid": "Liquid",
   "recipe.property.title": "{0} property: {1}",
   "recipe.recipes": "Recipes",
-  "recipe.tool_corner": "T",
   "recipe.tool_not_consumed": "Tool / not consumed",
   "tooltip.category": "Category: {0}",
   "tooltip.copied": "Copied: {0}",

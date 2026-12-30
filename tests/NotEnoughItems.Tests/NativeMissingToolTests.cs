@@ -36,6 +36,7 @@ internal static class NativeMissingToolTests
             if (Environment.GetEnvironmentVariable("NEI_ENUM_NATIVE") == "1") EnumerateInstalled(new Catalog());
             else
             {
+                VerifySpecificMaterials(temp.FullName);
                 VerifyReorderedPattern(temp.FullName);
                 var catalog = new Catalog();
                 VerifyNativePatternIdentity(catalog, temp.FullName);
@@ -50,6 +51,65 @@ internal static class NativeMissingToolTests
             ItemLootPool.pool = oldPool;
             temp.Delete(recursive: true);
         }
+    }
+
+    private static void VerifySpecificMaterials(string directory)
+    {
+        static RecipeItem Specific(string id, float cost = .3f) => new(cost)
+            { specific = true, specificId = id, destroyItem = false };
+        var previous = Recipes.recipes;
+        try
+        {
+            // Tailoring recipes spend part of a scrap cube or fabric roll, not a whole object.
+            Recipes.recipes = [new global::Recipe
+            {
+                index = 0, specialKnown = true, result = new RecipeResult { id = "fixture_pack", amount = 1 },
+                items = [Specific("scrapcube"), Specific("fixture_roll"), Specific("fixture_kit"),
+                    Specific("flimsyknife"), Specific("fixture_needle"), Specific("scrapcube", 0)]
+            }];
+            var catalog = new Catalog();
+            catalog.RegisterItem(new CatalogItem("fixture_roll", categoryId: "utility",
+                nativeItemInfo: new ItemInfo { combineable = true, destroyAtZeroCondition = true },
+                qualities: [new CraftingQuality("rippable", 10)]));
+            catalog.RegisterItem(new CatalogItem("fixture_kit", categoryId: "utility",
+                nativeItemInfo: new ItemInfo { combineable = true, destroyAtZeroCondition = true }));
+            catalog.RegisterItem(new CatalogItem("fixture_needle", kind: CatalogItemKind.Liquid, tags: ["material"]));
+            catalog.RegisterItem(new CatalogItem("fixture_needle", kind: CatalogItemKind.Virtual, tags: ["material"]));
+            var recipe = catalog.GetRecipesProducing("fixture_pack").Single();
+            Check(recipe.Inputs.Take(2).All(i => i.IsConsumed && !i.IsCatalyst && i.MinimumCondition == .3f),
+                "Specific tagged scrap and untagged fabric rolls with a 30% cost are materials, not tools.");
+            Check(recipe.Inputs.Skip(2).All(i => i.IsCatalyst),
+                "A sewing kit, knife, unknown solid and zero-cost retained item are not consumed materials.");
+            Check(recipe.NativeRecipe!.items.All(i => !i.destroyItem), "Classification must not change the game's consumption flags.");
+
+            var library = New("RecipePatternLibrary", Path.Combine(directory, "partial"));
+            Check((bool)library.GetType().GetMethod("TrySave", Members)!.Invoke(library, [recipe, "item:fixture_pack", null])!,
+                "Encode the recipe with a partially consumed roll.");
+            var planner = PluginType("PatternOrderPlanner").GetMethods(Static).Single(m => m.Name == "Plan" && m.GetParameters().Length == 5);
+            var partial = New("CraftStock");
+            partial.GetType().GetMethod("AddSolid", Members)!.Invoke(partial, ["item:fixture_roll", .5f]);
+            VerifyMissing(4, new Dictionary<string, int>(), 2);
+            VerifyMissing(4, new Dictionary<string, int> { ["item:fixture_roll"] = 1 }, 1);
+            VerifyMissing(3, partial, 1); // 50% covers just one 30% draw.
+            VerifyMissing(10, new Dictionary<string, int>(), 4); // Three full rolls only cover nine draws.
+
+            void VerifyMissing(int batches, object stock, int expected)
+            {
+                var entry = New("BookmarkChainBalanceEntry", "item:fixture_pack", batches, recipe, true, null);
+                var entries = Array.CreateInstance(entry.GetType(), 1);
+                entries.SetValue(entry, 0);
+                var chain = PluginType("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null,
+                    [catalog, entries, 0, false, stock, null, null])!;
+                var order = planner.Invoke(null, [catalog, library, "item:fixture_pack", batches, stock])!;
+                foreach (var plan in new[] { chain, order })
+                {
+                    var roll = Rows(plan, "Missing").Single(row => Id(row) == "item:fixture_roll");
+                    Check(!Prop<bool>(roll, "IsCatalyst") && Prop<double>(roll, "Quantity") == expected,
+                        $"Expected {expected} missing material rolls for {batches} draws in the chain and order.");
+                }
+            }
+        }
+        finally { Recipes.recipes = previous; }
     }
 
     private static void VerifyReorderedPattern(string directory)

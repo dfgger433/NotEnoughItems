@@ -356,7 +356,7 @@ namespace NotEnoughItems
                 {
                     if (ingredient == null || ingredient.Amount < 0f) continue;
                     // Catalysts/tools are retained: one tool satisfies the recipe regardless of batch count.
-                    float required = ingredient.IsCatalyst ? ingredient.Amount : ingredient.Amount * batches;
+                    float required = ingredient.IsCatalyst ? ingredient.Amount : (float)ingredient.MaterialCopies(ingredient.Amount * batches);
                     BookmarkChainInput input = PlanInput(ingredient, required, recipe);
                     nodeInputs.Add(input);
                     if (input.Shortage > Epsilon) validInputs = false;

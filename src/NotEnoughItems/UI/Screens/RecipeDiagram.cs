@@ -58,9 +58,9 @@ internal sealed partial class NeiWindow
     // stay separate. The planner and native crafting still receive every original slot.
     private static IEnumerable<T[]> DisplayInputGroups<T>(IEnumerable<T> slots, Func<T, RecipeIngredient?> ingredient, Func<T, int> index) =>
         slots.GroupBy(slot => ingredient(slot) is { MatchesAny: false, IsCatalyst: false } input
-            ? (input.BrowseId.ToUpperInvariant(), input.IsLiquid, input.IsLiquid ? 0f : input.MinimumCondition,
+            ? (input.BrowseId.ToUpperInvariant(), input.IsLiquid, input.IsLiquid ? 0f : input.MinimumCondition, input.UsesCondition,
                 !input.IsLiquid && input.NoMaxCondition, input.IgnoredItemId.ToUpperInvariant(), -1)
-            : (string.Empty, false, 0f, false, string.Empty, index(slot))).Select(group => group.ToArray());
+            : (string.Empty, false, 0f, false, false, string.Empty, index(slot))).Select(group => group.ToArray());
 
     private RecipeDiagramPlan BuildRecipeDiagramPlan(Recipe recipe, Rect area)
     {
@@ -114,7 +114,7 @@ internal sealed partial class NeiWindow
             ItemSlot(slot, display?.BrowseId ?? input.BrowseId, clipping: viewport, globalOffset: offset,
                 amount: input.MatchesAny ? DiagramAmount(input, display) : Amount(amount, input.IsLiquid), fallback: display?.DisplayName ?? title,
                 details: details, requirement: token, belowRequirement: display != null && input.MatchesAny && !input.Matches(display),
-                corner: input.IsCatalyst ? L("recipe.tool_corner") : null, diagram: true,
+                diagram: true,
                 candidates: input.MatchesAny ? eligible : null, candidateRequirement: input.MatchesAny ? title : null,
                 iconOnly: input.MatchesAny && display != null, requirementIngredient: input);
         }

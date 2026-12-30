@@ -495,7 +495,6 @@
   "recipe.property.liquid": "流体",
   "recipe.property.title": "{0}性质：{1}",
   "recipe.recipes": "配方",
-  "recipe.tool_corner": "工具",
   "recipe.tool_not_consumed": "工具／不消耗",
   "tooltip.category": "类别：{0}",
   "tooltip.copied": "已复制：{0}",

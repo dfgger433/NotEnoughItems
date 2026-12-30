@@ -234,6 +234,19 @@ namespace NotEnoughItems
         // Provider catalysts have no such contract; their minimum is just an eligibility test.
         internal bool UsesCondition { get; set; }
 
+        internal bool IsPartialMaterial => UsesCondition && IsConsumed && !MatchesAny;
+
+        // A draw must fit on one copy. Two 20% scraps cannot supply a single 30% slot.
+        internal double UsableCondition(double condition)
+        {
+            if (!IsPartialMaterial) return condition;
+            double cost = ConditionCost(null);
+            return cost > 0 ? Math.Floor((condition + 1e-7) / cost) * cost : condition;
+        }
+
+        internal double MaterialCopies(double uses) => IsPartialMaterial && uses > 0
+            ? Math.Ceiling((uses * ConditionCost(null) - 1e-7) / UsableCondition(1)) : uses;
+
         internal double ConditionCost(CatalogItem? item)
         {
             if (!UsesCondition || IsLiquid) return 0;
@@ -471,7 +484,7 @@ namespace NotEnoughItems
         }
 
         internal static Recipe? FromNative(global::Recipe recipe, int listIndex,
-            IReadOnlyList<CatalogItem>? knownItems = null)
+            IReadOnlyDictionary<string, CatalogItem> itemsByBrowseId)
         {
             if (recipe == null || recipe.result == null || string.IsNullOrWhiteSpace(recipe.result.id))
                 return null;
@@ -503,7 +516,7 @@ namespace NotEnoughItems
                         item.specific ? item.specificId : string.Empty,
                         item.isLiquid && item.specific ? item.minimumCondition : amount,
                         item.isLiquid,
-                        RetainsUsedItem(item, knownItems),
+                        IsRetainedTool(item, itemsByBrowseId),
                         !item.specific,
                         qualityId,
                         item.minimumCondition,
@@ -538,29 +551,37 @@ namespace NotEnoughItems
                 SafeInt(() => recipe.INT, 0));
         }
 
-        // destroyItem=false keeps the used object after a craft, which usually means a retained
-        // tool. Some material qualities (for example the game's nails) reuse that flag only to
-        // lose part of the stack's condition per use. When every item that can satisfy a
-        // quality slot is a raw material rather than a tool, bill it as consumed material so
-        // its shortage appears in the raw-material list instead of the reusable-tools list.
-        private static bool RetainsUsedItem(global::RecipeItem item, IReadOnlyList<CatalogItem>? knownItems)
+        // destroyItem=false can mean a partial draw from a material stack. Keep UsesCondition
+        // independent of this billing decision so the native wear cost is not lost.
+        private static bool IsRetainedTool(global::RecipeItem item, IReadOnlyDictionary<string, CatalogItem> itemsByBrowseId)
         {
             if (item.isLiquid || item.destroyItem) return false;
-            if (item.specific) return true;
-            if (knownItems == null || item.quality == null || string.IsNullOrWhiteSpace(item.quality.id)) return true;
-
-            bool matched = false;
-            foreach (CatalogItem candidate in knownItems)
+            if (item.specific)
             {
-                if (candidate.IsLiquid) continue;
-                bool satisfies = candidate.Qualities.Any(quality => quality != null &&
-                    string.Equals(quality.id, item.quality.id, StringComparison.OrdinalIgnoreCase) &&
-                    quality.amount >= item.quality.amount);
-                if (!satisfies) continue;
+                if (!(item.minimumCondition > 0 && item.minimumCondition <= 1) || string.IsNullOrWhiteSpace(item.specificId) ||
+                    !itemsByBrowseId.TryGetValue(Catalog.ItemKey(item.specificId.Trim(), false), out var exact) ||
+                    exact.IsLiquid || exact.IsVirtual || HasRole(exact, "tool")) return true;
+
+                // Modded fabric rolls can lack a material tag. Unlike clothing they stack,
+                // and unlike sewing kits they supply the rippable quality.
+                return !HasRole(exact, "material") && !(exact.NativeItemInfo is { combineable: true, destroyAtZeroCondition: true } &&
+                    exact.Qualities.Any(q => Catalog.SameId(q.id, "rippable") && q.amount > 0));
+            }
+            if (item.quality == null || string.IsNullOrWhiteSpace(item.quality.id)) return true;
+
+            // Only a quality supplied exclusively by eligible materials (e.g. nails) is consumed.
+            bool matched = false;
+            foreach (CatalogItem candidate in itemsByBrowseId.Values)
+            {
+                if (candidate.IsLiquid || candidate.IsVirtual || Catalog.SameId(candidate.Id, item.ignoredId) ||
+                    !candidate.Qualities.Any(q => Catalog.SameId(q.id, item.quality.id) && q.amount >= item.quality.amount)) continue;
                 matched = true;
-                if (!candidate.Tags.Contains("material", StringComparer.OrdinalIgnoreCase)) return true;
+                if (!HasRole(candidate, "material") || HasRole(candidate, "tool")) return true;
             }
             return !matched;
+
+            static bool HasRole(CatalogItem candidate, string role) => Catalog.SameId(candidate.CategoryId, role) ||
+                candidate.Tags.Contains(role, StringComparer.OrdinalIgnoreCase);
         }
 
         // RecipeResult.amount counts deliveries, not milliliters. The stock game
@@ -1091,7 +1112,7 @@ namespace NotEnoughItems
             for (int i = 0; i < global::Recipes.recipes.Count; i++)
             {
                 global::Recipe native = global::Recipes.recipes[i];
-                Recipe? recipe = Recipe.FromNative(native, i, _items);
+                Recipe? recipe = Recipe.FromNative(native, i, _itemsByBrowseId);
                 if (recipe == null)
                     continue;
                 _recipes.Add(recipe);
@@ -1306,6 +1327,9 @@ namespace NotEnoughItems
                         hash = hash * 31 + (info.fullName ?? string.Empty).GetHashCode(StringComparison.Ordinal);
                         hash = hash * 31 + (info.description ?? string.Empty).GetHashCode(StringComparison.Ordinal);
                         hash = hash * 31 + (info.tags ?? string.Empty).GetHashCode(StringComparison.Ordinal);
+                        hash = hash * 31 + (info.category ?? string.Empty).GetHashCode(StringComparison.OrdinalIgnoreCase);
+                        hash = hash * 31 + info.combineable.GetHashCode();
+                        hash = hash * 31 + info.destroyAtZeroCondition.GetHashCode();
                         hash = QualitySignature(hash, info.qualities);
                     }
                 if (global::Liquids.Registry != null)

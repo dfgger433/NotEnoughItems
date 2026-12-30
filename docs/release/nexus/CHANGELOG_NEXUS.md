@@ -4,6 +4,18 @@
 
 ---
 
+## 0.13.1
+
+### English
+
+- Fixed recipes treating partially consumed scrap cubes and fabric rolls as reusable tools. Bookmarks and orders now count how many uses each piece provides.
+- Removed the tool badge from recipes and pattern previews so it no longer obscures condition requirements. Consumption details remain in tooltips.
+
+### 中文
+
+- 修复部分配方把按耐久消耗的废料块、布卷等材料算作可复用工具的问题。书签和下单按每件材料能提供的使用次数计算用量。
+- 移除配方图和样板预览槽位上的「工具」角标，避免遮挡耐久要求。悬停仍可查看消耗说明。
+
 ## 0.13.0
 
 ### English

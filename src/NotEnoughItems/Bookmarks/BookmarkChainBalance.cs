@@ -753,9 +753,9 @@ internal static class BookmarkChainBalance
                     double saved = At(_bookmarked, input.Key);
                     double stock = _conditions.RemainingCondition(input.Key, At(_available, input.Key), input.Ingredient,
                         Math.Max(0, whole - saved));
-                    shortage = At(_wear, input.Key) - Math.Max(0, saved - whole) - stock + Math.Max(0, whole - initial);
+                    shortage = At(_wear, input.Key) - Math.Max(0, saved - whole) * input.Ingredient.UsableCondition(1) - stock + Math.Max(0, whole - initial);
                     foreach (var output in _producers[input.Key].Where(o => Allows(input, o)))
-                        shortage -= Math.Max(0, output.Yield * output.Owner.Batches - output.Reserved) * output.RecipeOutput.Condition;
+                        shortage -= Math.Max(0, output.Yield * output.Owner.Batches - output.Reserved) * input.Ingredient.UsableCondition(output.RecipeOutput.Condition);
                 }
                 else if (input.Ingredient.IsCatalyst)
                 {
@@ -777,7 +777,7 @@ internal static class BookmarkChainBalance
                 }
                 if (shortage <= Epsilon) break;
                 double yield = producer.Outputs.Where(output => Ids.Equals(output.Key, input.Key) && Allows(input, output))
-                    .Sum(output => output.Yield * (At(_wear, input.Key) > 0 ? output.RecipeOutput.Condition : 1));
+                    .Sum(output => output.Yield * (At(_wear, input.Key) > 0 ? input.Ingredient.UsableCondition(output.RecipeOutput.Condition) : 1));
                 if (yield <= Epsilon)
                 {
                     _diagnostics.Add(new(BookmarkChainDiagnosticCode.InvalidRecipe,
@@ -957,13 +957,14 @@ internal static class BookmarkChainBalance
                     double needed = input.Wear * input.Owner.Batches;
                     var lots = new List<ConditionLot>();
                     bool Usable(Output output) => Allows(input, output) && !WouldCycle(output.Owner, input.Owner);
+                    double Copies(double capacity = 1) => Math.Ceiling((needed - Epsilon) / input.Ingredient.UsableCondition(capacity));
 
                     foreach (var copy in partials)
                     {
                         if (needed <= Epsilon) break;
                         if (copy.Left <= Epsilon || !input.Ingredient.AcceptsCondition((float)copy.Left) ||
                             copy.Output != null && !Usable(copy.Output)) continue;
-                        double use = Math.Min(copy.Left, needed);
+                        double use = Math.Min(input.Ingredient.UsableCondition(copy.Left), needed);
                         copy.Left -= use;
                         needed -= use;
                         lots.Add(copy.Lot);
@@ -971,12 +972,12 @@ internal static class BookmarkChainBalance
                     }
 
                     if (needed > Epsilon)
-                        Spend(Take(saved, key, Math.Ceiling(needed - Epsilon)), 1, null, false);
+                        Spend(Take(saved, key, Copies()), 1, null, false);
                     while (needed > Epsilon && At(carried, key) >= 1)
                     {
                         // Anonymous inventory is full. Real inventory is already sorted
                         // by condition and must be debited one physical copy at a time.
-                        double wanted = _conditions.HasConditions(key) ? 1 : Math.Ceiling(needed - Epsilon);
+                        double wanted = _conditions.HasConditions(key) ? 1 : Copies();
                         double count = _conditions.Take(key, Math.Min(wanted, At(carried, key)), input.Ingredient, out var condition);
                         if (count <= 0) break;
                         Take(carried, key, count);
@@ -990,13 +991,13 @@ internal static class BookmarkChainBalance
                             if (needed <= Epsilon) break;
                             double capacity = output.RecipeOutput.Condition;
                             if (!(capacity > 0) || !Usable(output)) continue;
-                            double count = Math.Min(output.Remaining - output.Reserved, Math.Ceiling((needed - Epsilon) / capacity));
+                            double count = Math.Min(output.Remaining - output.Reserved, Copies(capacity));
                             if (count <= 0) continue;
                             output.Remaining -= count;
                             Spend(count, capacity, output, false);
                         }
                     }
-                    if (needed > Epsilon) Spend(Math.Ceiling(needed - Epsilon), 1, null, false, missing: true);
+                    if (needed > Epsilon) Spend(Copies(), 1, null, false, missing: true);
 
                     double gross = lots.Sum(l => l.Count);
                     double planned = lots.Where(l => l.Planned).Sum(l => l.Count);
@@ -1009,7 +1010,7 @@ internal static class BookmarkChainBalance
                     void Spend(double count, double capacity, Output? output, bool fromStock, bool missing = false)
                     {
                         if (count <= 0 || !(capacity > 0)) return;
-                        double left = count * capacity - needed;
+                        double left = count * input.Ingredient.UsableCondition(capacity) - needed;
                         needed = Math.Max(0, -left);
                         if (!tool && output == null) accumulate(input.IsRequirement ? representative : input, count, missing ? 0 : count);
                         if (left > Epsilon)

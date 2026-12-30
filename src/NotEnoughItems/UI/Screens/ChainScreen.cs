@@ -407,7 +407,8 @@ internal sealed partial class NeiWindow
             double unit = ingredient.MatchesAny && !ingredient.IsLiquid ? 1 : ingredient.Amount;
             if (planned == null && ingredient is { MatchesAny: true, IsLiquid: true } && _catalog.TryGetItem(id, out var liquid))
                 unit = LiquidInputVolume(ingredient, liquid) ?? unit;
-            double amount = planned?.Quantity ?? (group.Length == 1 ? unit : group.Sum(slot => (double)recipe.Inputs[slot].Amount)) * copies;
+            double amount = planned?.Quantity ?? ingredient.MaterialCopies(
+                (group.Length == 1 ? unit : group.Sum(slot => (double)recipe.Inputs[slot].Amount)) * copies);
             // Only a saved choice pins the artwork. Inventory or a producer can select a
             // concrete input for crafting without restricting the alternatives on display.
             BookmarkPreview? preview = null;

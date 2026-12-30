@@ -419,7 +419,6 @@ internal sealed partial class NeiWindow
             ItemSlot(new Rect(area.x + i * (side + 2f), area.y, side, side), input.BrowseId, interactive: false, diagram: true,
                 amount: input.MatchesAny ? DiagramAmount(input, null) : Amount(amount, input.IsLiquid), requirementIngredient: input,
                 fallback: input.MatchesAny ? RequirementTitle(input) : null,
-                corner: input.IsCatalyst ? L("recipe.tool_corner") : null,
                 details: L(input.IsCatalyst ? "recipe.tool_not_consumed" : "recipe.consumed"));
         }
         if (visible < inputs.Length && cells > 0)

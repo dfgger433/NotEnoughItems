@@ -57,9 +57,25 @@ internal sealed class CraftConditions
     // remaining copies' actual condition when sizing upstream durability supply.
     internal double RemainingCondition(string key, double total, RecipeIngredient input, double reserved)
     {
-        if (!_copies.TryGetValue(key, out var copies)) return Math.Max(0, total - reserved);
+        if (!_copies.TryGetValue(key, out var copies)) return Math.Max(0, total - reserved) * input.UsableCondition(1);
         return copies.Where(input.AcceptsCondition).Take((int)Math.Min(total, copies.Count))
-            .Skip((int)Math.Min(reserved, copies.Count)).Sum(value => (double)Math.Max(0, value));
+            .Skip((int)Math.Min(reserved, copies.Count)).Sum(value => input.UsableCondition(Math.Max(0, value)));
+    }
+
+    // Match Take's lowest-eligible-first order without mutating stock during an order preview.
+    internal double MaterialCopies(RecipeIngredient input, double uses)
+    {
+        if (!input.IsPartialMaterial || !_copies.TryGetValue(input.BrowseId, out var copies)) return input.MaterialCopies(uses);
+        double needed = uses * input.ConditionCost(null);
+        int taken = 0;
+        foreach (float value in copies)
+        {
+            if (!input.AcceptsCondition(value)) continue;
+            taken++;
+            needed -= input.UsableCondition(value);
+            if (needed <= 1e-7) return taken;
+        }
+        return taken + Math.Ceiling((needed - 1e-7) / input.UsableCondition(1));
     }
 
     internal bool HasConditions(string key) => _copies.ContainsKey(key);

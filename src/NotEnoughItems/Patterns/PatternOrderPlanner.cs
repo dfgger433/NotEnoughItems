@@ -335,6 +335,7 @@ internal static class PatternOrderPlanner
             if (units <= Epsilon) return;
             if (!ingredient.MatchesAny)
             {
+                units = _conditions.MaterialCopies(ingredient, units);
                 var slot = new Slot(index, ingredient, ingredient.BrowseId, units, requirement: false);
                 if (!ingredient.RepairBelow.HasValue && WouldLoop(step.Primary, slot.Key))
                 {
