@@ -45,7 +45,9 @@ pwsh -File ./scripts/Release.ps1
 
 ### GitHub Actions 自动发布
 
-每次升版通过本地发布检查并提交后，运行 `pwsh -File ./scripts/Push-NextRelease.ps1`。脚本从远端 `master` 开始找最早待推的升版提交，检查当前版本的公开 Release 和两个附件，再校验目标版本的本地 ZIP 并单独推送。可加 `-Preview` 查看目标提交。推送后在 Actions 和 Releases 页面核实这一版，再处理下一版。
+除非用户明确要求暂缓，每次升版通过本地发布检查并提交后，执行者立即运行 `pwsh -File ./scripts/Push-NextRelease.ps1`，无需等待用户确认或实机验收。脚本从远端 `master` 开始找最早待推的升版提交，检查当前版本的公开 Release 和两个附件，再校验目标版本的本地 ZIP 并单独推送。若有积压，先加 `-Preview` 核对目标，再逐版执行，避免一次推送多个升版提交。
+
+脚本返回 `Pushed` 后，执行者按提交 SHA 跟进 `Release` 工作流。确认运行成功、`v<版本>` 标签指向该提交、正式发布页公开且 ZIP 和 `.zip.sha256` 均上传成功后，本版任务才完成，随即处理下一版。中断后从已推送提交的运行记录继续核验，详见[推送与发布规则](<AGENTS.md#提交后直接推送与发布>)。
 
 [发布工作流](<.github/workflows/release.yml>)会在推送升版提交到 `master` 后（以及手动运行工作流时）执行 [Release.ps1](<scripts/Release.ps1>)，再通过 [Publish-GitHubRelease.ps1](<scripts/Publish-GitHubRelease.ps1>)创建或更新公开的 GitHub Release。发布直接对外可见，标记为 latest，不设预发布：标签为 `v<版本>`，标题为 `Not Enough Items <版本>`，正文取自 [项目更新记录](<docs/CHANGELOG.md>) 中对应版本的条目，附件为 `dist/NotEnoughItems-<版本>.zip` 与 `.zip.sha256`。同一提交重跑会更新原 Release 和附件；已发布的标签指向其他提交时，工作流会拒绝移动标签，此时应先升版。
 
