@@ -168,6 +168,7 @@ static int RunTests()
         ("a native lockpicking kit needs one cutting tool and nails remain a consumed material", NativeMissingToolTests.Run),
         ("middle-click requests an item without submitting a craft or changing its bookmark", MiddleOrderTests.Run),
         ("order diagnostics report plan and cancellation decisions when enabled", OrderDiagnosticsTests.Run),
+        ("order API isolates previews and opens a player-confirmed request", OrderApiTests.Run),
         ("pattern orders prefer feasible favorite materials and mix alternatives for the remainder", FavoriteOrderTests.Run),
         ("native campfire pins favorite planks and fills unfunded slots with eligible alternatives", NativeCampfireFavoritesTests.Run),
         ("shortage groups retain the complete bill, including unselected item and liquid requirements", OrderRequirementBookmarkTests.Run),

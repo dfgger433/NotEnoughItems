@@ -157,7 +157,17 @@ internal sealed class RecipePatternLibrary
     // Availability is a catalog projection, never a storage or migration filter.
     internal Recipe? Resolve(string outputId, Catalog catalog) => Find(outputId)?.Resolve(catalog);
 
-    internal bool Reload()
+    internal bool Reload() => Load(migrate: true);
+
+    // A mod inspecting patterns before the player opens the terminal must not migrate files.
+    internal static RecipePatternLibrary ReadSnapshot(string directory)
+    {
+        var library = new RecipePatternLibrary(directory);
+        library.Load(migrate: false);
+        return library;
+    }
+
+    private bool Load(bool migrate)
     {
         lock (StorageGate)
         {
@@ -184,17 +194,18 @@ internal sealed class RecipePatternLibrary
                     }
                     _fileHash = RecipePattern.Hash(bytes);
                 }
-                else MigrateLegacy(loaded, issues);
+                else ReadLegacy(loaded, issues, migrate);
             }
             catch (Exception ex) when (IsFileError(ex)) { issues.Add(LibraryName + ": " + ex.Message); }
             Publish(loaded);
-            _loaded = true;
+            // Keep the file hash for optimistic writes. Only legacy snapshots need migration before editing.
+            _loaded = migrate || _fileHash != null || loaded.Count == 0;
             Issues = issues.AsReadOnly();
             return issues.Count == 0;
         }
     }
 
-    private void MigrateLegacy(Dictionary<string, RecipePattern> loaded, List<string> issues)
+    private void ReadLegacy(Dictionary<string, RecipePattern> loaded, List<string> issues, bool migrate)
     {
         string backup = Path.Combine(DirectoryPath, BackupName);
         var originals = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -213,7 +224,7 @@ internal sealed class RecipePatternLibrary
             catch (Exception ex) when (IsFileError(ex)) { issues.Add(Path.GetFileName(path) + ": " + ex.Message); }
         }
         // Healthy entries from a damaged or read-only legacy directory can still resolve. Never migrate a subset.
-        if (issues.Count != 0 || originals.Count == 0) return;
+        if (!migrate || issues.Count != 0 || originals.Count == 0) return;
         _fileHash = WriteAtomic(loaded, expectedHash: null);
         EnsureUnchanged(LibraryPath, MaximumBytes, _fileHash);
         Directory.CreateDirectory(backup);
@@ -373,7 +384,7 @@ internal sealed class RecipePatternLibrary
     private static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException or
         ArgumentException or JsonException or FormatException or OverflowException or InvalidDataException or NotSupportedException or InvalidCastException;
     private static bool ValidText(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 1024 && !value.Any(char.IsControl);
-    private static bool IsOutput(string value) => ValidText(value) && value.IndexOf(':') < value.Length - 1 &&
+    internal static bool IsOutput(string value) => ValidText(value) && value.IndexOf(':') < value.Length - 1 &&
         (value.StartsWith("item:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) ||
          value.StartsWith("virtual:", StringComparison.OrdinalIgnoreCase));
     private static string Field(JObject json, string name) => json[name]?.Type == JTokenType.String &&

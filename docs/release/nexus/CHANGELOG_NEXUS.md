@@ -4,6 +4,16 @@
 
 ---
 
+## 0.10.0
+
+### English
+
+- Added Order API v1 so other mods can list encoded patterns, preview steps and shortages, open an order for player confirmation, and receive order events and crafting results.
+
+### 中文
+
+- 新增下单模式 API v1，其他模组可查询已编码样板，预览步骤和缺料，打开订单供玩家确认，并接收下单事件和制作结果。
+
 ## 0.9.13
 
 ### English

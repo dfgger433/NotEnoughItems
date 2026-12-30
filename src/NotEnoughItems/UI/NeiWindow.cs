@@ -128,14 +128,15 @@ internal sealed partial class NeiWindow
         if (_orderMode) SwitchOrderMode(source);
     }
 
-    private void SwitchOrderMode(string source)
+    private void SwitchOrderMode(string source, bool reloadPatterns = true)
     {
         bool entering = !_orderMode;
         ResetViewState(); // The order browser is independent of the recipe/cheat permission switch.
         _orderMode = entering;
         if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.mode", () => $"phase={(entering ? "enter" : "exit")} source={source}");
         RefreshCatalogLayout();
-        if (entering) ReloadOrderPatterns("mode_enter");
+        if (entering && reloadPatterns) ReloadOrderPatterns("mode_enter");
+        else if (entering) RefreshOrderStock();
         _skipFocusFrame = true;
     }
 

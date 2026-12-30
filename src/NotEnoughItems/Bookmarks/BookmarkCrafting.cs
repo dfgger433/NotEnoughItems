@@ -28,6 +28,11 @@ internal static class BookmarkCrafting
             NeiDiagnostics.CaptureAction("order.execute", () => FormattableString.Invariant(
                 $"phase=queued order={order} target={NeiDiagnostics.Value(patternRequest.ItemId)} quantity={patternRequest.Quantity:R} unit={(patternRequest.IsLiquid ? "ml" : "items")} surface={(backpack ? "backpack" : "craft_panel")}"));
         var summary = new CraftSummary(order, backpack);
+        if (patternRequest != null)
+        {
+            summary.PatternRequest = patternRequest;
+            OrderApi.Execution(order, patternRequest, "started", 0, null);
+        }
         var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary, patternRequest != null);
         return CaptureSummary(core, summary);
     }
@@ -81,6 +86,7 @@ internal static class BookmarkCrafting
             {
                 try { NeiDiagnostics.CaptureCraftSummary(summary.Describe); }
                 catch { /* Diagnostics must not affect coroutine disposal. */ }
+                summary.NotifyFinished();
             }
         }
     }
@@ -427,6 +433,14 @@ internal static class BookmarkCrafting
         private string? _exceptionType;
 
         internal int OrderId { get; } = orderId;
+        internal BookmarkChainBalanceAmount? PatternRequest { get; set; }
+
+        internal void NotifyFinished()
+        {
+            if (PatternRequest is { } request)
+                OrderApi.Execution(OrderId, request, _outcome, _accepted, _stopReason == "none" ? null : _stopReason);
+        }
+
         internal void SetSession(string session) => _session = session;
         internal void SetRoute(string route) => _route = route;
         internal void SetPlan(long planned) => _planned = planned;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using UnityEngine;
 
@@ -24,9 +25,65 @@ internal sealed partial class NeiWindow
         _orderPreview.Reset();
     }
 
+    private RecipePatternLibrary QueryPatterns => _orderPatterns ??= RecipePatternLibrary.ReadSnapshot(RecipePatternLibrary.LocalDirectory);
+
+    internal IReadOnlyList<OrderPattern> GetOrderPatterns() => Array.AsReadOnly(
+        QueryPatterns.Patterns.Select(pattern => new OrderPattern(pattern, _catalog)).ToArray());
+
+    internal OrderPlan? PreviewOrder(string id, int quantity)
+    {
+        var library = QueryPatterns;
+        if (library.Find(id) is not { } pattern || pattern.Resolve(_catalog) == null) return null;
+        var review = BuildOrderPlan(library, pattern.OutputId, quantity);
+        return new OrderPlan(pattern.OutputId, quantity, review.Plan, review.Block, review.AutoMaterials);
+    }
+
+    internal string? RequestOrderReview(string id, int quantity)
+    {
+        if (!AcceptsMiddleOrder || SearchFocused || ModalOpen && !(OrderTerminalVisible && OrderTerminalAtHome)) return "busy";
+        // Match normal mode entry's reload, but do not replace an existing view on rejection.
+        var library = _orderMode ? _orderPatterns : RecipePatternLibrary.ReadSnapshot(
+            _orderPatterns?.DirectoryPath ?? RecipePatternLibrary.LocalDirectory);
+        if (library.Find(id) is not { } pattern) return "missing_pattern";
+        if (pattern.Resolve(_catalog) == null) return "unresolved_pattern";
+        var review = BuildOrderPlan(library, pattern.OutputId, quantity);
+        if (!_orderMode)
+        {
+            _orderPatterns = library;
+            SwitchOrderMode("api", reloadPatterns: false);
+        }
+        _selectedPattern = _orderProduct = pattern.OutputId;
+        _orderAmount = quantity.ToString(CultureInfo.InvariantCulture);
+        ApplyOrderPlan(pattern.OutputId, quantity, "preview", review);
+        ShowOrderReview(pattern.OutputId, quantity);
+        return null;
+    }
+
     private void RefreshOrderPlan(string id, int quantity) => CalculateOrderPlan(id, quantity, "preview");
 
-    private void CalculateOrderPlan(string id, int quantity, string phase)
+    private void ShowOrderReview(string id, int quantity)
+    {
+        _orderPage = OrderPage.Plan;
+        _orderTextRect = default;
+        _skipFocusFrame = true;
+        OrderApi.Previewed(id, quantity, _orderPlan!, _orderStartBlock, _orderAutoMaterials);
+    }
+
+    private sealed class OrderReview(BookmarkChainBalanceResult plan, IReadOnlyList<BookmarkChainBalanceEntry> route,
+        long batches, string? block, int blockedEntry, bool autoMaterials, int carriedKinds, int nearbyKinds, int revision)
+    {
+        internal BookmarkChainBalanceResult Plan { get; } = plan;
+        internal IReadOnlyList<BookmarkChainBalanceEntry> Route { get; } = route;
+        internal long Batches { get; } = batches;
+        internal string? Block { get; } = block;
+        internal int BlockedEntry { get; } = blockedEntry;
+        internal bool AutoMaterials { get; } = autoMaterials;
+        internal int CarriedKinds { get; } = carriedKinds;
+        internal int NearbyKinds { get; } = nearbyKinds;
+        internal int Revision { get; } = revision;
+    }
+
+    private OrderReview BuildOrderPlan(RecipePatternLibrary library, string id, int quantity)
     {
         // Explicit actions only. Use the same two stock snapshots for planning and for the summary counts.
         var camera = PlayerCamera.main;
@@ -34,25 +91,38 @@ internal sealed partial class NeiWindow
         var carried = NativeCraftStock.Quantities(body);
         var nearby = NativeCraftStock.Quantities(body, nearby: true);
         bool offline = body && body is not null && NativePlaySession.Detect(body).Offline;
-        _orderPlan = PatternOrderPlanner.Plan(_catalog, _orderPatterns, id, quantity, carried, out _orderRoute, nearby,
+        var plan = PatternOrderPlanner.Plan(_catalog, library, id, quantity, carried, out var route, nearby,
             offline && _book != null ? PreferredMaterials : null, offline ? r => r.NativeRecipe is { } native &&
                 body!.skills.INT >= native.INT && _plugin.CanOpenCrafting(native) : null);
-        long batches = _orderPlan.Steps.Sum(step => (long)step.Batches);
-        _orderOverLimit = batches > BookmarkCrafting.OrderLimit;
-        _orderStartBlockEntry = -1;
-        _orderStartBlock = _orderOverLimit ? "batch_limit" : _orderPlan.Missing.Count != 0 ? "missing_materials" :
-            _orderPlan.Diagnostics.Count != 0 ? "plan_diagnostics" : _orderPlan.Steps.Count == 0 ? "no_steps" :
-            PatternOrderStartBlock(_orderPlan, out _orderStartBlockEntry);
-        _orderAutoMaterials = body && body is not null && _orderRoute.Any(entry => entry.PreferredIngredients?.Count > 0) &&
+        long batches = plan.Steps.Sum(step => (long)step.Batches);
+        int entry = -1;
+        string? block = batches > BookmarkCrafting.OrderLimit ? "batch_limit" : plan.Missing.Count != 0 ? "missing_materials" :
+            plan.Diagnostics.Count != 0 ? "plan_diagnostics" : plan.Steps.Count == 0 ? "no_steps" :
+            PatternOrderStartBlock(plan, out entry);
+        bool autoMaterials = body && body is not null && route.Any(row => row.PreferredIngredients?.Count > 0) &&
             !offline;
+        return new OrderReview(plan, route, batches, block, entry, autoMaterials, carried.Count, nearby.Count, _catalog.Revision);
+    }
+
+    private void CalculateOrderPlan(string id, int quantity, string phase) =>
+        ApplyOrderPlan(id, quantity, phase, BuildOrderPlan(_orderPatterns, id, quantity));
+
+    private void ApplyOrderPlan(string id, int quantity, string phase, OrderReview review)
+    {
+        _orderPlan = review.Plan;
+        _orderRoute = review.Route;
+        _orderOverLimit = review.Batches > BookmarkCrafting.OrderLimit;
+        _orderStartBlockEntry = review.BlockedEntry;
+        _orderStartBlock = review.Block;
+        _orderAutoMaterials = review.AutoMaterials;
         _shortageBookFull = false;
-        _orderCatalogRevision = _catalog.Revision;
+        _orderCatalogRevision = review.Revision;
         _orderQuantity = quantity;
         _orderPreview.Reset();
 
         var plan = _orderPlan;
         if (NeiDiagnostics.Enabled && NeiDiagnostics.CaptureAction("order.plan", () =>
-            FormattableString.Invariant($"phase={phase} {OrderIdentity(id, quantity)} revision={_orderCatalogRevision} carried_kinds={carried.Count} nearby_kinds={nearby.Count} route={_orderRoute.Count} steps={plan.Steps.Count} batches={batches} batch_limit={BookmarkCrafting.OrderLimit} inputs={plan.Inputs.Count} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} external_missing={plan.ExternalShortages.Count} startup_missing={plan.StartupShortages.Count} can_start={_orderStartBlock == null} reason={_orderStartBlock ?? "ready"} blocked_entry={_orderStartBlockEntry} auto_materials={_orderAutoMaterials}")))
+            FormattableString.Invariant($"phase={phase} {OrderIdentity(id, quantity)} revision={_orderCatalogRevision} carried_kinds={review.CarriedKinds} nearby_kinds={review.NearbyKinds} route={_orderRoute.Count} steps={plan.Steps.Count} batches={review.Batches} batch_limit={BookmarkCrafting.OrderLimit} inputs={plan.Inputs.Count} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} external_missing={plan.ExternalShortages.Count} startup_missing={plan.StartupShortages.Count} can_start={_orderStartBlock == null} reason={_orderStartBlock ?? "ready"} blocked_entry={_orderStartBlockEntry} auto_materials={_orderAutoMaterials}")))
             NeiDiagnostics.Dump("order.plan", OrderPlanRows(id, quantity, phase, plan), rowLimit: 6 * OrderDetailLimit);
     }
 
@@ -126,6 +196,7 @@ internal sealed partial class NeiWindow
             return result; // Leave the plan and the previous book intact so the player can retry or just cancel.
         }
         ExitOrderMode(saveShortages ? "shiftcancel" : "cancel");
+        OrderApi.Cancelled(id, quantity);
         return result;
     }
 

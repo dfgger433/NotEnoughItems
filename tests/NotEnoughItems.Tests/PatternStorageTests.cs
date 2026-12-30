@@ -56,6 +56,10 @@ internal static class PatternStorageTests
         var solidBytes = File.ReadAllBytes(solidPath);
         var unrelated = Path.Combine(dir, "notes.json");
         File.WriteAllText(unrelated, "not a pattern");
+        var snapshot = RecipePatternLibrary.ReadSnapshot(dir);
+        Check(snapshot.Patterns.Count == 2 && File.Exists(solidPath) && File.Exists(liquidPath) &&
+            !File.Exists(Path.Combine(dir, Active)) && !Directory.Exists(Path.Combine(dir, Backup)),
+            "Order API queries can inspect both legacy outputs without migration or writes.");
         var lib = new RecipePatternLibrary(dir);
         Check(lib.Reload() && lib.Patterns.Count == 2 && lib.Find(Solid)?.Signature == RecipePattern.Fingerprint(Press),
             "Migrate valid SHA256 filenames and preserve typed recipe identities.");

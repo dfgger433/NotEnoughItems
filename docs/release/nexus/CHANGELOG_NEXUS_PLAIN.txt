@@ -1,2 +1,2 @@
-Bookmarks added from crafting plans no longer force a horizontal layout. Item groups now use the standard layout with one bookmark per row. Left-click the bracket to switch to compact rows that wrap, or Ctrl+click to fold or unfold. Adding the plan again preserves both settings.
-修复从合成计划添加书签时强制横排的问题。纯物品组与普通书签组一样，默认每条书签占一行。左键点击括号可切换紧凑排列，放不下时自动换行；Ctrl＋左键可折叠或展开。再次添加计划会保留原组的布局和折叠状态。
+Added Order API v1 so other mods can list encoded patterns, preview steps and shortages, open an order for player confirmation, and receive order events and crafting results.
+新增下单模式 API v1，其他模组可查询已编码样板，预览步骤和缺料，打开订单供玩家确认，并接收下单事件和制作结果。

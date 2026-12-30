@@ -489,6 +489,7 @@ public sealed class Plugin : BaseUnityPlugin
     private void OnVisibilityChanged(object sender, EventArgs args)
     {
         MirrorVisibility();
+        UpdateOrderApi();
         _resetInput = true;
         _pointerCapture = false;
         if (!_enabled.Value)
@@ -897,15 +898,32 @@ public sealed class Plugin : BaseUnityPlugin
         return IsCrafting && OverlayActive;
     }
     internal bool CanOpenCrafting(global::Recipe recipe) => GameSurface.CanOpenCrafting(recipe);
+    private string? OrderRequestBlock()
+    {
+        if (!OverlayActive || IsCrafting || NativePointerActive || _ownedHotControl != 0 || _backpackOrder != null ||
+            GameSurface.OtherTextInputFocused() || _surface.TerminalTextInputFocused) return "surface_unavailable";
+        var camera = PlayerCamera.main;
+        return !camera || !camera.body || camera.dragItem ? "player_unavailable" : null;
+    }
+
+    private void UpdateOrderApi()
+    {
+        if (_window == null) return;
+        if (_enabled.Value && isActiveAndEnabled) OrderApi.Attach(_window, OrderRequestBlock);
+        else OrderApi.Detach(_window);
+    }
+
     internal void LogCraftFailure(Exception error) => Logger.LogError("NEI bookmark crafting stopped: " + error);
 
     private void OnEnable()
     {
+        UpdateOrderApi();
         if (_debugLogging != null) ApplyDebugLogging();
     }
 
     private void OnDisable()
     {
+        OrderApi.Detach(_window);
         FlushDebugDragRelease();
         NeiDiagnostics.SetSink(null);
         _diagnosticDrag = null;
@@ -925,6 +943,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        OrderApi.Detach(_window);
         if (_enabled != null) _enabled.SettingChanged -= OnVisibilityChanged;
         if (_debugLogging != null) _debugLogging.SettingChanged -= OnDebugLoggingChanged;
         if (_allowCheats != null) _allowCheats.SettingChanged -= OnAllowCheatsChanged;

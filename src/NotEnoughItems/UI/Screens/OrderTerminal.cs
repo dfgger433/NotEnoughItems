@@ -269,9 +269,7 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Button(next, L("order.next"), valid) || enter && valid)
         {
             RefreshOrderPlan(id, quantity);
-            _orderPage = OrderPage.Plan;
-            _orderTextRect = default;
-            _skipFocusFrame = true;
+            ShowOrderReview(id, quantity);
             return;
         }
         y += 34f;

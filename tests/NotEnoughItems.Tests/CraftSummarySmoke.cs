@@ -88,7 +88,32 @@ internal static class CraftSummarySmoke
                 ["liquid:water", 120d, 120d, 0d, true, false, null, -1, 0d], null)!;
             var execute = crafting.GetMethod("Execute", staticFlags)!;
             void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, true, false, null, target])!).Dispose();
-            Queue(request); Queue(request); Queue(null);
+            var starts = new List<OrderExecution>();
+            var ends = new List<OrderExecution>();
+            OrderApi.OrderStarted += starts.Add;
+            OrderApi.OrderFinished += ends.Add;
+            try
+            {
+                Queue(request); Queue(request); Queue(null);
+                Check(starts.Count == 2 && starts[0].OrderId != starts[1].OrderId &&
+                    starts.All(e => e is { OutputId: "liquid:water", Quantity: 120, Outcome: "started" }),
+                    "Pattern starts retain their execution identity and exclude bookmarks.");
+                setSink(null);
+                var interrupted = NewSummary(starts[0].OrderId);
+                state.GetProperty("PatternRequest", instanceFlags)!.SetValue(interrupted, request);
+                Record(interrupted, "RecordAccepted");
+                Record(interrupted, "Stop", "context_changed");
+                Record(interrupted, "Finish");
+                var wrapped = Wrap(Array.Empty<object>().GetEnumerator(), interrupted);
+                Check(!wrapped.MoveNext() && !wrapped.MoveNext() && ends.Single() is
+                    { Outcome: "partial", AcceptedBatches: 1, StopReason: "context_changed" } && ends[0].OrderId == starts[0].OrderId,
+                    "A partial execution reports its receipt once without debug logging.");
+            }
+            finally
+            {
+                OrderApi.OrderStarted -= starts.Add;
+                OrderApi.OrderFinished -= ends.Add;
+            }
             var links = logs.Where(s => s.Contains("[order.execute] phase=queued ")).ToArray();
             Check(links.Length == 2 && links.All(s => s.Contains("target=\"liquid:water\" quantity=120 unit=ml surface=backpack")) &&
                 links.Select(s => s.Split(" order=")[1].Split(' ')[0]).Distinct().Count() == 2,
