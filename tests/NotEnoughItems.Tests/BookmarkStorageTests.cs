@@ -15,6 +15,7 @@ internal static class BookmarkStorageTests
         MigratesWholeBookWithoutChangingPatterns();
         StartsWithoutDataAndKeepsAnEmptyFile();
         ConvertsExistingFlatJsonAtStartup();
+        ResolvesNamesFromLiveCatalog();
         FailedMigrationPreservesConfig();
         DamagedFileIsNotOverwritten();
     }
@@ -55,9 +56,24 @@ internal static class BookmarkStorageTests
             "Reject mismatched or damaged clipboard data atomically.");
 
         using var storage = new TestDirectory();
-        storage.WriteBook(book);
+        var legacy = JObject.Parse(book.ToJson());
+        legacy["format"] = 2;
+        legacy["savedItems"] = new JObject { [id] = new JObject { ["name"] = "Old flask", ["source"] = "Old mod" } };
+        var group = legacy["entries"]![0]!["group"]!;
+        group[0]!["itemData"] = a.Json;
+        group[1]!["itemData"] = c.Json;
+        Directory.CreateDirectory(storage.Patterns);
+        File.WriteAllText(storage.Bookmarks, legacy.ToString());
         var config = storage.OpenConfig();
         var window = Open(storage, config);
+        string migrated = File.ReadAllText(storage.Bookmarks);
+        var root = JObject.Parse(migrated);
+        var members = root["entries"]![0]!["group"]!;
+        Check(root["savedItems"] == null && !migrated.Contains("Old flask") && !migrated.Contains("Old mod") &&
+            migrated.ReplaceLineEndings("\n").Contains("\"itemData\": {\n") && members[0]!["itemData"] is JObject &&
+            (int?)members[1]!["itemData"]!["contents"]![0]!["components"]!["WaterContainerItem:0"]!["stack"]![0]!["amount"] == 99 &&
+            BookmarkBook.FromJson(migrated, out bool upgrade).Serialize() == book.Serialize() && !upgrade,
+            "Upgrade nested snapshots in place once, without a name cache, escaped JSON or changes to item state.");
         var setting = config.Bind("NotEnoughItems", "SaveBookmarkItemData", true);
         object? Active()
         {
@@ -76,6 +92,23 @@ internal static class BookmarkStorageTests
         reloaded.Remove(reloaded.Entries[1]);
         Check(BookmarkBook.FromJson(reloaded.ToJson()).Entries.Select(e => e.ItemData).SequenceEqual([a, null]),
             "Only deleting an entry discards its own data.");
+
+        var deep = a.Open();
+        for (int i = 0; i < BookmarkItemData.MaxNesting; i++)
+        {
+            var outer = a.Open();
+            outer["contents"] = new JArray(deep);
+            deep = outer;
+        }
+        var nested = BookmarkItemData.Parse(id, deep.ToString(Newtonsoft.Json.Formatting.None));
+        book.Entries[0].ItemData = nested;
+        Check(BookmarkBook.FromJson(book.ToJson()).Entries[0].ItemData == nested,
+            "The expanded book must accommodate the full supported container depth plus the surrounding group.");
+        members[0]!["itemData"]!["id"] = "wrong";
+        string invalid = root.ToString();
+        File.WriteAllText(storage.Bookmarks, invalid);
+        Toggle(Open(storage, storage.OpenConfig()), "item:new");
+        Check(File.ReadAllText(storage.Bookmarks) == invalid, "A mismatched expanded snapshot must not be overwritten.");
     }
 
     internal static void ItemFieldsRoundTrip()
@@ -339,7 +372,6 @@ internal static class BookmarkStorageTests
         original.ToggleChain("独立页", "lot");
         original.SetFavoriteRoute("item:panel", "recipe/demo/press");
         original.ToggleFavoriteMaterial("item:favorite");
-        original.UpdateSavedItems(id => id == "item:missing" ? new BookmarkBook.ItemSnapshot("旧物品", "旧模组") : null);
         var requirement = original.Add("独立页", "quality:filter:liquid:1", 500, "lot")!;
         requirement.IsRequirement = true;
         requirement.RequirementKey = "quality:filter:liquid:1";
@@ -352,7 +384,7 @@ internal static class BookmarkStorageTests
         string payload = original.Serialize();
         var config = storage.OpenConfig();
         config.Bind("NotEnoughItems", "HistoryStrip", true).Value = false;
-        config.Bind("Bookmarks", "Entries", "").Value = payload;
+        config.Bind("Bookmarks", "Entries", "").Value = payload + "|I:item%3Amissing:旧物品:旧模组";
         const string ignoredText = "nei3|P:0:0|E:0::item%3Aignored:1:0:::";
         File.WriteAllText(storage.LegacyText, ignoredText);
 
@@ -360,11 +392,12 @@ internal static class BookmarkStorageTests
         string json = File.ReadAllText(storage.Bookmarks);
         var root = JObject.Parse(json);
         Check(Snapshot(window) == payload && BookmarkBook.FromJson(json).Serialize() == payload,
-            "Migration and JSON reload preserve the full book, including recipe settings, requirements, snapshots and favorites.");
+            "Migration and JSON reload preserve recipe settings, requirements and favorites without presentation records.");
         var entries = (JArray)root["entries"]!;
         var members = (JArray)entries[1]["group"]!;
-        Check(json.Contains("\n  \"entries\": [") && json.Contains("旧物品") && json.Contains("独立页") && !json.Contains("%E7") &&
-            (int?)root["format"] == 2 && root["groups"] == null && entries.Count == 3 && members.Count == 3 &&
+        Check(json.Contains("\n  \"entries\": [") && json.Contains("独立页") && !json.Contains("%E7") &&
+            root["savedItems"] == null && !json.Contains("旧物品") && !json.Contains("旧模组") &&
+            (int?)root["format"] == 3 && root["groups"] == null && entries.Count == 3 && members.Count == 3 &&
             (string?)entries[0]["id"] == "item:before" && (string?)entries[2]["id"] == "item:after" &&
             (string?)entries[1]["uuid"] == "lot" && (bool?)entries[1]["display"]?["chain"] == true &&
             members.All(row => row["page"] == null && row["group"] == null) &&
@@ -424,7 +457,7 @@ internal static class BookmarkStorageTests
         }
         var window = Open(storage, storage.OpenConfig());
         var saved = JObject.Parse(File.ReadAllText(storage.Bookmarks));
-        Check(Snapshot(window).Contains("|G:0:stable:2|") && (int?)saved["format"] == 2 &&
+        Check(Snapshot(window).Contains("|G:0:stable:2|") && (int?)saved["format"] == 3 && saved["savedItems"] == null &&
             (string?)saved["entries"]?[0]?["uuid"] == "stable" && (int?)saved["entries"]?[0]?["group"]?[1]?["quantity"] == 3,
             "Startup converts existing JSON before any edit, preserving the group UUID, settings and members.");
 
@@ -432,6 +465,61 @@ internal static class BookmarkStorageTests
         File.WriteAllText(storage.Bookmarks, current);
         Check(Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window) && File.ReadAllText(storage.Bookmarks) == current,
             "An already converted file is not rewritten on a subsequent startup.");
+    }
+
+    private static void ResolvesNamesFromLiveCatalog()
+    {
+        using var storage = new TestDirectory();
+        Directory.CreateDirectory(storage.Patterns);
+        File.WriteAllText(storage.Bookmarks, """
+            {"format":2,"pages":[{"name":"0","display":{}}],"entries":[
+              {"page":"0","id":"item:widget","quantity":7},
+              {"page":"0","id":"recipe/demo/press","quantity":2,"recipe":{"product":"item:widget"}}],
+             "favorites":[],"favoriteRoutes":{},"savedItems":{"item:widget":{"name":"Stale name","source":"Old source"}}}
+            """);
+        var config = storage.OpenConfig(false);
+        var window = Open(storage, config);
+        var catalog = new Catalog();
+        FieldInfo Field(string name) => Window.GetField(name, Instance)!;
+        Field("_catalog").SetValue(window, catalog);
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(Field("_plugin").FieldType);
+        var language = config.Bind("test", "language", "en");
+        plugin.GetType().GetField("_language", Instance)!.SetValue(plugin, language);
+        Field("_plugin").SetValue(window, plugin);
+        object book = Field("_book").GetValue(window)!;
+        var rows = (System.Collections.IList)book.GetType().GetField("Entries", Instance)!.GetValue(book)!;
+        string Title(int index, bool missing)
+        {
+            var cells = (System.Collections.IEnumerable)Window.GetMethod("CellsForBookmark", Instance)!.Invoke(window, [rows[index], true, false])!;
+            var cell = cells.Cast<object>().Single();
+            object? Value(string name) => cell.GetType().GetProperty(name, Instance)!.GetValue(cell);
+            string id = (string)Value("Id")!;
+            Check(id == "item:widget" && Equals(Value("IsMissingItem"), missing), "Keep the exact product ID across catalog changes.");
+            if (missing) Check(((string)Value("Details")!).Contains(id), "Report the unavailable item's ID.");
+            catalog.TryGetItem(id, out var item);
+            return (string)Window.GetMethod("BookmarkItemTitle", Instance)!.Invoke(window, [cell, item])!;
+        }
+
+        string saved = File.ReadAllText(storage.Bookmarks);
+        Check(!saved.Contains("savedItems") && Title(0, true) == "Unknown item" && Title(1, true) == "Unknown item",
+            "Orphan items and recipe products use a placeholder, not an old translation.");
+        language.Value = "zh-CN";
+        Check(Title(0, true) == "未知物品", "Localize the missing item placeholder.");
+        var recipe = new NotEnoughItems.Recipe("press", "test", [], [new RecipeOutput("widget", displayName: "Provider label")], source: "demo");
+        catalog.RegisterRecipe(recipe);
+        Check(Title(0, true) == "未知物品" && Title(1, false) == "Provider label",
+            "An active provider recipe can supply its own output label without a separate catalog item.");
+        catalog.ClearSource("demo");
+        catalog.RegisterItem(new CatalogItem("widget", "Current widget", source: "demo"));
+        Check(Title(0, false) == "Current widget" && Title(1, false) == "Current widget",
+            "A restored product uses its current catalog name even before the recipe returns.");
+        catalog.RegisterRecipe(recipe);
+        catalog.RegisterItem(new CatalogItem("widget", "新名称", source: "demo"));
+        Check(Title(0, false) == "新名称" && Title(1, false) == "新名称", "Prefer the live catalog name over a recipe label after a change.");
+        Toggle(window, "item:extra");
+        string updated = File.ReadAllText(storage.Bookmarks);
+        Check(!updated.Contains("savedItems") && !updated.Contains("新名称") && !updated.Contains("Stale name") &&
+            !Snapshot(window).Contains("|I:"), "Saving with live catalog data must not recreate the presentation cache.");
     }
 
     private static void FailedMigrationPreservesConfig()

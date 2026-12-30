@@ -320,10 +320,9 @@ internal sealed partial class NeiWindow
     {
         bool chain = _book.IsChainEnabled(_group, entry.Group);
         var recipe = entry.IsRecipe ? BookmarkedRecipe(entry.Id) : null;
-        string? savedItemId = entry.IsRequirement ? null : entry.IsRecipe ? entry.ProductId : entry.Id;
         // Some providers expose only a recipe and its output label, without a separate item registration.
-        if (savedItemId != null && (recipe == null || _book.SavedItem(savedItemId) != null) &&
-            !_catalog.TryGetItem(savedItemId, out _))
+        if (entry.ItemId is { } savedItemId && !_catalog.TryGetItem(savedItemId, out _) &&
+            recipe?.Outputs.Any(output => SameId(output.BrowseId, savedItemId)) != true)
         {
             yield return new BookmarkCell(entry, savedItemId, -1, entry.Quantity, null,
                 tint: BookmarkShortageTint, details: () => MissingBookmarkDetails(savedItemId),
@@ -334,7 +333,7 @@ internal sealed partial class NeiWindow
         {
             var requirement = entry.IsRequirement ? OrderShortageBookmarks.ToIngredient(entry) : null;
             var selected = SelectedRequirementCandidate(entry, requirement);
-            string id = selected?.BrowseId ?? entry.Id;
+            string id = selected?.BrowseId ?? entry.ItemId ?? entry.Id;
             double amount = RequirementBookmarkAmount(entry, requirement, selected);
             BookmarkPreview? reminder = null;
             if (chain && previewCarried && selected == null && requirement is { MatchesAny: true } &&
@@ -450,12 +449,7 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private string MissingBookmarkDetails(string id)
-    {
-        string details = L("bookmark.saved_item_unavailable", id);
-        return _book.SavedItem(id) is { Source.Length: > 0 } item
-            ? details + "\n" + L("bookmark.saved_item_source", item.Source) : details;
-    }
+    private string MissingBookmarkDetails(string id) => L("bookmark.saved_item_unavailable", id);
 
     private string BookmarkIngredientDetails(RecipeIngredient ingredient)
     {

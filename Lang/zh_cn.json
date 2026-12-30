@@ -240,7 +240,7 @@
   "bookmark.saved_recipe_hint": "{0} · 左键：查看收藏的配方",
   "bookmark.saved_recipe_unavailable": "已保存的配方目前不可用",
   "bookmark.saved_item_unavailable": "已保存的物品目前不可用 · ID：{0}",
-  "bookmark.saved_item_source": "保存的来源：{0}",
+  "bookmark.unknown_item": "未知物品",
   "bookmark.screen.next": "下一屏书签",
   "bookmark.screen.previous": "上一屏书签",
   "bookmark.toggle_visibility": "显示或隐藏书签",

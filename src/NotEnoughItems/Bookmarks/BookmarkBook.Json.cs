@@ -9,7 +9,7 @@ namespace NotEnoughItems;
 
 internal sealed partial class BookmarkBook
 {
-    private const int FlatJsonFormat = 1, JsonFormat = 2;
+    private const int FlatJsonFormat = 1, GroupedJsonFormat = 2, JsonFormat = 3;
 
     internal string ToJson() => new JObject
     {
@@ -17,12 +17,7 @@ internal sealed partial class BookmarkBook
         ["pages"] = new JArray(PageNames.Select(page => new JObject { ["name"] = page, ["display"] = WriteDisplay(GroupState(page, "")) })),
         ["entries"] = new JArray(WriteJsonEntries()),
         ["favorites"] = new JArray(_favorites.OrderBy(id => id, StringComparer.Ordinal)),
-        ["favoriteRoutes"] = new JObject(_favoriteRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new JProperty(pair.Key, pair.Value))),
-        ["savedItems"] = new JObject(ItemIds(Entries).Distinct(StringComparer.OrdinalIgnoreCase).Where(id => SavedItem(id).HasValue).Select(id =>
-        {
-            var item = _itemSnapshots[id];
-            return new JProperty(id, new JObject { ["name"] = item.Name, ["source"] = item.Source });
-        }))
+        ["favoriteRoutes"] = new JObject(_favoriteRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new JProperty(pair.Key, pair.Value)))
     }.ToString(Formatting.Indented) + "\n";
 
     private IEnumerable<JObject> WriteJsonEntries()
@@ -56,7 +51,7 @@ internal sealed partial class BookmarkBook
     private static JObject WriteJsonEntry(Entry entry)
     {
         var row = new JObject { ["id"] = entry.Id, ["quantity"] = entry.Quantity, ["showQuantity"] = entry.ShowQuantity };
-        if (entry.ItemData is { } data) row["itemData"] = data.Json;
+        if (entry.ItemData is { } data) row["itemData"] = data.Open();
         if (entry.IsRecipe)
         {
             row["recipe"] = new JObject
@@ -81,10 +76,11 @@ internal sealed partial class BookmarkBook
     internal static BookmarkBook FromJson(string data, out bool needsUpgrade)
     {
         using var text = new StringReader(data);
-        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 16 };
+        // A grouped snapshot sits inside the book, entries array, group row, members array and entry.
+        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 5 + BookmarkItemData.MaxJsonDepth };
         var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         int format = JsonInt(root["format"], 1, int.MaxValue);
-        if (reader.Read() || format is not (FlatJsonFormat or JsonFormat))
+        if (reader.Read() || format is not (FlatJsonFormat or GroupedJsonFormat or JsonFormat))
             throw new InvalidDataException("Unsupported bookmark JSON format.");
 
         var book = new BookmarkBook();
@@ -108,15 +104,8 @@ internal sealed partial class BookmarkBook
             if (!ValidId(pair.Key) || !IsMaterialKey(pair.Key) || !IsRecipeKey(recipe) || !book._favoriteRoutes.TryAdd(pair.Key, recipe))
                 throw BadJson("invalid or duplicate favorite route");
         }
-        var ids = ItemIds(book.Entries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var pair in JsonMap(root, "savedItems"))
-        {
-            var item = JsonObject(pair.Value);
-            if (!ids.Contains(pair.Key) || !book._itemSnapshots.TryAdd(pair.Key,
-                new ItemSnapshot(JsonText(item["name"], IdLimit), JsonText(item["source"], IdLimit, empty: true))))
-                throw BadJson("invalid or duplicate saved item");
-        }
-        needsUpgrade = format == FlatJsonFormat;
+        // Legacy savedItems was only a presentation cache, not part of bookmark identity.
+        needsUpgrade = format != JsonFormat || root["savedItems"] != null;
         return book;
     }
 
@@ -174,8 +163,10 @@ internal sealed partial class BookmarkBook
         var entry = new Entry(page, group, id, JsonInt(row["quantity"], 0, MaximumQuantity)) { ShowQuantity = JsonBool(row["showQuantity"]) };
         if (row["itemData"] is { } data)
         {
-            if (row["shortageOrder"] != null || data.Type != JTokenType.String) throw BadJson("invalid item snapshot");
-            entry.ItemData = BookmarkItemData.Parse(id, (string)data!);
+            if (row["shortageOrder"] != null) throw BadJson("invalid item snapshot");
+            entry.ItemData = data.Type == JTokenType.String
+                ? BookmarkItemData.Parse(id, (string)data!) // Formats 1 and 2 embedded escaped JSON.
+                : BookmarkItemData.FromObject(id, JsonObject(data));
         }
         if (row["recipe"] is { } recipe)
         {

@@ -10,37 +10,31 @@ internal static class MissingBookmarkTests
         original.Add("Parts", id, 7, "g");
         original.Add("Recipes", "recipe/example:make_widget", 3, productId: id);
         original.ToggleCompact("Parts", "g");
-        var snapshot = new BookmarkBook.ItemSnapshot("Widget | Mk: II", "Example Mod");
-        Check(original.UpdateSavedItems(key => key == id ? snapshot : null), "Save the available mod item's presentation data.");
+        const string legacy = "|I:item%3AExample_Mod%3Awidget:Widget%20%7C%20Mk%3A%20II:Example%20Mod";
         string save = original.Serialize();
 
         var withoutMod = new BookmarkBook();
-        Check(withoutMod.Load(save), "Load a mod bookmark with no live catalog.");
-        Check(!withoutMod.UpdateSavedItems(_ => null), "An unavailable item does not erase its last presentation data.");
+        Check(withoutMod.LoadStored(save + legacy), "Load a legacy mod bookmark with no live catalog.");
         Check(withoutMod.Page("Parts").Select(e => e.Id).SequenceEqual(new[] { "item:rope", id }) &&
             withoutMod.Find("Parts", id) is { Quantity: 7, Group: "g", ShowQuantity: true } &&
-            withoutMod.IsCompact("Parts", "g") && withoutMod.SavedItem(id) == snapshot && withoutMod.Serialize() == save,
-            "Keep the item ID, position, amount, group settings, and descriptive data unchanged.");
+            withoutMod.IsCompact("Parts", "g") && withoutMod.Serialize() == save && !save.Contains("|I:"),
+            "Keep IDs, order, amounts and group settings but discard legacy names and sources.");
 
         var pasted = new BookmarkBook();
-        Check(pasted.Import(withoutMod.CopyPage("Parts"), "Other") && pasted.SavedItem(id) == snapshot &&
-            pasted.Find("Other", id) is { Quantity: 7 }, "Clipboard copies retain missing item data.");
+        Check(pasted.Import(withoutMod.CopyPage("Parts") + legacy, "Other") &&
+            pasted.Find("Other", id) is { Quantity: 7 } entry && !pasted.CopyEntry(entry).Contains("|I:") &&
+            !pasted.CopyGroup("Other", entry.Group).Contains("|I:"), "Pasting an old page must not carry names into new clipboard data.");
         var recipeOnly = new BookmarkBook();
-        Check(recipeOnly.Import(withoutMod.CopyPage("Recipes")) && recipeOnly.SavedItem(id) == snapshot &&
+        Check(recipeOnly.Import(withoutMod.CopyPage("Recipes") + legacy) && !recipeOnly.CopyPage("Recipes").Contains("|I:") &&
             recipeOnly.Page("Recipes").Single() is { RecipeId: "example:make_widget", ProductId: id, Quantity: 3 },
-            "Clipboard copies for recipe bookmarks retain the saved output's data too.");
-        Check(!pasted.Import("nei3|I:item%3Aorphan:Orphan:Example", "Other"), "Reject detached snapshot records on import.");
-
-        var restored = new BookmarkBook.ItemSnapshot("Widget II", "Example Mod");
-        var entry = withoutMod.Find("Parts", id)!;
-        Check(withoutMod.UpdateSavedItems(key => key == id ? restored : null) && withoutMod.SavedItem(id) == restored &&
-            ReferenceEquals(withoutMod.Find("Parts", id), entry), "When the item returns, resolve it without replacing the bookmark.");
-        Check(withoutMod.Remove(entry) && withoutMod.RemovePage("Recipes") && withoutMod.UpdateSavedItems(_ => null) && withoutMod.SavedItem(id) == null,
-            "Explicitly deleting the last bookmark clears the snapshot.");
+            "Recipe copies keep only the product ID, not its former name or source.");
+        string before = pasted.Serialize();
+        Check(!pasted.Import(save + "|I:item%3Aorphan:Orphan:Example", "Other") && !pasted.Import(save + legacy + legacy) &&
+            !pasted.Import(save + legacy + "%GG") && pasted.Serialize() == before, "Reject detached, duplicate or malformed legacy names atomically.");
 
         var old = new BookmarkBook();
         Check(old.Load("nei3|E:0::item%3Amissing:2:4:::|E|I:item%3Amissing:Broken:%GG") &&
-            old.Find("0", "item:missing") is { Quantity: 2 } && old.SavedItem("item:missing") == null,
+            old.Find("0", "item:missing") is { Quantity: 2 } && !old.Serialize().Contains("|I:"),
             "Older or partially damaged saves still retain valid unrecognized item IDs.");
     }
 

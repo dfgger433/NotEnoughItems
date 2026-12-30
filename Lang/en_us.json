@@ -240,7 +240,7 @@
   "bookmark.saved_recipe_hint": "{0} · Left: saved recipe",
   "bookmark.saved_recipe_unavailable": "The saved recipe is not currently available",
   "bookmark.saved_item_unavailable": "Saved item unavailable · ID: {0}",
-  "bookmark.saved_item_source": "Saved source: {0}",
+  "bookmark.unknown_item": "Unknown item",
   "bookmark.screen.next": "Next grid page",
   "bookmark.screen.previous": "Previous grid page",
   "bookmark.toggle_visibility": "Show or hide bookmarks",

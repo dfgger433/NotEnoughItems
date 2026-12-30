@@ -4,6 +4,18 @@
 
 ---
 
+## 0.11.3
+
+### English
+
+- Bookmarks and clipboard copies identify items by ID without saving names or sources. Names come from the current game catalog. Missing items show “Unknown item” with the original ID on hover.
+- The bookmark file now stores `itemData` as an indented JSON object so you can read durability, liquids and nested contents directly. Older bookmarks convert automatically at startup without losing item state.
+
+### 中文
+
+- 书签和剪贴板只用 ID 标识物品，不再保存名称或来源。名称按 ID 从当前游戏目录查询；物品缺失时显示「未知物品」，悬停可查看原 ID。
+- 书签文件中的 `itemData` 改为带缩进的 JSON 对象，耐久、液体和嵌套容器内容可直接查看。启动时自动转换旧书签，保留原有物品状态。
+
 ## 0.11.2
 
 ### English

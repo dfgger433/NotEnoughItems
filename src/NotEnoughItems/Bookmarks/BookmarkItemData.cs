@@ -14,6 +14,7 @@ internal sealed record BookmarkItemData
     internal const int MaxLength = 512 * 1024;
     internal const int MaxItems = 256;
     internal const int MaxNesting = 8;
+    internal const int MaxJsonDepth = 48;
     internal string Json { get; }
     internal string BrowseId { get; }
     internal string ConditionPercent { get; }
@@ -29,7 +30,11 @@ internal sealed record BookmarkItemData
     internal static BookmarkItemData Parse(string id, string json)
     {
         if (json.Length > MaxLength) throw new InvalidDataException("Item snapshot too large.");
-        var root = Read(json);
+        return FromObject(id, Read(json));
+    }
+
+    internal static BookmarkItemData FromObject(string id, JObject root)
+    {
         int remaining = MaxItems;
         if (!id.StartsWith("item:", StringComparison.Ordinal) || !Valid(root, 0, ref remaining) ||
             id != "item:" + (string?)root["id"])
@@ -68,17 +73,18 @@ internal sealed record BookmarkItemData
 
     private static JObject Read(string json)
     {
-        using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = 48 };
+        using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = MaxJsonDepth };
         var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         if (reader.Read()) throw new InvalidDataException("Trailing snapshot data.");
         return root;
     }
 
-    private static JToken Canonical(JToken token) => token switch
+    private static JToken Canonical(JToken token, int depth = 0) => token switch
     {
+        JContainer when depth >= MaxJsonDepth => throw new InvalidDataException("Item snapshot too deep."),
         JObject obj => new JObject(obj.Properties().OrderBy(p => p.Name, StringComparer.Ordinal)
-            .Select(p => new JProperty(p.Name, Canonical(p.Value)))),
-        JArray array => new JArray(array.Select(Canonical)),
+            .Select(p => new JProperty(p.Name, Canonical(p.Value, depth + 1)))),
+        JArray array => new JArray(array.Select(child => Canonical(child, depth + 1))),
         JValue value when value.Type == JTokenType.Float && !double.IsFinite((double)value) =>
             throw new InvalidDataException("Non-finite snapshot value."),
         JValue value => value.DeepClone(),

@@ -13,15 +13,20 @@ internal sealed partial class NeiWindow
         bool interactive = true, Color? backing = null, string? corner = null, bool diagram = false,
         IReadOnlyList<CatalogItem>? candidates = null, string? candidateRequirement = null, bool iconOnly = false,
         RecipeIngredient? requirementIngredient = null, Action<CatalogItem>? selectCandidate = null,
-        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, bool missingBookmark = false,
+        CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, BookmarkCell? bookmark = null,
         BookmarkItemData? itemData = null)
     {
         _catalog.TryGetItem(id, out var item);
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
         var result = recipeBookmark?.Outputs.FirstOrDefault();
         if (result != null) _catalog.TryGetItem(result.BrowseId, out item);
-        string title = !string.IsNullOrWhiteSpace(fallback) ? fallback! : recipeBookmark?.Name ??
-            (requirementIngredient?.MatchesAny == true && IsRequirementBrowseId(id, requirementIngredient) ? RequirementTitle(requirementIngredient) : item?.DisplayName ?? id);
+        bool missingBookmark = bookmark?.IsMissingItem == true;
+        string title;
+        if (!string.IsNullOrWhiteSpace(fallback)) title = fallback!;
+        else if (recipeBookmark != null) title = recipeBookmark.Name;
+        else if (requirementIngredient?.MatchesAny == true && IsRequirementBrowseId(id, requirementIngredient))
+            title = RequirementTitle(requirementIngredient);
+        else title = bookmark != null ? BookmarkItemTitle(bookmark, item) : item?.DisplayName ?? id;
         var e = Event.current;
         bool hover = rect.Contains(e.mousePosition);
         Vector2 position = globalOffset.GetValueOrDefault();

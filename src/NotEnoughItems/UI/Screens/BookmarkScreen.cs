@@ -357,13 +357,12 @@ internal sealed partial class NeiWindow
                 string? fallback = current.IsRequirement && ingredient is { IsCatalyst: true, IsLiquid: false } &&
                     ingredient.QualityId.Length > 0 && ingredient.RequiredTag.Length == 0
                     ? $"{RequirementTitle(ingredient)} ≥ {ingredient.Amount:G}" : null;
-                if (current.IsMissingItem) fallback = _book.SavedItem(current.Id)?.Name ?? current.Id;
                 ItemSlot(slot, current.Id, amount: amount, fallback: fallback, details: details, interactive: false, backing: current.Tint,
                     corner: current.Multiplier, requirementIngredient: ingredient, candidates: candidates,
                     candidateRequirement: candidates != null ? RequirementTitle(ingredient!) : null,
                     selectCandidate: candidates != null && (current.Ingredient >= 0 || current.Entry.IsRequirement)
                         ? candidate => SelectBookmarkVariant(current.Entry, current.Ingredient, candidate) : null,
-                    candidateSource: CandidateSource.Bookmark, alert: current.Alert, missingBookmark: current.IsMissingItem,
+                    candidateSource: CandidateSource.Bookmark, alert: current.Alert, bookmark: current,
                     itemData: ActiveBookmarkData(current.Entry));
             }
         }
@@ -484,6 +483,18 @@ internal sealed partial class NeiWindow
             BookmarkBracketClick.ToggleLayout => _book.ToggleCompact(_group, row.Group),
             _ => false
         };
+
+    private string BookmarkItemTitle(BookmarkCell cell, CatalogItem? item)
+    {
+        if (item != null) return item.DisplayName;
+        if (cell.IsRequirement || (cell.Entry.IsRecipe && cell.Id == cell.Entry.Id)) return cell.Id;
+        if (cell.Entry.IsRecipe && cell.Ingredient < 0 && !cell.IsMissingItem)
+        {
+            var output = BookmarkedRecipe(cell.Entry.Id)?.Outputs.FirstOrDefault(o => SameId(o.BrowseId, cell.Id));
+            if (output is { DisplayName.Length: > 0 }) return output.DisplayName;
+        }
+        return L("bookmark.unknown_item");
+    }
 
     private string? BookmarkSlotHint(BookmarkCell cell, Event e, bool moving)
     {

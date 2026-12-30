@@ -1,2 +1,2 @@
-The Container contents tab now appears only when you use the Uses shortcut (U by default) on a container. It no longer appears for ordinary modded items, right-click lookups or recipe queries (R).
-「容器内容」页签仅在对容器按用途快捷键（默认 U）时显示。普通模组物品不再被误判为容器，右键查用途或按 R 查配方时也不显示此页签。
+Bookmarks and clipboard copies identify items by ID and look up names in the current game catalog. Missing items show “Unknown item” with the ID on hover. Older bookmarks convert automatically at startup, expanding itemData into readable JSON without losing item state.
+书签和剪贴板只用 ID 标识物品，名称从当前游戏目录查询。物品缺失时显示「未知物品」，悬停可查看原 ID。启动时自动转换旧书签，将 itemData 展开为易读的 JSON 对象并保留物品状态。

@@ -489,8 +489,6 @@ internal sealed partial class NeiWindow
             if (_seenRevision != revision)
             {
                 bool first = _seenRevision < 0;
-                // Enrich legacy saves while their items can still be resolved.
-                if (RefreshSavedBookmarkItems()) _bookmarkStorage.TrySave(_book);
                 _seenRevision = revision;
                 _preferredMaterials = null;
                 _catalogFilterDirty = true;
@@ -629,14 +627,9 @@ internal sealed partial class NeiWindow
         _productionContext++;
         _preferredMaterials = null;
         _favoriteCandidates.Clear();
-        RefreshSavedBookmarkItems();
         _bookmarkStorage.TrySave(_book);
         InvalidateBookmarkView();
     }
-
-    private bool RefreshSavedBookmarkItems() => _book.UpdateSavedItems(id => _catalog.TryGetItem(id, out var item)
-        ? new BookmarkBook.ItemSnapshot(NativeTooltip.PlainGameText(item.DisplayName), NativeTooltip.SourceName(item.Source))
-        : null);
 
     private void RemoveBookmarkGroup(string group, string source)
     {
