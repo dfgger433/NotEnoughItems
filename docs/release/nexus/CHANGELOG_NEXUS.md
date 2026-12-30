@@ -4,6 +4,16 @@
 
 ---
 
+## 0.11.2
+
+### English
+
+- The Container contents tab now appears only when you use the Uses shortcut (U by default) on a container. It no longer appears for ordinary modded items, right-click lookups or recipe queries (R).
+
+### 中文
+
+- 「容器内容」页签仅在对容器按用途快捷键（默认 U）时显示。普通模组物品不再被误判为容器，右键查用途或按 R 查配方时也不显示此页签。
+
 ## 0.11.1
 
 ### English

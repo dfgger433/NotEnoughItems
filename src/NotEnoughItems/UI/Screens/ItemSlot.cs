@@ -87,7 +87,7 @@ internal sealed partial class NeiWindow
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("item.action", $"phase=lookup source={(catalogSlot ? "catalog" : "slot")} id={NeiDiagnostics.Value(id)} button={e.button} shift={e.shift} alt={alt} mode={NeiActions.Mode}");
-            Lookup(id, e.button == 1, itemData);
+            Lookup(id, e.button == 1);
         }
         e.Use();
     }

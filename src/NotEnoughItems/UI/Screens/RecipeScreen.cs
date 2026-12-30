@@ -228,7 +228,7 @@ internal sealed partial class NeiWindow
         IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes : _usage ? _catalog.GetRecipesUsing(_item) : _catalog.GetRecipesProducing(_item);
         if (_usage && _lookupContents.Length > 0)
             matches = matches.Concat(_lookupContents.SelectMany(_catalog.GetRecipesUsing)).Distinct();
-        _containerSlots = _usage && _item != null ? ReadContainerContents(_item) : null;
+        _containerSlots = _usage && _inspectContainer && _item != null ? ReadContainerContents(_item) : null;
         _recipeMethods = RecipeMethods.ForLookup(RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese),
             _usage, _containerSlots != null, chinese);
         if (NeiDiagnostics.Enabled)

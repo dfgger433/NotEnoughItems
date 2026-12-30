@@ -1258,7 +1258,7 @@ internal static class BookmarkParityTests
         var pointer = new UnityEngine.Vector2(10, 10);
         register.Invoke(window, [slot, strong.BrowseId, input, null]);
         var lookup = windowType.GetMethod("TryLookupPropertyAt", instance)!;
-        var normal = windowType.GetMethod("Lookup", instance)!;
+        var normal = windowType.GetMethod("LookupShortcut", instance)!;
         var itemAt = windowType.GetMethod("ItemAt", instance)!;
         var property = windowType.GetField("_propertyQuery", instance)!;
         var page = windowType.GetField("_propertyPage", instance)!;

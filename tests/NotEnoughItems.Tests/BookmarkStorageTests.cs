@@ -227,7 +227,8 @@ internal static class BookmarkStorageTests
         var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(Field("_plugin").FieldType);
         plugin.GetType().GetField("_language", Instance)!.SetValue(plugin, config.Bind("test", "language", "en-US"));
         Field("_plugin").SetValue(window, plugin);
-        Field("_catalog").SetValue(window, new Catalog());
+        var catalog = new Catalog();
+        Field("_catalog").SetValue(window, catalog);
         var parse = Field("_lookupData").FieldType.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static)!;
         object SnapshotData(BookmarkItemData data) => parse.Invoke(null, [id, data.Json])!;
         var a = SnapshotData(full);
@@ -238,7 +239,7 @@ internal static class BookmarkStorageTests
         Call("RegisterItemTarget", rect, id, null, a);
         Check(ReferenceEquals(Hovered(), a) && ((string)Call("SnapshotDetails", a)!).Contains("12.5mL"),
             "The first hover and shortcut must use the full vessel.");
-        Call("Lookup", id, true, Hovered());
+        Call("LookupShortcut", id, true, Hovered());
         Check(((Array)Call("GetRecipeMethods")!).Length == 1 && Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 1 },
             "U shows the actual contents even when the container has no other uses.");
         Field("_method").SetValue(window, RecipeMethods.ContainerId);
@@ -246,11 +247,11 @@ internal static class BookmarkStorageTests
         Call("RegisterItemTarget", rect, id, null, b);
         var tip = (string)Call("SnapshotDetails", Hovered())!;
         Check(tip.Contains("empty") && !tip.Contains("12.5mL"), "The same ID and slot must not pin the previous tooltip.");
-        Call("Lookup", id, true, Hovered());
+        Call("LookupShortcut", id, true, Hovered());
         Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1 &&
             Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 0 },
             "Changing only the snapshot opens an empty grid without stale contents.");
-        Call("Lookup", id, false, b);
+        Call("LookupShortcut", id, false, b);
         Check(((Array)Call("GetRecipeMethods")!).Length == 0 && Field("_lookupData").GetValue(window) == null &&
             Field("_containerSlots").GetValue(window) == null, "R must not retain or show the container view.");
         Call("Back");
@@ -262,6 +263,31 @@ internal static class BookmarkStorageTests
         var tab = ((Array)Call("GetRecipeMethods")!).GetValue(0)!;
         Check(Equals(tab.GetType().GetProperty(nameof(RecipeMethod.TabIconItemId), Instance)!.GetValue(tab), "gravbag"),
             "The restored container tab should use the gravity bag item icon.");
+
+        // CUCoreLib derives every custom item from LiquidItemInfo, even ordinary tools.
+        var tool = new CatalogItem("test-tool", nativeItemInfo: new CustomItemInfo());
+        var bag = new CatalogItem("test-bag", nativeItemInfo: new CustomItemInfo { Container = new ContainerProperties() });
+        var bottle = new CatalogItem("test-bottle", nativeItemInfo: new CustomItemInfo { capacity = 250f });
+        var drink = new CatalogItem("test-drink", nativeItemInfo: new LiquidItemInfo
+            { capacity = 500f, defaultContents = [new LiquidStack("water", 125f)] });
+        (CatalogItem Item, int? Slots)[] cases = [(tool, null), (bag, 0), (bottle, 0), (drink, 1)];
+        foreach (var (item, _) in cases) catalog.RegisterItem(item);
+        catalog.RegisterRecipe(new NotEnoughItems.Recipe("pack", "test", cases.Select(c => new RecipeIngredient(c.Item.Id)).ToArray(),
+            [new RecipeOutput("parcel")]));
+        bool Results(int methods, int? slots) => ((Array)Call("GetRecipeMethods")!).Length == methods &&
+            (Field("_containerSlots").GetValue(window) as System.Collections.ICollection)?.Count == slots;
+        foreach (var (item, slots) in cases)
+        {
+            int methods = slots.HasValue ? 2 : 1;
+            Call("LookupShortcut", item.BrowseId, true, null);
+            Check(Results(methods, slots), $"U must distinguish a real container from a plain item: {item.Id}.");
+            Call("Lookup", item.BrowseId, true);
+            Check(Results(1, null), $"Right-click must keep only ordinary uses for {item.Id}.");
+            Call("Back");
+            Check(Results(methods, slots), $"Back must restore the shortcut lookup for {item.Id}.");
+            Call("LookupShortcut", item.BrowseId, false, null);
+            Check(Results(0, null), $"R must not show contents for {item.Id}.");
+        }
     }
 
     private static void CheckPinnedSnapshot(object full, object empty)

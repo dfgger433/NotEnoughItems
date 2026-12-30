@@ -25,9 +25,10 @@ internal sealed partial class NeiWindow
     private readonly BookmarkBook _book;
     private readonly List<string> _recent = new();
     private readonly Stack<(string? Item, bool Usage, string? Method, int Index, Vector2 Scroll, string[] Contents,
-        RecipeIngredient? Property, int PropertyPage, BookmarkItemData? Data)> _back = new();
+        RecipeIngredient? Property, int PropertyPage, BookmarkItemData? Data, bool InspectContainer)> _back = new();
     private string[] _lookupContents = Array.Empty<string>();
     private BookmarkItemData? _lookupData;
+    private bool _inspectContainer;
     private readonly List<(Rect Rect, string? Id, RecipeIngredient? Property, BookmarkItemData? Data)> _itemTargets = new();
 
     private Rect _left, _right, _catalogControls, _center, _inspector, _optionsBounds, _searchRect, _groupRect;
@@ -806,15 +807,20 @@ internal sealed partial class NeiWindow
                 return;
             }
         }
-        LookupCore(id, true, data, ids);
+        LookupCore(id, true, data, ids, inspectContainer: data != null);
     }
 
-    internal void Lookup(string id, bool usage, BookmarkItemData? data = null) =>
-        LookupCore(id, usage, usage && data?.BrowseId == id ? data : null, Array.Empty<string>());
+    // Only the bound Uses shortcut requests contents. Right-click still shows ordinary uses.
+    internal void LookupShortcut(string id, bool usage, BookmarkItemData? data) =>
+        LookupCore(id, usage, usage && data?.BrowseId == id ? data : null, Array.Empty<string>(), inspectContainer: usage);
 
-    private void LookupCore(string id, bool usage, BookmarkItemData? data, string[] contents)
+    private void Lookup(string id, bool usage) =>
+        LookupCore(id, usage, null, Array.Empty<string>(), inspectContainer: false);
+
+    private void LookupCore(string id, bool usage, BookmarkItemData? data, string[] contents, bool inspectContainer)
     {
-        if (_open && _item == id && _usage == usage && _lookupData == data && _lookupContents.SequenceEqual(contents))
+        if (_open && _item == id && _usage == usage && _inspectContainer == inspectContainer &&
+            _lookupData == data && _lookupContents.SequenceEqual(contents))
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("lookup", $"phase=ignored reason=unchanged id={NeiDiagnostics.Value(id)} usage={usage} contents={contents.Length}");
@@ -825,6 +831,7 @@ internal sealed partial class NeiWindow
         OpenView(id, usage);
         _lookupContents = contents;
         _lookupData = data;
+        _inspectContainer = inspectContainer;
         if (RecentBrowseId(id) is { } recent)
         {
             _recent.Remove(recent);
@@ -859,12 +866,13 @@ internal sealed partial class NeiWindow
         if (_treeOpen) { _treeOpen = false; _returnToTree = true; _open = false; _back.Clear(); }
         else if (!_open) _returnToTree = false;
         if (_open && _back.Count < 64)
-            _back.Push((_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage, _lookupData));
+            _back.Push((_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage, _lookupData, _inspectContainer));
         _item = id;
         _propertyQuery = null;
         _propertyPage = 0;
         _lookupContents = Array.Empty<string>();
         _lookupData = null;
+        _inspectContainer = false;
         _selectedRecipeBookmark = null;
         _selectedRecipeIngredient = -1;
         _usage = usage;
@@ -907,7 +915,7 @@ internal sealed partial class NeiWindow
         ResetRecipeResults();
         _selectedRecipeBookmark = null;
         _skipFocusFrame = true;
-        (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage, _lookupData) = _back.Pop();
+        (_item, _usage, _method, _recipeIndex, _recipeScroll, _lookupContents, _propertyQuery, _propertyPage, _lookupData, _inspectContainer) = _back.Pop();
     }
 
     private CloseLayerAction CurrentCloseAction => CloseLayerPolicy.Resolve(_layoutEditing, _options, _treeOpen, _open, _returnToTree, _helpOpen, _orderMode, OrderTerminalAtHome);

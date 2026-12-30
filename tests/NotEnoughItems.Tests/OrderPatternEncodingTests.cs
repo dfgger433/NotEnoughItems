@@ -96,7 +96,7 @@ internal static class OrderPatternEncodingTests
             Field("_orderPatterns").SetValue(window, library);
             Field("_orderMode").SetValue(window, true);
 
-            Call("Lookup", product, false, null);
+            Call("Lookup", product, false);
             Finish(false);
             Check(Open("_open"), "An already saved pattern does not close an ordinary recipe lookup.");
             Finish(true);
@@ -104,7 +104,7 @@ internal static class OrderPatternEncodingTests
                 "Saving closes the recipe viewer without leaving order mode.");
 
             Field("_treeOpen").SetValue(window, true);
-            Call("Lookup", product, false, null);
+            Call("Lookup", product, false);
             Finish(true);
             Check(!Open("_open") && Open("_treeOpen"), "Saving from the tree returns to it, like closing the recipe viewer manually.");
 

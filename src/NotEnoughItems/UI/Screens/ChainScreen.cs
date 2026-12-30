@@ -657,7 +657,7 @@ internal sealed partial class NeiWindow
         }
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("item.action", $"phase=lookup source=bookmark id={NeiDiagnostics.Value(cell.Id)} button={button} shift={shift} alt={alt} recipe={entry.IsRecipe}");
-        Lookup(cell.Id, button == 1, ActiveBookmarkData(entry));
+        Lookup(cell.Id, button == 1);
     }
 
     private CatalogItem? BookmarkGiveItem(BookmarkCell cell, int button, bool shift, bool canGive) =>

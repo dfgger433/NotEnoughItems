@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CUCoreLib.Data;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -18,7 +19,8 @@ internal sealed partial class NeiWindow
         if (!_catalog.TryGetItem(id, out var entry) || entry.IsVirtual || entry.IsLiquid || entry.NativeItemInfo == null)
             return null;
 
-        if (entry.NativeItemInfo is LiquidItemInfo vessel)
+        // CUCoreLib derives all custom items from LiquidItemInfo, including tools and bags.
+        if (entry.NativeItemInfo is LiquidItemInfo { capacity: > 0f } vessel && float.IsFinite(vessel.capacity))
         {
             if (saved != null) return saved.Slots;
             var slots = new List<ContainerSlot>();
@@ -27,6 +29,9 @@ internal sealed partial class NeiWindow
                     if (part != null) ContainerSlot.AddLiquid(slots, part.liquidId, part.amount);
             return slots;
         }
+
+        if (entry.NativeItemInfo is CustomItemInfo custom)
+            return custom.Container == null ? null : saved?.Slots ?? Array.Empty<ContainerSlot>();
 
         return ReadPhysicalContainer(entry.Id, saved);
     }

@@ -664,7 +664,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
         if (string.IsNullOrEmpty(id)) return;
         if (bookmarkItem != null) _window.LookupNative(bookmarkItem, usages);
-        else _window.Lookup(id, usages, data);
+        else _window.LookupShortcut(id, usages, data);
         CaptureKey();
     }
 
