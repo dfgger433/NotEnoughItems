@@ -2471,12 +2471,18 @@ static void ChainShortageVisualsAndBottleneckSteps()
         foreach (string pageName in new[] { "order-grid", "manual-grid" })
         {
             windowType.GetMethod("SelectBookmarkGroup", instance)!.Invoke(window, [pageName]);
+            if (pageName == "order-grid")
+            {
+                var folded = GridRows(2).Single();
+                Check(RowCells(folded).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order.Take(2)) &&
+                    ClickBracket(folded, control: true), "The new order fits one row, target first, and Ctrl+click expands it.");
+            }
             foreach (int columns in new[] { 1, 2, 3, 8 })
             {
                 var cells = GridRows(columns).Select(row => RowCells(row).Single()).ToArray();
                 Check(cells.Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) &&
                     cells.Select(cell => (double)Prop(cell, "Amount")).SequenceEqual(amounts.Select(amount => (double)amount)),
-                    $"{pageName} defaults to one counted bookmark per row even at {columns} columns.");
+                    $"{pageName} shows one counted bookmark per row when expanded, even at {columns} columns.");
             }
             Check(ClickBracket(GridRows(2)[^1]) && GridRows(2).Select(row => RowCells(row).Length).SequenceEqual(new[] { 2, 2, 1 }) &&
                 GridRows(2).SelectMany(RowCells).Select(cell => (string)Prop(cell, "Id")).SequenceEqual(order) && GridRows(1).Length == 5,

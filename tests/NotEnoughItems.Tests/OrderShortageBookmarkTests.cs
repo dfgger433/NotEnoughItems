@@ -38,13 +38,13 @@ internal static class OrderShortageBookmarkTests
             "Only the missing material is added; the existing bookmark is reused in place.");
         Check(book.GetShortagePage(Target, 3) == "work" && book.GetShortageCounts(Target, 3) == (2, 0),
             "The group is found by its target bookmark, and counts exclude the target itself.");
-        Check(!book.IsCompact("work", group.Group) && !book.IsCollapsed("work", group.Group) && !book.IsCollapsed("work"),
-            "A new group uses the standard expanded layout without changing its bookmark page.");
+        Check(!book.IsCompact("work", group.Group) && book.IsCollapsed("work", group.Group) && !book.IsCollapsed("work"),
+            "Only the new order group starts collapsed, with the standard layout when expanded.");
 
         var reloaded = BookmarkBook.FromJson(book.ToJson());
         Check(reloaded.Entries[0].Id == Target && reloaded.GetShortageCounts(Target, 3) == (2, 0) &&
-            !reloaded.IsCompact("work", group.Group) && !reloaded.IsCollapsed("work", group.Group),
-            "The target-first group keeps the standard layout after saving and reloading.");
+            !reloaded.IsCompact("work", group.Group) && reloaded.IsCollapsed("work", group.Group),
+            "The target-first group stays collapsed after saving and reloading.");
         Check(reloaded.SyncOrderShortages("other", Target, 3, [Item("item:resin", 5), Item("item:pin", 2)]) == Unchanged,
             "Re-running the same order is idempotent, regardless of the preferred page.");
     }
@@ -61,16 +61,17 @@ internal static class OrderShortageBookmarkTests
         var members = book.Page("work").Where(entry => entry.Group == target.Group).ToArray();
         Check(target.Group.Length > 0 && members[0] == target && members[1] == pin && members.All(entry => entry.ShowQuantity) &&
             members.Select(entry => entry.Quantity).SequenceEqual([1, 1, 9999, 2]) && other.Group == "" && !other.ShowQuantity &&
-            book.IsCollapsed("work") && !book.IsCollapsed("work", target.Group),
+            book.IsCollapsed("work") && book.IsCollapsed("work", target.Group),
             "Only the requested bookmarks are grouped, including explicit ones, independently of the folded loose lane.");
         var manual = new BookmarkBook();
         var first = manual.Add("work", Target, 1, showQuantity: true)!;
         manual.Add("work", "item:pin", 1, showQuantity: true);
         manual.Add("work", "liquid:oil", 9999);
         var last = manual.Add("work", "liquid:oil", 2)!;
-        Check(manual.GroupRange(first, last) && manual.CopyGroup("work", first.Group) ==
+        Check(manual.GroupRange(first, last) && !manual.IsCollapsed("work", first.Group) &&
+            manual.ToggleCollapsed("work", first.Group) && manual.CopyGroup("work", first.Group) ==
             book.CopyGroup("work", target.Group).Replace(target.Group, first.Group),
-            "Aside from its generated ID, the saved group is identical to manually grouped counted bookmarks.");
+            "A manual group starts expanded and matches the order group once folded, apart from its generated ID.");
     }
 
     private static void RepeatsAndQuantityChangesReuseTheSameGroup()
@@ -79,7 +80,7 @@ internal static class OrderShortageBookmarkTests
         Check(book.SyncOrderShortages("work", Target, 3, [Item("item:nut", 2), Item("item:pin", 5)]) == Changed,
             "Create the order group.");
         string group = book.Entries[0].Group;
-        Check(book.ToggleCompact("work", group) && book.ToggleCollapsed("work", group), "Choose a layout and fold the group.");
+        Check(book.ToggleCompact("work", group) && book.ToggleCollapsed("work", group), "Choose a layout and expand the group.");
         book = BookmarkBook.FromJson(book.ToJson());
         string payload = book.Serialize();
         Check(book.SyncOrderShortages("work", Target, 3, [Item("item:pin", 5), Item("item:nut", 2)]) == Unchanged &&
@@ -92,7 +93,7 @@ internal static class OrderShortageBookmarkTests
             "A different order quantity updates the same target group and its material amounts instead of adding another group.");
         Check(book.Entries.Count(entry => entry.Id == "item:pin") == 1,
             "A material that already exists in the group is merged, not duplicated.");
-        Check(book.IsCompact("work", group) && book.IsCollapsed("work", group),
+        Check(book.IsCompact("work", group) && !book.IsCollapsed("work", group),
             "Updating quantities leaves both saved layout choices alone.");
     }
 

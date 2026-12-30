@@ -45,7 +45,8 @@ internal static class BookmarkParityTests
             RetainedToolsCountOneQualifyingCopy,
             VariantSelectionKeepsSlotsAndTypes,
             ChainRequirementListsAndSwitchesAlternatives,
-            ChainChoicesFollowEligibleSets,
+            () => GroupChoicesFollowEligibleSets(chain: false),
+            () => GroupChoicesFollowEligibleSets(chain: true),
             RequirementBookmarkSelectsCandidateWithoutOpeningRecipes,
             LiquidBookmarkPreviewsRotateWithoutSavingOrChangingChainAllocation,
             BookmarkCandidatePinSurvivesStockRefresh,
@@ -1004,8 +1005,8 @@ internal static class BookmarkParityTests
         var book = windowType.GetField("_book", instance)!.GetValue(window)!;
         var add = book.GetType().GetMethod("Add", instance)!;
         string recipeKey = "recipe/" + recipe.Source + "/" + recipe.Id;
-        var entry = add.Invoke(book, ["0", recipeKey, 1, "chain", true, "item:rinse", true]);
-        var otherEntry = add.Invoke(book, ["0", recipeKey, 1, "chain", true, "item:rinse", true]);
+        var entry = add.Invoke(book, ["0", recipeKey, 1, "", true, "item:rinse", true]);
+        var otherEntry = add.Invoke(book, ["0", recipeKey, 1, "", true, "item:rinse", true]);
         book.GetType().GetMethod("ToggleFavoriteMaterial", instance)!.Invoke(book, [water.BrowseId]);
 
         var alternatives = windowType.GetMethod("DiagramAlternatives", instance)!;
@@ -1039,7 +1040,7 @@ internal static class BookmarkParityTests
         select.Invoke(window, [entry, 0, paper]);
         Check((string?)variant.Invoke(entry, [0]) == diluted.BrowseId && (string?)variant.Invoke(entry, [1]) == cloth.BrowseId &&
             variant.Invoke(otherEntry, [0]) == null && variant.Invoke(otherEntry, [1]) == null,
-            "With chain mode off, a choice edits only the given bookmark and slot and rejects the wrong type.");
+            "Ungrouped bookmarks outside chain mode keep independent choices and reject the wrong type.");
         var plan = Calculate(catalog, Entries(windowType.GetMethod("BalanceEntry", instance)!.Invoke(window, [entry])!));
         Amount(plan, "Inputs", diluted.BrowseId, 400);
         Amount(plan, "Inputs", cloth.BrowseId, 1);
@@ -1054,7 +1055,7 @@ internal static class BookmarkParityTests
             "Shift+wheel changes the visible material from automatic and can also revert to automatic.");
     }
 
-    private static void ChainChoicesFollowEligibleSets()
+    private static void GroupChoicesFollowEligibleSets(bool chain)
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         var catalog = new Catalog();
@@ -1079,7 +1080,7 @@ internal static class BookmarkParityTests
         string? Pin(object entry, int slot) => (string?)entry.GetType().GetMethod("Variant", instance)!.Invoke(entry, [slot]);
         select.Invoke(window, [b, 1, silk]);
         select.Invoke(window, [b, 2, straw]);
-        book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "linked"]);
+        if (chain) book.GetType().GetMethod("ToggleChain", instance)!.Invoke(book, ["0", "linked"]);
         select.Invoke(window, [a, 0, cloth]);
         Check(Pin(a, 0) == cloth.BrowseId && Pin(a, 1) == cloth.BrowseId && Pin(b, 1) == cloth.BrowseId,
             "A choice replaces prior pins across recipes and matches different requirements with the same eligible items.");
@@ -1092,7 +1093,7 @@ internal static class BookmarkParityTests
         int direction = catalog.GetMatchingItems(fiber)[0] == cloth ? 1 : -1;
         type.GetMethod("CycleBookmarkVariant", instance)!.Invoke(window, [cell, direction]);
         Check(Pin(a, 0) == silk.BrowseId && Pin(a, 1) == silk.BrowseId && Pin(b, 1) == silk.BrowseId,
-            "Shift+wheel on a different recipe updates the same chain slots in reverse.");
+            "Shift+wheel on a different recipe updates the same group slots in reverse.");
         var restored = new BookmarkBook();
         Check(restored.Load((string)book.GetType().GetMethod("Serialize", instance)!.Invoke(book, [null])!) &&
             restored.Entries[0].Variant(0) == silk.BrowseId && restored.Entries[0].Variant(1) == silk.BrowseId &&

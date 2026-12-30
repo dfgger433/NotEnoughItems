@@ -4,6 +4,18 @@
 
 ---
 
+## 0.11.5
+
+### English
+
+- New bookmark groups created from orders start collapsed. Adding the same target again preserves the group's expanded or collapsed state.
+- Fixed material selection in bookmark groups with chain mode off. Clicking a candidate or using Shift + scroll selects it in every slot in the group with the exact same options. Switching back to automatic affects only the current slot.
+
+### 中文
+
+- 从下单计划新建的书签组默认收起。再次添加同一目标时，保留原组的展开或收起状态。
+- 修复未开启合成链时组内选材不同步的问题。点击候选物品或用 Shift＋滚轮选材，同组内可选物品完全相同的槽位会一起选中该物品。切回自动选择只影响当前槽位。
+
 ## 0.11.4
 
 ### English

@@ -185,7 +185,11 @@ internal sealed partial class BookmarkBook
                 var anchor = Entries.First(entry => entry == targetEntry || adopted.Contains(entry));
                 if (anchor != targetEntry) Move(targetEntry, anchor, reorderOnly: true, before: true);
             }
-            changed |= GroupRange(targetEntry, targetEntry);
+            if (GroupRange(targetEntry, targetEntry))
+            {
+                SetGroupState(page, targetEntry.Group, new DisplayState(compact: false, chain: false, collapsed: true));
+                changed = true;
+            }
         }
         else
         {

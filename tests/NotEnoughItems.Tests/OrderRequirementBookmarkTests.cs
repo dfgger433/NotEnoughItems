@@ -28,6 +28,8 @@ internal static class OrderRequirementBookmarkTests
         var otherItem = new RecipeIngredient("", 4f, qualityId: quality, requiredTag: tag, ignoredItemId: "audit-brittle");
         var liquid = new RecipeIngredient("", 125.25f, isLiquid: true, qualityId: quality);
         catalog.RegisterItem(new CatalogItem("audit-fabric", tags: [tag], qualities: [new CraftingQuality(quality, 5f)]));
+        var silk = new CatalogItem("audit-silk", tags: [tag], qualities: [new CraftingQuality(quality, 6f)]);
+        catalog.RegisterItem(silk);
         catalog.RegisterItem(new CatalogItem("audit-solution", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality(quality, 1f)]));
         Check(catalog.GetMatchingItems(item).Any(i => i.BrowseId == "item:audit-fabric") &&
             catalog.GetMatchingItems(liquid).Any(i => i.BrowseId == "liquid:audit-solution"),
@@ -55,11 +57,26 @@ internal static class OrderRequirementBookmarkTests
             "Saving the order must create a group for the complete external bill.");
         string group = VerifyBook(book);
         string saved = (string)Call(book, "Serialize", (object?)null)!;
-        var reloaded = New("BookmarkBook");
+        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(directory, "order.cfg"), false) { SaveOnConfigSet = false };
+        var window = New("NeiWindow", null, config, directory);
+        window.GetType().GetField("_catalog", Members)!.SetValue(window, catalog);
+        var reloaded = Field<object>(window, "_book");
         Check((bool)Call(reloaded, "Load", saved, null)! && VerifyBook(reloaded) == group,
             "A saved group retains its identity and every row after reloading.");
         Check(sync.Invoke(null, [reloaded, "other-page", Target, Quantity, plan])?.ToString() == "Unchanged" &&
             Equals(Call(reloaded, "Serialize", (object?)null), saved), "Saving the same order again must not duplicate or rewrite the group.");
+
+        Check((bool)Call(reloaded, "ToggleCollapsed", Page, group)! && !(bool)Call(reloaded, "IsChainEnabled", Page, group)!,
+            "An order group expands without switching to chain mode.");
+        var solids = Field<IEnumerable>(reloaded, "Entries").Cast<object>()
+            .Where(e => Prop<bool>(e, "IsRequirement") && !Prop<bool>(e, "RequirementIsLiquid")).ToArray();
+        Call(window, "SelectBookmarkVariant", solids[0], -1, silk);
+        Check(solids.Length == 2 && solids.All(e => Equals(Call(e, "Variant", 0), silk.BrowseId)) &&
+            Equals(Call(reloaded, "GetShortageCounts", Target, Quantity), (3, 1)),
+            "Both order requirements with the same choices pin silk, leaving the liquid unselected.");
+        Call(window, "SelectBookmarkVariant", solids[1], -1, silk);
+        Check(Equals(Call(solids[0], "Variant", 0), silk.BrowseId) && Call(solids[1], "Variant", 0) == null,
+            "Returning an order requirement to automatic leaves the other selection intact.");
 
         string VerifyBook(object savedBook)
         {
@@ -72,7 +89,7 @@ internal static class OrderRequirementBookmarkTests
                 Field<string>(entry, "Page") == Page && Prop<string>(entry, "Group") == savedGroup &&
                 Prop<bool>(entry, "ShowQuantity") && Equals(Prop<object>(entry, "ShortageOrder"), null)),
                 "The target leads one ordinary group and every saved quantity belongs to it.");
-            Check(!(bool)Call(savedBook, "IsCollapsed", Page, savedGroup)!, "All requirement rows stay visible after reloading.");
+            Check((bool)Call(savedBook, "IsCollapsed", Page, savedGroup)!, "The order group starts collapsed and stays folded on reload.");
             var resin = entries.Single(entry => Prop<string>(entry, "Id") == "liquid:audit-resin");
             Check(Field<int>(resin, "Quantity") == 21,
                 "The concrete shortage is 20.5 mL rounded up to 21 mL, not a bottle count.");

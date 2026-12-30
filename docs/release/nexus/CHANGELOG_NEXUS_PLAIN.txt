@@ -1,2 +1,2 @@
-Hovering over an unselected material or tool now shows the required property and threshold instead of the rotating item's details. Hold Shift to view candidates. Once selected, the item shows its own details.
-未选定材料或工具时，悬停直接显示所需性质和门槛，不再显示轮播物品的详情。按住 Shift 可查看候选列表，选定后仍显示具体物品详情。
+New bookmark groups created from orders start collapsed. Existing groups keep their expanded or collapsed state. Clicking a candidate or using Shift + scroll now selects it in all slots with identical options in the same group, even with chain mode off. Switching back to automatic affects only the current slot.
+从下单计划新建的书签组默认收起，已有组保留原来的展开或收起状态。即使未开启合成链，点击候选物品或用 Shift＋滚轮选材时，同组内可选物品完全相同的槽位也会一起选中该物品。切回自动选择只影响当前槽位。

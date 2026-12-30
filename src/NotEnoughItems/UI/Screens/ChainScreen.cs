@@ -552,12 +552,13 @@ internal sealed partial class NeiWindow
     private void SetBookmarkVariant(BookmarkBook.Entry entry, int slot, RecipeIngredient ingredient, string? selection)
     {
         if (!_book.SetVariant(entry, slot, selection)) return;
-        if (selection != null && _book.IsChainEnabled(entry.Page, entry.Group))
-            SyncChainVariants(entry, slot, ingredient, selection);
+        // Loose bookmarks only share choices when the page's default lane is a chain.
+        if (selection != null && (entry.Group.Length > 0 || _book.IsChainEnabled(entry.Page, entry.Group)))
+            SyncGroupVariants(entry, slot, ingredient, selection);
         SaveBookmarks();
     }
 
-    private void SyncChainVariants(BookmarkBook.Entry source, int slot, RecipeIngredient ingredient, string selection)
+    private void SyncGroupVariants(BookmarkBook.Entry source, int slot, RecipeIngredient ingredient, string selection)
     {
         var ids = _catalog.GetMatchingItems(ingredient).Select(item => item.BrowseId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (ids.Count < 2 || !ids.Contains(selection)) return;
