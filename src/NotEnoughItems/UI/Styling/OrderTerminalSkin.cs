@@ -72,12 +72,10 @@ internal readonly struct OrderTerminalSkin(bool dark)
     {
         if (Event.current.type != EventType.Repaint) return;
         Rect rect = Pad(cell, u);
-        var style = Label(5 * u, lowerLeft ? TextAnchor.LowerLeft : TextAnchor.LowerRight, Color.black, bold: true);
+        var style = Label(5 * u, lowerLeft ? TextAnchor.LowerLeft : TextAnchor.LowerRight, Color.white, bold: true);
         Content.text = text;
         while (style.fontSize > 1 && style.CalcSize(Content).x > rect.width) style.fontSize--;
-        GUI.Label(new Rect(rect.position + Vector2.one * u * .5f, rect.size), Content, style);
-        style.normal.textColor = Color.white;
-        GUI.Label(rect, Content, style);
+        NeiSkin.PaintSlotValue(cell, rect, style, Content);
     }
 
     internal static string Search(Rect rect, float u, string value, string placeholder, string name)

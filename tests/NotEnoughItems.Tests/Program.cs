@@ -361,9 +361,25 @@ static void IngredientDurability()
     Check(tree.width == 22 && tree.height == 10 && tree.yMax == 16, "Default tree zoom uses frame space above the quantity.");
     RectEqual(new Rect(7, 7, 20, 8), SlotConditionLayout.InkBounds(tree), "Leave one pixel for each side of the outline");
     Check(SlotConditionLayout.InkBounds(new Rect(0, 0, 1, 1)).size == Vector2.zero, "Tiny slots have no negative ink area.");
-    Check(SlotConditionLayout.ScaledFontSize(6, 10) == 6 && SlotConditionLayout.ScaledFontSize(6 * 8, 13) == 62 &&
-        SlotConditionLayout.ScaledFontSize(5 * 2, 7) == 7 && SlotConditionLayout.ScaledFontSize(.6f, 7) == 1,
-        "Tree and terminal amounts retain local zoom while following the preferred slot size.");
+    Check(SlotConditionLayout.FontSize == 10 && SlotConditionLayout.ScaledFontSize(6 * 8) == 48 &&
+        SlotConditionLayout.ScaledFontSize(5 * 2) == 10 && SlotConditionLayout.ScaledFontSize(.6f) == 1,
+        "Slot fonts retain their normal size and tree and terminal counts follow only local zoom.");
+    Check(SlotLabelOutline.TryParse(" 1.25 ", out var px) && px == 1.25f &&
+        SlotLabelOutline.TryParse("0,5", out px) && px == .5f && SlotLabelOutline.TryParse("0", out px) && px == 0 &&
+        SlotLabelOutline.TryParse("12", out px) && px == 3, "Enter pixel widths directly, including decimals and zero.");
+    foreach (var invalid in new[] { "", ".", "-1", "1.2.3", "1px", "NaN", "Infinity" })
+        Check(!SlotLabelOutline.TryParse(invalid, out _), "Invalid pixel draft: " + invalid);
+    Check(SlotLabelOutline.Normalize(0f - SlotLabelOutline.Step) == 0 &&
+        SlotLabelOutline.Normalize(1.25f + SlotLabelOutline.Step) == 1.35f &&
+        SlotLabelOutline.Normalize(3f + SlotLabelOutline.Step) == 3, "Step from the exact typed width and respect both limits.");
+    var thin = SlotLabelOutline.Samples(1);
+    var fractional = SlotLabelOutline.Samples(1.5f);
+    var thick = SlotLabelOutline.Samples(3);
+    Check(SlotLabelOutline.Samples(0).Length == 0 && thin.Length == 4 &&
+        thin.All(s => s.Offset.sqrMagnitude == 1 && s.Alpha == 1), "Zero skips all strokes; one pixel retains the four original strokes.");
+    Check(fractional.Count(s => s.Alpha == 1) == 4 && fractional.Count(s => s.Alpha == .5f) == 8 &&
+        thick.Length == 28 && thick.All(s => s.Offset.sqrMagnitude is > 0 and <= 9 && s.Alpha == 1),
+        "Fractional widths fade the outer ring; thick strokes fill the interior without covering the center.");
     foreach (float zoom in new[] { .1f, 1f, 1.4f, 8f })
     {
         var frame = new Rect(-4, 19, 24 * zoom, 24 * zoom);
@@ -372,16 +388,13 @@ static void IngredientDurability()
         Check(ContainsRect(frame, count) && !count.Overlaps(SlotConditionLayout.PlanTree(frame, icon, zoom)) &&
             count.yMax <= icon.y + 19 * zoom + .001f, "Tree counts stay clear of the percentage and fold marker.");
     }
-    foreach (int font in new[] { SlotConditionLayout.MinFontSize, SlotConditionLayout.DefaultFontSize, SlotConditionLayout.MaxFontSize })
     foreach (float side in new[] { 16f, 20.7f, 29f, 32f, 48f })
     {
         var slot = new Rect(30, -12.5f, side, side);
         var normal = new SlotConditionLayout(slot, true, false, false, false, false);
         Check(Math.Abs(normal.Condition.xMax - (slot.xMax - 1)) < .001f && normal.Condition.y == slot.y + 1,
             "A scrolled ingredient keeps its top-right anchor.");
-        var crowded = new SlotConditionLayout(slot, true, true, true, true, true, font);
-        if (side == 48 && font == SlotConditionLayout.MaxFontSize)
-            Check(crowded.Condition.height > normal.Condition.height, "Larger condition fonts can use spare slot height.");
+        var crowded = new SlotConditionLayout(slot, true, true, true, true, true);
         var count = new SlotQuantity(9999, false).LabelBounds(crowded.AmountSlot,
             new Vector2(side - 2f, crowded.AmountSlot.height - 2f));
         var areas = new[] { crowded.Condition, crowded.Toggle, crowded.Corner, count,
@@ -1346,12 +1359,14 @@ static void DropDownMenuLayout()
     var panel = new Rect(10, 20, 245, 450);
     var closed = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.None, 0);
     var first = NeiLayout.FirstOptionsRow(panel);
-    var labelSize = new Rect(first.x, first.y + 5 * 30, first.width, 26);
+    var outline = new Rect(first.x, first.y + 5 * 30, first.width, 26);
     var restingTexturePack = new Rect(first.x, first.y + 6 * 30, first.width, 26);
     var restingLanguage = new Rect(first.x, first.y + 7 * 30, first.width, 26);
     var restingSort = new Rect(first.x, first.y + 8 * 30, first.width, 26);
     var restingDone = new Rect(first.x, panel.yMax - 35, first.width, 26);
-    RectEqual(labelSize, closed.SlotLabelSize, "Slot label size follows sidebar scale");
+    RectEqual(outline, closed.SlotOutline, "Slot outline follows sidebar scale");
+    Check(closed.OutlineField.xMin >= outline.x + 26 + 84 && closed.OutlineField.xMax + 23 <= outline.xMax - 26,
+        "At minimum width the pixel editor leaves room for the title, unit and both buttons.");
     RectEqual(restingTexturePack, closed.TexturePack, "Closed texture-pack dropdown stays at its base row");
     RectEqual(restingLanguage, closed.Language, "Closed language dropdown stays at its base row");
     RectEqual(restingSort, closed.CatalogSort, "Closed catalog sort dropdown stays at its base row");
@@ -1359,7 +1374,7 @@ static void DropDownMenuLayout()
     Check(closed.VisibleRows == 0 && closed.List.height == 0f, "Closed dropdowns have no expanded list");
 
     var textureOpen = new NeiLayout.DisplayDropdownLayout(panel, NeiLayout.OptionsDropdown.TexturePack, 2);
-    RectEqual(labelSize, textureOpen.SlotLabelSize, "An open dropdown does not move the label size control");
+    RectEqual(closed.OutlineField, textureOpen.OutlineField, "An open dropdown does not move the outline editor");
     RectEqual(restingTexturePack, textureOpen.TexturePack, "Opening the upper dropdown keeps its trigger fixed");
     RectEqual(new Rect(restingTexturePack.x, restingTexturePack.yMax, restingTexturePack.width, 63), textureOpen.List,
         "The upper dropdown always expands downward directly below its trigger");
@@ -1442,7 +1457,7 @@ static void DropDownMenuLayout()
 
     var tightCap = new NeiLayout.DisplayDropdownLayout(new Rect(10, 20, 245, 420), NeiLayout.OptionsDropdown.CatalogSort, 3, maxContentHeight: 420);
     Check(tightCap.VisibleRows == 1 && tightCap.List.y == tightCap.CatalogSort.yMax &&
-        tightCap.SlotLabelSize.yMax < tightCap.TexturePack.y &&
+        tightCap.SlotOutline.yMax < tightCap.TexturePack.y &&
         !tightCap.List.Overlaps(tightCap.Done) && ContainsRect(tightCap.Panel, tightCap.Done) && tightCap.Panel.height <= 420f &&
         NeiLayout.ClampDropDownScroll(99, 3, tightCap.VisibleRows) == 2,
         "Compact settings fit the sort list downward and let the player scroll to Category.");

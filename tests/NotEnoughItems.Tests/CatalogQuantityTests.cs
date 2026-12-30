@@ -75,24 +75,29 @@ internal static class CatalogQuantityTests
             Nullable.GetUnderlyingType(labels.GetParameters()[2].ParameterType) == amount.GetParameters()[1].ParameterType,
             "Mods can still patch SlotLabels and call SlotAmount by name with the same quantity.");
 
-        var bind = assembly.GetType("NotEnoughItems.NeiWindow", true)!.GetMethod("BindSlotLabelSize", InternalStatic)!;
-        var current = skin.GetProperty("SlotLabelSize", InternalStatic)!;
-        string path = Path.Combine(AppContext.BaseDirectory, $"nei-slot-size-{Guid.NewGuid():N}.cfg");
-        ConfigEntry<int> Reload() => (ConfigEntry<int>)bind.Invoke(null, [new ConfigFile(path, saveOnInit: false)])!;
-        int Size() => (int)current.GetValue(null)!;
-        int original = Size();
+        var window = assembly.GetType("NotEnoughItems.NeiWindow", true)!;
+        var bind = window.GetMethod("BindSlotOutlinePixels", InternalStatic)!;
+        var current = skin.GetProperty("SlotOutlinePixels", InternalStatic)!;
+        Check((bool)window.GetMethod("IsTextControl", InternalStatic)!.Invoke(null, ["NEI.SlotOutlinePixels"])!,
+            "The pixel editor participates in keyboard focus handoff.");
+        string path = Path.Combine(AppContext.BaseDirectory, $"nei-slot-outline-{Guid.NewGuid():N}.cfg");
+        ConfigEntry<float> Reload() => (ConfigEntry<float>)bind.Invoke(null, [new ConfigFile(path, saveOnInit: false)])!;
+        float Pixels() => (float)current.GetValue(null)!;
+        float original = Pixels();
         try
         {
+            File.WriteAllText(path, "[NotEnoughItems]\nSlotLabelSize = 13\n");
             var setting = Reload();
-            Check(setting.Value == 10 && Size() == 10, "Existing installations keep the original 10-point target.");
-            setting.Value = 12;
-            Check(Size() == 12, "Resizing immediately updates the renderer.");
+            Check(setting.Definition.Key == "SlotOutlinePixels" && setting.Value == 1 && Pixels() == 1,
+                "A legacy font preference is not interpreted as a pixel width.");
+            setting.Value = 1.25f;
+            Check(Pixels() == 1.25f, "Fractional widths immediately reach the renderer.");
             setting = Reload();
-            Check(setting.Value == 12 && Size() == 12, "The display size survives a config reload.");
-            setting.Value = int.MaxValue;
-            Check(Size() == 13, "The largest size stays inside the style cache.");
-            setting.Value = int.MinValue;
-            Check(Size() == 7 && Reload().Value == 7, "Invalid small values are clamped and persisted.");
+            Check(setting.Value == 1.25f && Pixels() == 1.25f, "The exact pixel width survives reload.");
+            setting.Value = 12;
+            Check(Pixels() == 3, "Outlines stop at three pixels.");
+            setting.Value = -1;
+            Check(Pixels() == 0 && Reload().Value == 0, "Disabling the outline survives reload.");
         }
         finally
         {

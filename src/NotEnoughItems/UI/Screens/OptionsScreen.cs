@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -8,6 +9,8 @@ internal sealed partial class NeiWindow
 {
     private enum OptionsTab { Display, Layout, Items, Keys, Debug }
     private OptionsTab _optionsTab;
+    private const string SlotOutlineControl = "NEI.SlotOutlinePixels";
+    private string? _slotOutlineDraft;
     private NeiLayout.OptionsDropdown _openOptionMenu;
     private int _optionScroll;
     private Vector2 _itemNotesScroll;
@@ -88,7 +91,8 @@ internal sealed partial class NeiWindow
         switch (_optionsTab)
         {
             case OptionsTab.Display:
-                DrawDisplayOptions(row, display.SlotLabelSize);
+                DrawDisplayOptions(row);
+                DrawSlotOutline(display.SlotOutline, display.OutlineField);
                 DrawTexturePackTrigger(display.TexturePack, openMenu == NeiLayout.OptionsDropdown.TexturePack && display.VisibleRows > 0);
                 DrawLanguageTrigger(display.Language, openMenu == NeiLayout.OptionsDropdown.Language && display.VisibleRows > 0);
                 DrawCatalogSortTrigger(display.CatalogSort, openMenu == NeiLayout.OptionsDropdown.CatalogSort && display.VisibleRows > 0);
@@ -114,7 +118,7 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private void DrawDisplayOptions(Rect row, Rect labelRow)
+    private void DrawDisplayOptions(Rect row)
     {
         if (NeiSkin.Checkbox(row, L("options.display.inventory_catalog"), _showInventoryGrid.Value))
             _showInventoryGrid.Value = !_showInventoryGrid.Value;
@@ -134,16 +138,47 @@ internal sealed partial class NeiWindow
             L("options.display.sidebar_scale", scale), TextAnchor.MiddleCenter);
         if (NeiSkin.IconButton(new Rect(row.xMax - 26, row.y, 26, row.height), "add", L("options.display.larger_sidebar"), scale < 1.4f))
             _plugin.Scale = Mathf.Round((scale + .05f) * 100f) / 100f;
+    }
 
-        int size = _slotLabelSize.Value;
-        if (NeiSkin.IconButton(new Rect(labelRow.x, labelRow.y, 26, labelRow.height), "remove",
-            L("options.display.smaller_slot_labels"), size > SlotConditionLayout.MinFontSize))
-            _slotLabelSize.Value = size - 1;
-        NeiSkin.Label(new Rect(labelRow.x + 28, labelRow.y, labelRow.width - 56, labelRow.height),
-            L("options.display.slot_label_size", size), TextAnchor.MiddleCenter);
-        if (NeiSkin.IconButton(new Rect(labelRow.xMax - 26, labelRow.y, 26, labelRow.height), "add",
-            L("options.display.larger_slot_labels"), size < SlotConditionLayout.MaxFontSize))
-            _slotLabelSize.Value = size + 1;
+    private void DrawSlotOutline(Rect row, Rect field)
+    {
+        var e = Event.current;
+        float pixels = NeiSkin.SlotOutlinePixels;
+        bool focused = FocusedEditor() == SlotOutlineControl;
+        bool select = !focused && e.type == EventType.MouseDown && e.button == 0 && field.Contains(e.mousePosition);
+        if (!focused) _slotOutlineDraft = null;
+        if (focused && e.type == EventType.KeyDown && e.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
+        {
+            BlurTextEditor();
+            e.Use();
+        }
+
+        string title = L("options.display.slot_outline");
+        NeiSkin.Label(new Rect(row.x + 28, row.y, field.x - row.x - 33, row.height), title, TextAnchor.MiddleRight);
+        NeiSkin.Label(new Rect(field.xMax + 3, row.y, 20, row.height), "px");
+        string text = _slotOutlineDraft ?? pixels.ToString("0.##", CultureInfo.InvariantCulture);
+        string input = NeiSkin.TextField(field, text, SlotOutlineControl, maxLength: -1);
+        if (select && GUI.GetNameOfFocusedControl() == SlotOutlineControl &&
+            GUIUtility.QueryStateObject(typeof(TextEditor), GUIUtility.keyboardControl) is TextEditor editor)
+            editor.SelectAll();
+        if (input != text)
+        {
+            // Preserve unfinished decimal input without writing an empty field to the config.
+            if (input is "" or "." or ",") _slotOutlineDraft = input;
+            else if (SlotLabelOutline.TryParse(input, out float value))
+            {
+                _slotOutlineDraft = input;
+                if (value != pixels) _slotOutlinePixels.Value = pixels = value;
+            }
+        }
+        if (!focused && field.Contains(e.mousePosition)) Tip(title, L("options.display.slot_outline_help"));
+
+        if (NeiSkin.IconButton(new Rect(row.x, row.y, 26, row.height), "remove",
+            L("options.display.thinner_outline"), pixels > 0f))
+            _slotOutlinePixels.Value = SlotLabelOutline.Normalize(pixels - SlotLabelOutline.Step);
+        if (NeiSkin.IconButton(new Rect(row.xMax - 26, row.y, 26, row.height), "add",
+            L("options.display.thicker_outline"), pixels < SlotLabelOutline.Maximum))
+            _slotOutlinePixels.Value = SlotLabelOutline.Normalize(pixels + SlotLabelOutline.Step);
     }
 
     internal void CloseOptionMenus()

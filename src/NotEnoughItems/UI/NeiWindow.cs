@@ -45,7 +45,7 @@ internal sealed partial class NeiWindow
     private int _selectedRecipeIngredient = -1;
     private int _page, _bookmarkPage;
     private readonly ConfigEntry<int> _spawnAmount;
-    private readonly ConfigEntry<int> _slotLabelSize;
+    private readonly ConfigEntry<float> _slotOutlinePixels;
     private readonly ConfigEntry<int> _bookmarkWidth, _catalogWidth, _panelY, _iconSize;
     private readonly ConfigEntry<int> _bookmarkX, _bookmarkY, _catalogX, _catalogY;
     internal (int Bookmark, int Catalog, int Y, int Icon, bool History, int LeftX, int LeftY, int RightX, int RightY) LayoutOptions =>
@@ -147,7 +147,7 @@ internal sealed partial class NeiWindow
         _plugin = plugin;
         _bookmarkStorage = new BookmarkStorage(bookmarkDirectory);
         _showHistory = config.Bind("NotEnoughItems", "HistoryStrip", true, "Show recently inspected items in the catalog.");
-        _slotLabelSize = BindSlotLabelSize(config);
+        _slotOutlinePixels = BindSlotOutlinePixels(config);
         _showTooltipId = BindTooltipId(config);
         _showTooltipCategory = BindTooltipCategory(config);
         _saveBookmarkItemData = config.Bind("NotEnoughItems", "SaveBookmarkItemData", false,
@@ -182,14 +182,14 @@ internal sealed partial class NeiWindow
             config.Bind("Layout", key, defaults, new ConfigDescription(description, new AcceptableValueRange<int>(min, max)));
     }
 
-    private static ConfigEntry<int> BindSlotLabelSize(ConfigFile config)
+    private static ConfigEntry<float> BindSlotOutlinePixels(ConfigFile config)
     {
-        var size = config.Bind("NotEnoughItems", "SlotLabelSize", SlotConditionLayout.DefaultFontSize,
-            new ConfigDescription("Preferred font size for slot amounts, volumes and condition percentages. Labels shrink to fit.",
-                new AcceptableValueRange<int>(SlotConditionLayout.MinFontSize, SlotConditionLayout.MaxFontSize)));
-        NeiSkin.SlotLabelSize = size.Value;
-        size.SettingChanged += (_, _) => NeiSkin.SlotLabelSize = size.Value;
-        return size;
+        var width = config.Bind("NotEnoughItems", "SlotOutlinePixels", SlotLabelOutline.Default,
+            new ConfigDescription("Black outline width for slot labels in screen pixels. Set to 0 to turn it off.",
+                new AcceptableValueRange<float>(0f, SlotLabelOutline.Maximum)));
+        NeiSkin.SlotOutlinePixels = width.Value;
+        width.SettingChanged += (_, _) => NeiSkin.SlotOutlinePixels = width.Value;
+        return width;
     }
 
     private string L(string key, params object[] args) => NeiText.Get(key, _plugin.Chinese, args);
@@ -361,6 +361,12 @@ internal sealed partial class NeiWindow
         if (CloseOverlayHit(pointer) || ItemTooltipHit(local) || SupportedItemsHit(local) || ChainTipHit(local)) return null;
         if (!_plugin.IsCrafting && ModalOpen && ActiveInspectorHit(local))
         {
+            if (_options && _optionsTab == OptionsTab.Display)
+            {
+                var origin = CurrentOptionsBounds.position;
+                var pointerInPanel = origin + (local - origin) / Mathf.Max(.01f, _optionsZoom);
+                return CurrentDisplayLayout(origin, _openOptionMenu).OutlineField.Contains(pointerInPanel) ? SlotOutlineControl : null;
+            }
             if (OrderLibraryVisible) return _orderLibraryLayout.Search.Contains(local) ? OrderSearchControl : null;
             if (OrderTerminalVisible && OrderTextHit(local)) return _orderPage == OrderPage.Amount ? OrderAmountControl : OrderSearchControl;
             return !DialogOpen && _treeOpen && _searchRect.Contains(local) ? SearchControl : null;
@@ -390,12 +396,14 @@ internal sealed partial class NeiWindow
         }
         _lastEditorName = null;
         _lastEditorId = 0;
+        _slotOutlineDraft = null;
         _searchFocused = false;
     }
 
     internal bool CloseOverlayHit(Vector2 pointer) => CloseOverlayBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
-    internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl or OrderAmountControl or OrderSearchControl or GroupControl;
+    internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl
+        or SlotOutlineControl or OrderAmountControl or OrderSearchControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
     internal string? ItemAt(Vector2 pointer) => ItemTargetAt(pointer).Id;
 

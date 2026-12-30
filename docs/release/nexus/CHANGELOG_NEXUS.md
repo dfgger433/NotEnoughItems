@@ -4,6 +4,16 @@
 
 ---
 
+## 0.12.1
+
+### English
+
+- Restored normal slot label fonts. NEI Settings → Display → Slot text outline now controls the black outline width. Enter 0 to 3 pixels, including decimals, or use the buttons to adjust by 0.1 px. The default is 1 px. Enter 0 to turn it off. NEI saves your choice.
+
+### 中文
+
+- 槽位标签恢复原字号。「NEI 设置 → 显示 → 槽位文字黑边」改为调节黑色描边宽度。可直接输入 0～3 像素（支持小数），或用加减按钮每次调整 0.1 像素。默认 1 像素，填 0 关闭，设置自动保存。
+
 ## 0.12.0
 
 ### English

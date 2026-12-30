@@ -7,17 +7,15 @@ namespace NotEnoughItems;
 /// <summary>Partitions a constrained ingredient slot in local IMGUI coordinates, including label outlines.</summary>
 internal readonly struct SlotConditionLayout
 {
-    internal const int MinFontSize = 7, DefaultFontSize = 10, MaxFontSize = 13;
-    internal const float Stroke = 1f;
+    internal const int FontSize = 10;
+    // Keep the original text fitting and anchors independent of outline width.
+    internal const float InkInset = 1f;
     internal const float AlertSize = 6f;
     internal readonly Rect Condition, Corner, Toggle, AmountSlot;
 
-    internal SlotConditionLayout(Rect slot, bool amount, bool corner, bool toggle, bool warning, bool alert,
-        int fontSize = DefaultFontSize)
+    internal SlotConditionLayout(Rect slot, bool amount, bool corner, bool toggle, bool warning, bool alert)
     {
-        // Allow for the font's line height and both strokes, leaving at least half for the count.
-        float height = Math.Min(Math.Max(14f, fontSize * 1.25f + 2 * Stroke),
-            Math.Max(0f, slot.height - 2f) / (amount ? 2f : 1f));
+        float height = Math.Min(14.5f, Math.Max(0f, slot.height - 2f) / (amount ? 2f : 1f));
         float left = slot.x + 1f + (warning ? 4f : 0f);
         float right = slot.xMax - 1f - (alert ? AlertSize + 1f : 0f);
         float width = Math.Max(0f, right - left);
@@ -29,11 +27,10 @@ internal readonly struct SlotConditionLayout
         AmountSlot = new Rect(slot.x, slot.y + height, slot.width, slot.height - height);
     }
 
-    internal static Rect InkBounds(Rect area) => new(area.x + Stroke, area.y + Stroke,
-        Math.Max(0f, area.width - 2 * Stroke), Math.Max(0f, area.height - 2 * Stroke));
+    internal static Rect InkBounds(Rect area) => new(area.x + InkInset, area.y + InkInset,
+        Math.Max(0f, area.width - 2 * InkInset), Math.Max(0f, area.height - 2 * InkInset));
 
-    internal static int ScaledFontSize(float baseline, int size) =>
-        Math.Max(1, Mathf.RoundToInt(baseline * size / DefaultFontSize));
+    internal static int ScaledFontSize(float baseline) => Math.Max(1, Mathf.RoundToInt(baseline));
 
     internal static string Percent(float value) => value.ToString("0.##%", CultureInfo.InvariantCulture);
 
@@ -57,5 +54,39 @@ internal readonly struct SlotConditionLayout
         if (below is { } upper)
             return minimum > 0 ? Percent(minimum).TrimEnd('%') + "–<" + Percent(upper) : "<" + Percent(upper);
         return minimum > 0 ? "≥" + Percent(minimum) : null;
+    }
+}
+
+internal static class SlotLabelOutline
+{
+    internal const float Default = 1f, Maximum = 3f, Step = .1f;
+
+    internal static float Normalize(float pixels) => float.IsNaN(pixels) ? Default :
+        (float)Math.Round(Mathf.Clamp(pixels, 0f, Maximum), 2, MidpointRounding.AwayFromZero);
+
+    internal static bool TryParse(string input, out float pixels)
+    {
+        if (!float.TryParse(input.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out pixels) || float.IsNaN(pixels) || float.IsInfinity(pixels)) return false;
+        pixels = Normalize(pixels);
+        return true;
+    }
+
+    // IMGUI snaps glyphs to pixels. Fade in just the outer shell for fractional widths.
+    // Build once per setting change, not once per visible slot or per frame.
+    internal static (Vector2 Offset, float Alpha)[] Samples(float pixels)
+    {
+        pixels = Normalize(pixels);
+        int radius = (int)Math.Ceiling(pixels);
+        var samples = new System.Collections.Generic.List<(Vector2, float)>();
+        for (int y = -radius; y <= radius; y++)
+        for (int x = -radius; x <= radius; x++)
+        {
+            int distanceSquared = x * x + y * y;
+            if (distanceSquared == 0 || distanceSquared > radius * radius) continue;
+            float alpha = distanceSquared <= (radius - 1) * (radius - 1) ? 1f : pixels - (radius - 1);
+            samples.Add((new Vector2(x, y), alpha));
+        }
+        return samples.ToArray();
     }
 }

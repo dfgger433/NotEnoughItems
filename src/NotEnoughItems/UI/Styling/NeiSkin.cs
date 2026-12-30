@@ -97,7 +97,17 @@ internal static class NeiSkin
         }
     }
 
-    internal static int SlotLabelSize { get; set; } = SlotConditionLayout.DefaultFontSize;
+    private static (Vector2 Offset, float Alpha)[] _outlineSamples = SlotLabelOutline.Samples(SlotLabelOutline.Default);
+    private static float _slotOutlinePixels = SlotLabelOutline.Default;
+    internal static float SlotOutlinePixels
+    {
+        get => _slotOutlinePixels;
+        set
+        {
+            _slotOutlinePixels = SlotLabelOutline.Normalize(value);
+            _outlineSamples = SlotLabelOutline.Samples(_slotOutlinePixels);
+        }
+    }
 
     // Other mods patch SlotLabels and call SlotAmount by name. Keep both signatures unambiguous.
     internal static void SlotLabels(Rect rect, RecipeIngredient? ingredient, SlotQuantity? amount = null,
@@ -107,7 +117,7 @@ internal static class NeiSkin
         if (ingredient is { } input && InputConditions.Caption(input) is { } condition)
         {
             var layout = new SlotConditionLayout(rect, amount.HasValue, !string.IsNullOrEmpty(corner), toggle != null,
-                warning, SlotAlertBorder(alert).HasValue, SlotLabelSize);
+                warning, SlotAlertBorder(alert).HasValue);
             if (!SlotCaption(layout.Condition, condition, TextAnchor.UpperRight) && input.MinimumCondition > 0)
                 SlotCaption(layout.Condition, SlotConditionLayout.Percent(input.MinimumCondition), TextAnchor.UpperRight);
             SlotCaption(layout.Corner, corner, TextAnchor.UpperLeft, auxiliary: true);
@@ -116,10 +126,17 @@ internal static class NeiSkin
         }
         else
         {
-            if (!string.IsNullOrEmpty(corner)) Label(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!);
-            if (toggle != null) Label(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), toggle, TextAnchor.MiddleRight);
+            if (!string.IsNullOrEmpty(corner)) SlotMarker(new Rect(rect.x + 1, rect.y, rect.width - 2, 12), corner!, TextAnchor.MiddleLeft);
+            if (toggle != null) SlotMarker(new Rect(rect.x + 2, rect.y + 1, rect.width - 4, 13), toggle, TextAnchor.MiddleRight);
         }
         if (amount is { } quantity) SlotAmount(rect, quantity);
+    }
+
+    private static void SlotMarker(Rect area, string text, TextAnchor anchor)
+    {
+        var styles = Styles;
+        styles.LabelContent.text = text;
+        PaintSlotValue(area, area, styles.Label(anchor, false), styles.LabelContent);
     }
 
     internal static void PlanCondition(Rect area, string text, TextAnchor anchor)
@@ -138,6 +155,7 @@ internal static class NeiSkin
         var styles = Styles;
         var content = styles.LabelContent;
         content.text = text;
+        var bounds = area;
         if (auxiliary)
         {
             area.width -= 1f;
@@ -145,46 +163,60 @@ internal static class NeiSkin
         }
         else area = SlotConditionLayout.InkBounds(area);
         // Keep the full percentage or defer to the tooltip at extreme tree zoom levels.
-        for (int size = auxiliary ? SlotConditionLayout.DefaultFontSize : SlotLabelSize; size >= 4; size--)
+        for (int size = SlotConditionLayout.FontSize; size >= 4; size--)
         {
             var ink = styles.Label(anchor, false, size);
             var measured = ink.CalcSize(content);
             if (measured.x > area.width || measured.y > area.height) continue;
-            if (auxiliary)
-            {
-                Paint(styles.LabelShadow(anchor, size), Offset(area), content);
-                Paint(ink, area, content);
-            }
-            else PaintSlotValue(area, ink, content);
+            PaintSlotValue(bounds, area, ink, content);
             return true;
         }
         return false;
     }
 
-    private static void PaintSlotValue(Rect area, GUIStyle ink, GUIContent content)
+    internal static void PaintSlotValue(Rect bounds, Rect area, GUIStyle ink, GUIContent content)
     {
-        var outline = Styles.SlotOutline;
-        outline.alignment = ink.alignment;
-        outline.fontStyle = ink.fontStyle;
-        outline.fontSize = ink.fontSize;
-        const float stroke = SlotConditionLayout.Stroke;
-        Paint(outline, new Rect(area.x - stroke, area.y, area.width, area.height), content);
-        Paint(outline, new Rect(area.x + stroke, area.y, area.width, area.height), content);
-        Paint(outline, new Rect(area.x, area.y - stroke, area.width, area.height), content);
-        Paint(outline, new Rect(area.x, area.y + stroke, area.width, area.height), content);
+        if (area.width <= 0f || area.height <= 0f) return;
+        if (_outlineSamples.Length != 0)
+        {
+            var outline = Styles.SlotOutline;
+            outline.alignment = ink.alignment;
+            outline.fontStyle = ink.fontStyle;
+            outline.fontSize = ink.fontSize;
+            // Convert physical pixels back to local IMGUI units. Clip the stroke, never refit the text.
+            float unit = 1f / Mathf.Max(.01f, GUI.matrix.m00);
+            var origin = area.position - bounds.position;
+            var color = GUI.color;
+            GUI.BeginClip(bounds);
+            try
+            {
+                float lastAlpha = 1f;
+                foreach (var (offset, alpha) in _outlineSamples)
+                {
+                    if (alpha != lastAlpha)
+                    {
+                        GUI.color = new Color(color.r, color.g, color.b, color.a * alpha);
+                        lastAlpha = alpha;
+                    }
+                    Paint(outline, new Rect(origin + offset * unit, area.size), content);
+                }
+            }
+            finally { GUI.color = color; GUI.EndClip(); }
+        }
         Paint(ink, area, content);
     }
 
     // The tree and order terminal have their own zoom, which can exceed the normal slot style cache.
     internal static void ScaledSlotValue(Rect area, string text, float baseline, TextAnchor anchor, bool bold = false)
     {
+        var bounds = area;
         area = SlotConditionLayout.InkBounds(area);
         if (!CanPaint(area)) return;
         var styles = Styles;
         var ink = styles.ScaledSlotInk;
         ink.alignment = anchor;
         ink.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
-        ink.fontSize = SlotConditionLayout.ScaledFontSize(baseline, SlotLabelSize);
+        ink.fontSize = SlotConditionLayout.ScaledFontSize(baseline);
         var content = styles.LabelContent;
         content.text = text;
         while (ink.fontSize > 1)
@@ -193,12 +225,12 @@ internal static class NeiSkin
             if (size.x <= area.width && size.y <= area.height) break;
             ink.fontSize--;
         }
-        PaintSlotValue(area, ink, content);
+        PaintSlotValue(bounds, area, ink, content);
     }
 
     internal static void SlotAmount(Rect rect, SlotQuantity amount)
     {
-        const float padding = 2 * SlotConditionLayout.Stroke;
+        const float padding = 2 * SlotConditionLayout.InkInset;
         if (!CanPaint(rect) || rect.width <= 2f + padding || rect.height <= 2f + padding) return;
 
         // Do not scale GUI.matrix for an individual amount. Recipe slots are often
@@ -221,7 +253,7 @@ internal static class NeiSkin
         var measurement = styles.Label(alignment, false);
         string text = amount.Fit(value => FitsScaled(measurement, value));
         content.text = text;
-        for (int fontSize = SlotLabelSize; fontSize >= smallestFontSize; fontSize--)
+        for (int fontSize = SlotConditionLayout.FontSize; fontSize >= smallestFontSize; fontSize--)
         {
             var ink = styles.Label(alignment, false, fontSize);
             Vector2 size = ink.CalcSize(content) + Vector2.one * padding;
@@ -230,7 +262,7 @@ internal static class NeiSkin
             size.x = Mathf.Min(size.x, availableWidth);
             size.y = Mathf.Min(size.y, availableHeight);
             var target = amount.LabelBounds(rect, size);
-            PaintSlotValue(SlotConditionLayout.InkBounds(target), ink, content);
+            PaintSlotValue(rect, SlotConditionLayout.InkBounds(target), ink, content);
             break;
         }
 
@@ -1337,10 +1369,9 @@ internal static class NeiSkin
     {
         private readonly GUIStyle?[,] _labels = new GUIStyle[9, 2];
         private readonly GUIStyle?[] _labelShadows = new GUIStyle[9];
-        private readonly GUIStyle?[,,] _labelsBySize = new GUIStyle?[9, 2, SlotConditionLayout.MaxFontSize + 1];
-        private readonly GUIStyle?[,] _labelShadowsBySize = new GUIStyle?[9, SlotConditionLayout.MaxFontSize + 1];
-        internal readonly GUIStyle SlotOutline = TextStyle(TextAnchor.LowerRight, Color.black, SlotConditionLayout.DefaultFontSize);
-        internal readonly GUIStyle ScaledSlotInk = TextStyle(TextAnchor.LowerRight, Color.white, SlotConditionLayout.DefaultFontSize);
+        private readonly GUIStyle?[,,] _labelsBySize = new GUIStyle?[9, 2, SlotConditionLayout.FontSize + 1];
+        internal readonly GUIStyle SlotOutline = TextStyle(TextAnchor.LowerRight, Color.black, SlotConditionLayout.FontSize);
+        internal readonly GUIStyle ScaledSlotInk = TextStyle(TextAnchor.LowerRight, Color.white, SlotConditionLayout.FontSize);
         internal readonly GUIStyle Wrapped;
         internal readonly GUIStyle WrappedShadow;
         internal readonly GUIStyle Button;
@@ -1428,18 +1459,12 @@ internal static class NeiSkin
         internal GUIStyle Label(TextAnchor alignment, bool muted, int fontSize)
         {
             int row = muted ? 1 : 0;
-            fontSize = Mathf.Clamp(fontSize, 1, SlotConditionLayout.MaxFontSize);
+            fontSize = Mathf.Clamp(fontSize, 1, SlotConditionLayout.FontSize);
             return _labelsBySize[(int)alignment, row, fontSize] ??= TextStyle(alignment, muted ? OverlayMuted : OverlayInk, fontSize);
         }
 
         internal GUIStyle LabelShadow(TextAnchor alignment) =>
             _labelShadows[(int)alignment] ??= TextStyle(alignment, Shadow, 13);
-
-        internal GUIStyle LabelShadow(TextAnchor alignment, int fontSize)
-        {
-            fontSize = Mathf.Clamp(fontSize, 1, SlotConditionLayout.MaxFontSize);
-            return _labelShadowsBySize[(int)alignment, fontSize] ??= TextStyle(alignment, Shadow, fontSize);
-        }
 
         private static GUIStyle TextStyle(TextAnchor alignment, Color color, int size, bool wrap = false)
         {

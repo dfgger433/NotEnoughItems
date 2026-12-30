@@ -303,7 +303,8 @@ internal static class NeiLayout
 
     internal readonly struct DisplayDropdownLayout
     {
-        internal readonly Rect Panel, SlotLabelSize, TexturePack, Language, CatalogSort, Done, List;
+        internal readonly Rect Panel, SlotOutline, TexturePack, Language, CatalogSort, Done, List;
+        internal Rect OutlineField => new(SlotOutline.center.x + 12f, SlotOutline.y, 48f, SlotOutline.height);
         internal readonly int VisibleRows;
         internal readonly float ExtraContentHeight;
 
@@ -313,7 +314,7 @@ internal static class NeiLayout
             var first = FirstOptionsRow(basePanel);
             Rect Row(int index) => new(first.x, first.y + index * OptionsRowPitch, first.width, first.height);
             var baseDone = new Rect(first.x, basePanel.yMax - OptionsDoneBottomOffset, first.width, OptionsRowHeight);
-            SlotLabelSize = Row(5);
+            SlotOutline = Row(5);
             Span<Rect> controls = stackalloc Rect[] { Row(6), Row(7), Row(8), baseDone };
             int expandedIndex = expandedDropdown switch
             {
