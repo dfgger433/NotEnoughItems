@@ -68,6 +68,44 @@ internal static class TooltipSmoke
             throw new InvalidOperationException("Zero and one eligible matches must not gain phantom alternatives.");
     }
 
+    internal static void UnselectedRequirement()
+    {
+        var read = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiWindow", true)!.GetMethod("RequirementTooltip", NonPublic)!;
+        object? Tip(RecipeIngredient input, CatalogItem? item, bool preview, bool chinese = false, string? hint = null) =>
+            read.Invoke(null, [input, item, preview, "Condition", chinese, hint]);
+        static string? Text(object tip, string field) =>
+            (string?)tip.GetType().GetProperty(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tip);
+
+        var prior = Locale.currentLang;
+        try
+        {
+            Locale.currentLang = new Language();
+            Locale.currentLang.other["cqgrip"] = "抓握";
+            var tool = new RecipeIngredient("", 2, isCatalyst: true, qualityId: "grip");
+            var pliers = new CatalogItem("pliers", "Pliers", "Tool description", "Tools", source: "tools.mod");
+            foreach (var item in new[] { pliers, new CatalogItem("vise", "Vise"), null })
+            {
+                var tip = Tip(tool, item, true, true, "recipe.candidates.show_hint")!;
+                if (Text(tip, "Name") != "物品性质：抓握 ≥ 2" || Text(tip, "Note") != "Condition\n按住 Shift 查看候选物品" ||
+                    Text(tip, "Description") != "" || Text(tip, "Category") != null || Text(tip, "Id") != null || Text(tip, "ModText") != null)
+                    throw new InvalidOperationException("Changing or missing examples must not leak an item's name, body or metadata into a requirement.");
+            }
+            var rinse = new RecipeIngredient("", 100, isLiquid: true, qualityId: "rinse", displayName: "Rinsing");
+            var liquid = new CatalogItem("diluted", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality("rinse", .25f)]);
+            var tag = new RecipeIngredient("", requiredTag: "metal");
+            var combined = new RecipeIngredient("", .5f, qualityId: "grip", requiredTag: "metal");
+            if (Text(Tip(rinse, liquid, true)!, "Name") != "Liquid property: Rinsing ≥ 100" ||
+                Text(Tip(combined, pliers, true, true)!, "Name") != $"物品性质：抓握 ≥ {combined.Amount:G} · metal" ||
+                Text(Tip(tag, new CatalogItem(tag.BrowseId, kind: CatalogItemKind.Virtual), false)!, "Name") != "Item property: metal" ||
+                Text(Tip(new RecipeIngredient("", 3, qualityId: "fiber"), null, false)!, "Name") != "Item property: fiber ≥ 3")
+                throw new InvalidOperationException("Use the requested property amount, not the example's volume, and do not invent a tag threshold.");
+            if (Tip(tool, pliers, false) != null || Tip(rinse, liquid, false) != null ||
+                Tip(new RecipeIngredient("pliers", qualityId: "grip"), pliers, true) != null)
+                throw new InvalidOperationException("Pinned candidates and exact inputs must keep their own item tooltips.");
+        }
+        finally { Locale.currentLang = prior; }
+    }
+
     internal static void DryPreview()
     {
         var assembly = typeof(CatalogItem).Assembly;

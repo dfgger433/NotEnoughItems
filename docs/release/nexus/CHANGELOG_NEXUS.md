@@ -4,6 +4,16 @@
 
 ---
 
+## 0.11.4
+
+### English
+
+- Hovering over an unselected material or tool now shows the required property and threshold instead of the rotating item's details. Hold Shift to view candidates. Once selected, the item shows its own details.
+
+### 中文
+
+- 未选定材料或工具时，悬停直接显示所需性质和门槛，不再显示轮播物品的详情。按住 Shift 可查看候选列表，选定后仍显示具体物品详情。
+
 ## 0.11.3
 
 ### English

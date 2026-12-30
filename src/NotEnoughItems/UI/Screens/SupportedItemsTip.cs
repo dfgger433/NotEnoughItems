@@ -87,31 +87,47 @@ internal sealed partial class NeiWindow
         return text;
     }
 
+    // A displayed example is still a shortcut target, not the subject of the tooltip.
+    private static NativeTooltip.Content? RequirementTooltip(RecipeIngredient? ingredient, CatalogItem? item,
+        bool previewOnly, string? details, bool chinese, string? candidateHint)
+    {
+        if (PropertyQuery(ingredient) is not { } property) return null;
+        if (!previewOnly && item is { IsVirtual: false }) return null;
+        if (candidateHint != null) details += "\n" + NeiText.Get(candidateHint, chinese);
+        return NativeTooltip.ForItem(PropertyTitle(property, chinese, showRequirement: true), null, details);
+    }
+
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null,
-        string? conditionSummary = null, BookmarkItemData? itemData = null)
+        string? conditionSummary = null, BookmarkItemData? itemData = null, bool previewOnly = false)
     {
         details = conditionSummary == null ? ConditionDetails(details, ingredient) : details + "\n" + L("recipe.condition", conditionSummary);
-        if (itemData != null) details = SnapshotDetails(itemData) + (string.IsNullOrEmpty(details) ? string.Empty : "\n" + details);
         if (PropertyQuery(ingredient) != null)
         {
             string key = _plugin.RecipeKey;
             var hint = L("recipe.candidates.property_hint", key);
             details = string.IsNullOrEmpty(details) ? hint : details + "\n" + hint;
         }
+        bool offerCandidates = candidates is { Count: > 0 } && _pinnedItems == null && !DialogOpen && !_layoutEditing &&
+            !_plugin.NativePointerActive && (_pinnedChainTip == null || origin == CandidateSource.Chain);
+        bool pin = offerCandidates && TooltipCanInteract(SelectionShiftHeld, available: true, nested: origin == CandidateSource.Chain);
+        string? candidateHint = !offerCandidates || pin ? null :
+            origin == CandidateSource.Chain ? "recipe.candidates.chain_hint" : "recipe.candidates.show_hint";
+        var propertyTip = RequirementTooltip(ingredient, item, previewOnly, details, _plugin.Chinese, candidateHint);
+        if (propertyTip == null && itemData != null)
+            details = SnapshotDetails(itemData) + (string.IsNullOrEmpty(details) ? string.Empty : "\n" + details);
         var settings = (ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions, _showTooltipId.Value, _showTooltipCategory.Value);
         var tooltip = ReadTip(settings);
         if (string.IsNullOrWhiteSpace(tooltip.Name)) return;
         _itemTip = tooltip;
         _itemTipSource = source;
-        if (candidates is { Count: > 0 } && _pinnedItems == null && !DialogOpen && !_layoutEditing && !_plugin.NativePointerActive &&
-            (_pinnedChainTip == null || origin == CandidateSource.Chain))
+        if (offerCandidates && (propertyTip == null || pin))
         {
             var hover = new SupportedItems(source, tooltip, NativeTooltip.PlainGameText(requirement ?? tooltip.Name),
-                candidates, selectCandidate, origin, ingredient, settings, ReadTip);
+                candidates!, selectCandidate, origin, ingredient, settings, ReadTip);
             _supportedItemsHover = hover;
-            if (TooltipCanInteract(SelectionShiftHeld, available: true, nested: origin == CandidateSource.Chain))
+            if (pin)
             {
                 ClearItemTooltipInput();
                 _pinnedItems = hover;
@@ -120,7 +136,7 @@ internal sealed partial class NeiWindow
         }
 
         NativeTooltip.Content ReadTip((bool Expanded, bool Id, bool Category) options) =>
-            NativeTooltip.ForSlot(title, item, details, options.Expanded, _plugin.Chinese, liquidVolume, options.Id, options.Category, itemData);
+            propertyTip ?? NativeTooltip.ForSlot(title, item, details, options.Expanded, _plugin.Chinese, liquidVolume, options.Id, options.Category, itemData);
     }
 
     private void ClearSupportedItemsTip()

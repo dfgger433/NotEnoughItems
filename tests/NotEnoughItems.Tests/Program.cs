@@ -216,6 +216,7 @@ static int RunTests()
         ("tooltip IDs default on, persist, and copy only on Shift-left-click", TooltipSmoke.IdSettingAndInput),
         ("item tooltip text retains native TMP colors, alpha and line breaks", TooltipSmoke.Colors),
         ("ingredient tooltips list all and only supported items", TooltipSmoke.SupportedIngredientNames),
+        ("unselected ingredient tooltips describe the requirement instead of the cycling example", TooltipSmoke.UnselectedRequirement),
         ("drag hooks match the installed game's native entry points", TooltipSmoke.DragEndpoints),
         ("bookmark crafting and pickup hooks match the installed game", TooltipSmoke.BookmarkNativeEndpoints),
         ("pinned craft orders distinguish offline, lobby and unverified sessions", NativeCraftBatchSmoke.Routing),

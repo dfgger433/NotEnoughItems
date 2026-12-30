@@ -56,7 +56,9 @@ internal sealed partial class NeiWindow
             if (!missingBookmark) RegisterItemTarget(absolute, id, PropertyQuery(requirementIngredient), itemData);
             if (hover)
             {
-                if (amount is { Liquid: true } volume)
+                // Recipe diagrams only preview alternatives; bookmarks can lock a particular one.
+                bool previewOnly = bookmark?.ShowRequirement ?? (requirementIngredient?.MatchesAny == true);
+                if (!previewOnly && amount is { Liquid: true } volume)
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + L("item.volume", volume.FullText);
                 if (catalogSlot && !DialogOpen)
                 {
@@ -66,7 +68,7 @@ internal sealed partial class NeiWindow
                         details += "\n" + L("bookmark.help.order_favorite");
                 }
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
-                    requirementIngredient, amount?.LiquidVolume, itemData: itemData);
+                    requirementIngredient, amount?.LiquidVolume, itemData: itemData, previewOnly: previewOnly);
             }
         }
         if (!hover || !interactive) return;

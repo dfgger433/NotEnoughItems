@@ -21,6 +21,8 @@ internal sealed partial class NeiWindow
         internal bool IsNetProduct { get; } = isNetProduct;
         internal BookmarkSlotAlert Alert { get; } = alert;
         internal bool IsRequirement { get; } = isRequirement;
+        // A chain can allocate stock while the slot still cycles unpinned examples.
+        internal bool ShowRequirement => IsRequirement || preview != null;
         internal bool IsMissingItem { get; } = isMissingItem;
         internal string? Details => details?.Invoke();
 
@@ -505,7 +507,7 @@ internal sealed partial class NeiWindow
             if (!string.IsNullOrEmpty(line)) details = string.IsNullOrEmpty(details) ? line : details + "\n" + line;
         }
 
-        if (e.shift && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
+        if (e.shift && !cell.ShowRequirement && cell.Amount > 0) Add(BookmarkAmountBreakdown(cell));
         if (moving || DialogOpen || _layoutEditing || _plugin.NativePointerActive) return details;
         bool chain = _book.IsChainEnabled(_group, cell.Entry.Group);
         bool collapsed = _book.IsCollapsed(_group, cell.Entry.Group);

@@ -457,6 +457,7 @@
   "recipe.candidates.property_hint": "{0}：查询含此性质的所有物品",
   "recipe.candidates.recipe_hint": "左键：配方 · 右键：用途",
   "recipe.candidates.select_hint": "左键：选择 · 再点恢复自动 · 右键：用途",
+  "recipe.candidates.show_hint": "按住 Shift 查看候选物品",
   "recipe.condition": "耐久：{0}",
   "recipe.consumed": "配方会消耗此原料",
   "recipe.crafting_unavailable": "当前无法在游戏制作菜单中打开",

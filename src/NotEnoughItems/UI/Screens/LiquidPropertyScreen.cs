@@ -15,6 +15,23 @@ internal sealed partial class NeiWindow
     private static RecipeIngredient? PropertyQuery(RecipeIngredient? ingredient) =>
         ingredient is { MatchesAny: true } && (ingredient.QualityId.Length > 0 || ingredient.RequiredTag.Length > 0) ? ingredient : null;
 
+    private static string PropertyTitle(RecipeIngredient property, bool chinese, bool showRequirement)
+    {
+        bool quality = property.QualityId.Length > 0;
+        string key = quality ? "cq" + property.QualityId : property.RequiredTag;
+        string name = property.DisplayName;
+        if (Locale.currentLang?.other is { } terms && terms.TryGetValue(key, out var localized) && !string.IsNullOrWhiteSpace(localized))
+            name = localized;
+        if (name.Length == 0) name = quality ? property.QualityId : property.RequiredTag;
+        if (showRequirement && quality)
+        {
+            name += $" ≥ {property.Amount:G}";
+            if (property.RequiredTag.Length > 0) name += " · " + property.RequiredTag;
+        }
+        string kind = NeiText.Get(property.IsLiquid ? "recipe.property.liquid" : "recipe.property.item", chinese);
+        return NeiText.Get("recipe.property.title", chinese, kind, name);
+    }
+
     private static bool SameProperty(RecipeIngredient? first, RecipeIngredient? second) =>
         first == null ? second == null : second != null && first.IsLiquid == second.IsLiquid &&
         SameId(first.QualityId, second.QualityId) && SameId(first.RequiredTag, second.RequiredTag);
@@ -47,11 +64,7 @@ internal sealed partial class NeiWindow
             _propertyRevision = revision;
         }
         int count = _propertyMatches.Count;
-        string key = property.QualityId.Length > 0 ? "cq" + property.QualityId : property.RequiredTag;
-        string name = Locale.currentLang?.other is { } terms && terms.TryGetValue(key, out var localized)
-            ? localized : property.DisplayName.Length > 0 ? property.DisplayName : property.QualityId.Length > 0 ? property.QualityId : property.RequiredTag;
-        string kind = property.IsLiquid ? L("recipe.property.liquid") : L("recipe.property.item");
-        NeiSkin.CenteredPanelCaption(panel.MethodTitle, L("recipe.property.title", kind, name));
+        NeiSkin.CenteredPanelCaption(panel.MethodTitle, PropertyTitle(property, _plugin.Chinese, showRequirement: false));
 
         var area = panel.Content;
         float cell = Mathf.Min(29f * IconScale, area.width, area.height);

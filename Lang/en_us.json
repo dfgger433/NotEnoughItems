@@ -457,6 +457,7 @@
   "recipe.candidates.property_hint": "{0}: all items with this property",
   "recipe.candidates.recipe_hint": "Click: recipe · Right-click: uses",
   "recipe.candidates.select_hint": "Click: select · Click again: auto · Right-click: uses",
+  "recipe.candidates.show_hint": "Hold Shift to view candidates",
   "recipe.condition": "Condition: {0}",
   "recipe.consumed": "Consumed by this recipe",
   "recipe.crafting_unavailable": "Not available in this crafting menu",

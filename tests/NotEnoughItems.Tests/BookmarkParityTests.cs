@@ -1135,20 +1135,20 @@ internal static class BookmarkParityTests
 
         var unresolved = Cell(solid);
         Check(Property<string>(unresolved, "Id") == "quality:" + quality + ":item:1" && Property<bool>(unresolved, "IsRequirement") &&
-            Property<double>(unresolved, "Amount") == 2,
+            Property<bool>(unresolved, "ShowRequirement") && Property<double>(unresolved, "Amount") == 2,
             "An unresolved requirement still draws its property ID, saved quantity and unresolved marker.");
 
         // The pinned candidate popup reports left-click selection through this callback instead of a recipe lookup.
         select.Invoke(window, [solid, -1, spare]);
         var chosen = Cell(solid);
         Check(chosen != null && Property<string>(chosen, "Id") == spare.BrowseId && !Property<bool>(chosen, "IsRequirement") &&
-            variant.Invoke(solid, [0])?.ToString() == spare.BrowseId && Property<double>(chosen, "Amount") == 2,
+            !Property<bool>(chosen, "ShowRequirement") && variant.Invoke(solid, [0])?.ToString() == spare.BrowseId && Property<double>(chosen, "Amount") == 2,
             "Choosing a candidate on an unresolved requirement pins that material on its only slot instead of opening its recipe.");
         Check(Equals(spawn.Invoke(window, [solid]), (spare.BrowseId, 2d)),
             "A chosen requirement now spawns the concrete material, not an unselected property ID.");
 
         select.Invoke(window, [solid, -1, spare]);
-        Check(variant.Invoke(solid, [0]) == null && Property<bool>(Cell(solid), "IsRequirement"),
+        Check(variant.Invoke(solid, [0]) == null && Property<bool>(Cell(solid), "IsRequirement") && Property<bool>(Cell(solid), "ShowRequirement"),
             "Clicking the pinned candidate again returns the requirement to automatic selection.");
 
         Check(Equals(spawn.Invoke(window, [solid]), ("quality:" + quality + ":item:1", 2d)),
@@ -1207,12 +1207,15 @@ internal static class BookmarkParityTests
         var chain = Cell(linked, true);
         Check(Displayed(chain, 0) == (strong.BrowseId, 100) && Displayed(chain, 1) == (weak.BrowseId, 400) &&
             Displayed(chain, 2) == (strong.BrowseId, 100), "Unpinned chain liquids rotate even when one is stocked.");
+        Check(Property<bool>(rotating, "ShowRequirement") && Property<bool>(chain, "ShowRequirement") && !Property<bool>(chain, "IsRequirement"),
+            "The tooltip follows the unpinned slot, not the example icon or the chain's concrete stock allocation.");
         Check(Displayed(Cell(linked, false), 0) == (weak.BrowseId, 400), "Crafting retains its concrete stock allocation.");
         Check((string)save.Invoke(book, [null])! == saved, "Automatic cycling does not alter any saved bookmark fields.");
         pin.Invoke(book, [linked, 0, strong.BrowseId]);
         windowType.GetMethod("InvalidateBookmarkView", instance)!.Invoke(window, null);
         var fixedChain = Cell(linked, true);
-        Check(Displayed(fixedChain, 0) == (strong.BrowseId, 100) && Displayed(fixedChain, 1) == (strong.BrowseId, 100),
+        Check(!Property<bool>(fixedChain, "ShowRequirement") && Displayed(fixedChain, 0) == (strong.BrowseId, 100) &&
+            Displayed(fixedChain, 1) == (strong.BrowseId, 100),
             "A saved chain selection freezes both the liquid and its batch volume.");
 
         pin.Invoke(book, [ordinary, 0, weak.Id]); // old raw-ID pin; its ID is also used by a solid
