@@ -75,7 +75,8 @@ public sealed class Plugin : BaseUnityPlugin
     private int _bindingFrame = -1;
     private int _middleOrderFrame = -1;
     private PlayerCamera? _middleInteractOwner;
-    private (PlayerCamera Camera, Body Body, WorldGeneration World, NativePlaySession Session, string Id)? _backpackOrder;
+    // A product opens a middle-click draft; a completed terminal order returns to the library.
+    private (PlayerCamera Camera, Body Body, WorldGeneration World, NativePlaySession Session, string? Id, int Frame)? _backpackOrder;
     private int _inventoryRefreshFrame = -1;
     private PlayerCamera? _inventoryRefreshCamera;
     private Body? _inventoryRefreshBody;
@@ -695,7 +696,7 @@ public sealed class Plugin : BaseUnityPlugin
                     TraceMiddleHandoff(product, "backpack_unavailable");
                     return false;
                 }
-                _backpackOrder = (camera, camera.body, WorldGeneration.world, session, product);
+                _backpackOrder = (camera, camera.body, WorldGeneration.world, session, product, Time.frameCount);
             }
         }
         else _window.OpenMiddleOrder(product);
@@ -746,16 +747,22 @@ public sealed class Plugin : BaseUnityPlugin
         if (_enabled.Value) DetectSurface(refresh: true);
         if (_backpackOrder is { } order)
         {
-            // Never carry an order across frames, host switches, a new player, or a failed open.
+            // A craft coroutine can finish after the native Update. Allow just the next Update
+            // to activate its requested backpack. Middle clicks still have to resolve this frame.
             _backpackOrder = null;
-            if (_middleOrderFrame == Time.frameCount && IsNativeInventory && OverlayActive &&
-                PlayerCamera.main == order.Camera && order.Camera.body == order.Body && WorldGeneration.world == order.World &&
-                !order.Camera.dragItem && order.Session.Matches(NativePlaySession.Detect(order.Body)))
+            int age = Time.frameCount - order.Frame;
+            bool current = (age == 0 || order.Id == null && age == 1) && order.Camera && PlayerCamera.main == order.Camera &&
+                order.Body && order.Camera.body == order.Body && order.World && WorldGeneration.world == order.World &&
+                !order.Camera.dragItem && order.Session.Matches(NativePlaySession.Detect(order.Body));
+            if (current && IsNativeInventory && OverlayActive)
             {
-                _window.OpenMiddleOrder(order.Id);
+                if (order.Id != null) _window.OpenMiddleOrder(order.Id);
+                else _window.RestoreOrderTerminal();
                 CaptureKey();
             }
-            else TraceMiddleHandoff(order.Id, "context_changed");
+            else if (order.Id != null) TraceMiddleHandoff(order.Id, "context_changed");
+            else if (current && age == 0 && _active == GameSurface.Kind.Closed && order.Camera.radialOpen)
+                _backpackOrder = order;
         }
         // Let the native Update finish its count-based refresh and world-item simulation first.
         RefreshChangedInventory();
@@ -897,6 +904,13 @@ public sealed class Plugin : BaseUnityPlugin
         DetectSurface(refresh: true);
         return IsCrafting && OverlayActive;
     }
+
+    internal void ReturnToOrderBackpack(PlayerCamera camera, NativePlaySession session)
+    {
+        if (_backpackOrder == null && _surface.RequestOrderBackpack(camera))
+            _backpackOrder = (camera, camera.body, WorldGeneration.world, session, null, Time.frameCount);
+    }
+
     internal bool CanOpenCrafting(global::Recipe recipe) => GameSurface.CanOpenCrafting(recipe);
     private string? OrderRequestBlock()
     {

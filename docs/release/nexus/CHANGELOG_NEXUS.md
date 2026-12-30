@@ -4,6 +4,16 @@
 
 ---
 
+## 0.11.1
+
+### English
+
+- Orders placed from the order terminal now return to the pattern list after cancellation, a successful Shift-click bookmark save, or completed crafting. Search, sorting and scroll position are preserved.
+
+### 中文
+
+- 修复从下单终端下单后，取消订单、按住 Shift 添加书签成功或制作完成时未返回样板列表的问题。返回时保留搜索、排序和滚动位置。
+
 ## 0.11.0
 
 ### English

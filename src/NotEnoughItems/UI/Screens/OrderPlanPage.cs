@@ -191,7 +191,8 @@ internal sealed partial class NeiWindow
             _shortageBookFull = true;
             return result; // Leave the plan and the previous book intact so the player can retry or just cancel.
         }
-        ExitOrderMode(saveShortages ? "shiftcancel" : "cancel");
+        if (_returnToOrderTerminal && OrderTerminalVisible) ResetOrderView();
+        else ExitOrderMode(saveShortages ? "shiftcancel" : "cancel");
         OrderApi.Cancelled(id, quantity);
         return result;
     }

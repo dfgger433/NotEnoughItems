@@ -1,2 +1,2 @@
-Other mods can now open the quantity selector for an encoded pattern and suggest a starting amount. Players can change it before previewing the plan and must still confirm before crafting.
-其他模组现在可以为已编码的样板打开「选择数量」页并预填初始数量。玩家可先修改数量再预览计划，确认后才会制作。
+Orders placed from the order terminal now return to the pattern list after cancellation, a successful Shift-click bookmark save, or completed crafting. Search, sorting and scroll position are preserved.
+修复从下单终端下单后，取消订单、按住 Shift 添加书签成功或制作完成时未返回样板列表的问题。返回时保留搜索、排序和滚动位置。

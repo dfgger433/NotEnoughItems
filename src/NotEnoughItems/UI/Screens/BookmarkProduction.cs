@@ -159,6 +159,8 @@ internal sealed partial class NeiWindow
         if (!camera || !camera.body) { LogOrderStartRejected(id, quantity, "start", "no_player"); return; }
         int revision = _catalog.Revision;
         bool backpack = _plugin.IsNativeInventory && !_plugin.DebugRequireCraftingPanel;
+        // Opening the native panel resets the view, including the draft's return destination.
+        bool returnToTerminal = _returnToOrderTerminal;
         if (!backpack && !_plugin.OpenCraftingForOrder(plan.Steps[0].Recipe.NativeRecipe!))
         {
             LogOrderStartRejected(id, quantity, "start", "native_menu_unavailable", plan.Steps[0].EntryIndex);
@@ -169,19 +171,20 @@ internal sealed partial class NeiWindow
         NeiDiagnostics.CaptureAction("order.start", () => FormattableString.Invariant(
             $"phase=handoff {OrderIdentity(id, quantity)} surface={(backpack ? "backpack" : "crafting_panel")} revision={revision} steps={plan.Steps.Count}"));
         StartCraftJob(camera, revision, route, backpack, false, PreferredMaterials, _ => plan, fromBookmarks: false,
-            patternRequest: plan.Results.FirstOrDefault());
+            patternRequest: plan.Results.FirstOrDefault(), returnToTerminal: returnToTerminal);
     }
 
     // Both entry points use the same native batch/receipt pipeline and cancellation rules.
     private void StartCraftJob(PlayerCamera camera, int revision, IReadOnlyList<BookmarkChainBalanceEntry> route,
         bool backpack, bool topUp, IReadOnlyCollection<string> favorites, Func<bool, BookmarkChainBalanceResult> planOrder,
-        bool fromBookmarks, BookmarkChainBalanceAmount? patternRequest = null)
+        bool fromBookmarks, BookmarkChainBalanceAmount? patternRequest = null, bool returnToTerminal = false)
     {
         int generation = _productionContext;
         string page = _group;
         var body = camera.body;
         var surface = backpack ? camera.radialMenu.gameObject : camera.craftingPanel;
         var world = WorldGeneration.world;
+        var session = returnToTerminal ? NativePlaySession.Detect(body) : default;
         _producing = true;
         _plugin.StartCoroutine(Run());
 
@@ -203,7 +206,9 @@ internal sealed partial class NeiWindow
         IEnumerator Run()
         {
             if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=coroutine_start from_bookmarks={fromBookmarks} page={NeiDiagnostics.Value(page)} route_count={route.Count}");
-            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, route, backpack, topUp, favorites, patternRequest);
+            bool restoreTerminal = false;
+            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, route, backpack, topUp, favorites, patternRequest,
+                returnToTerminal ? () => restoreTerminal = true : null);
             try
             {
                 while (true)
@@ -235,7 +240,19 @@ internal sealed partial class NeiWindow
                     NeiDiagnostics.Dump("craft.entry.inventory.end", NeiDiagnostics.Inventory(camera));
                 }
             }
+
+            // A modal invalidates the running job. Only restore it after the last receipt and cleanup.
+            if (!restoreTerminal || !ContextValid() || SearchFocused || world.generatingWorld ||
+                !session.Matches(NativePlaySession.Detect(body))) yield break;
+            if (backpack) RestoreOrderTerminal();
+            else _plugin.ReturnToOrderBackpack(camera, session);
         }
+    }
+
+    internal void RestoreOrderTerminal()
+    {
+        if (!_producing && !ModalOpen && !SearchFocused && _bookmarkDrag == null)
+            SwitchOrderMode("complete", reloadPatterns: false);
     }
 
     private bool OutputMatches(RecipeIngredient input, RecipeOutput output) => input.IsLiquid == output.IsLiquid &&

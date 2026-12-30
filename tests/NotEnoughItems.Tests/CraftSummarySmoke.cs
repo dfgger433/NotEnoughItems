@@ -16,7 +16,13 @@ internal static class CraftSummarySmoke
             .GetMethod("SetSink", staticFlags)!.CreateDelegate<Action<Action<string>?>>();
         var logs = new List<string>();
 
-        object NewSummary(int order) => Activator.CreateInstance(state, instanceFlags, binder: null, args: [order, true], culture: null)!;
+        var successes = new List<int>();
+        object NewSummary(int order)
+        {
+            var summary = Activator.CreateInstance(state, instanceFlags, binder: null, args: [order, true], culture: null)!;
+            state.GetProperty("OnSuccess", instanceFlags)!.SetValue(summary, (Action)(() => successes.Add(order)));
+            return summary;
+        }
         IEnumerator Wrap(IEnumerator inner, object summary) => (IEnumerator)capture.Invoke(null, [inner, summary])!;
         void Record(object summary, string method, params object[] args) => state.GetMethod(method, instanceFlags)!.Invoke(summary, args);
 
@@ -38,7 +44,7 @@ internal static class CraftSummarySmoke
             setSink(logs.Add);
             var cancelled = Wrap(Suspends(false), NewSummary(41));
             Check(cancelled.MoveNext() && ReferenceEquals(cancelled.Current, token), "Forward the original yield object.");
-            Check(!logs.Any(IsSummary), "No summary is written while the order is still pending.");
+            Check(!logs.Any(IsSummary) && successes.Count == 0, "A pending order cannot report success or a final summary.");
             ((IDisposable)cancelled).Dispose();
             ((IDisposable)cancelled).Dispose();
             Check(cleanedUp && logs.Count(line => IsSummary(line) && line.Contains("order=41 ") && line.Contains("outcome=disposed")) == 1,
@@ -80,6 +86,7 @@ internal static class CraftSummarySmoke
             Check(line.Contains("planned=2 attempted=2 accepted=1 outcome=partial stop_reason=together_timeout"),
                 "A failed batch must not overwrite the earlier confirmed batch or the stop reason.");
             Check(logs.Count(IsSummary) == 4, "No exit path should emit duplicate summaries.");
+            Check(successes.SequenceEqual([43]), "Only a completed job signals the terminal, exactly once, never on disposal, exception or partial results.");
 
             // Queue two identical requests without advancing the native coroutine. Its assigned
             // execution ID disambiguates the subsequent per-batch records and final summary.
@@ -87,7 +94,7 @@ internal static class CraftSummarySmoke
             var request = Activator.CreateInstance(requestType, instanceFlags, null,
                 ["liquid:water", 120d, 120d, 0d, true, false, null, -1, 0d], null)!;
             var execute = crafting.GetMethod("Execute", staticFlags)!;
-            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, true, false, null, target])!).Dispose();
+            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, true, false, null, target, null])!).Dispose();
             var starts = new List<OrderExecution>();
             var ends = new List<OrderExecution>();
             OrderApi.OrderStarted += starts.Add;

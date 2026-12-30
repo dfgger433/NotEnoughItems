@@ -78,7 +78,7 @@ internal sealed partial class NeiWindow
         if (!_usage && SameId(_awaitingOrderPattern, id) && SameId(_item, id))
         {
             CloseRecipe();
-            OpenOrderAmount(id, "encoded");
+            OpenOrderAmount(id, "encoded", _returnToOrderTerminal);
         }
         else if (saved && CurrentCloseAction is CloseLayerAction.CloseRecipe or CloseLayerAction.CloseRecipeToTree)
             CloseCurrentLayer();

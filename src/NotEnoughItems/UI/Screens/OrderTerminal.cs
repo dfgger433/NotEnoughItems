@@ -25,6 +25,7 @@ internal sealed partial class NeiWindow
     private OrderTerminalSkin TerminalSkin => new(_plugin.TexturePack.Dark);
     private enum OrderPage { Library, Amount, Plan }
     private OrderPage _orderPage;
+    private bool _returnToOrderTerminal;
     private RecipePatternLibrary _orderPatterns = null!;
     private string? _orderProduct, _awaitingOrderPattern, _selectedPattern, _replacePatternKey;
     private bool _confirmPatternDelete, _focusOrderAmount;
@@ -55,6 +56,7 @@ internal sealed partial class NeiWindow
     private void ResetOrderTerminal()
     {
         _orderPage = OrderPage.Library;
+        _returnToOrderTerminal = false;
         _orderPatternView = OrderPatternView.Terminal;
         _orderProduct = _awaitingOrderPattern = _replacePatternKey = _managedPattern = null;
         _orderAmount = "1";
@@ -141,21 +143,27 @@ internal sealed partial class NeiWindow
     // particular it never saves a pattern, calculates a plan, gives an item or starts a craft.
     internal void OpenMiddleOrder(string product)
     {
+        bool returnToTerminal = OrderTerminalVisible && (OrderTerminalAtHome || _returnToOrderTerminal);
         if (!_orderMode) SwitchOrderMode("middle");
-        else
-        {
-            // Discard the prior draft/inspector (and its hit map), not the already-loaded patterns.
-            ResetViewState();
-            _orderMode = true;
-        }
-        OpenOrderAmount(product, "middle");
+        else ResetOrderView();
+        OpenOrderAmount(product, "middle", returnToTerminal);
+    }
+
+    private void ResetOrderView()
+    {
+        // Discard the draft and its hit map, keeping the loaded library, filter and scroll position.
+        ResetViewState();
+        _orderMode = true;
+        _skipFocusFrame = true;
     }
 
     // An unencoded product opens the real production lookup so the player can choose the recipe.
-    private void OpenOrderAmount(string browseId, string source = "catalog")
+    private void OpenOrderAmount(string browseId, string source = "catalog", bool returnToTerminal = true)
     {
         string id = _catalog.TryGetItem(browseId, out var item) ? item.BrowseId : browseId;
-        switch (BeginOrderDraft(id, source))
+        var draft = BeginOrderDraft(id, source);
+        _returnToOrderTerminal = returnToTerminal;
+        switch (draft)
         {
             case OrderDraftResult.ChoosePattern:
                 Status(L("order.choose_pattern", Display(id), KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)));

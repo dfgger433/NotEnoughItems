@@ -237,35 +237,37 @@ internal static class PatternOrderTests
         int Version() => (int)Get("_productionContext")!;
         int version = 0;
         bool Exited() => !Prop<bool>(window, "ModalOpen") && !Prop<bool>(window, "OrderMode") && Get("_orderPage")!.ToString() == "Library";
+        bool AtTerminal() => Prop<bool>(window, "OrderTerminalVisible") && Prop<bool>(window, "OrderTerminalAtHome") &&
+            Get("_orderProduct") == null && Get("_orderPlan") == null && Get("_orderAmount") is "1" && Get("_orderQuantity") is 0;
+        void OpenTerminalOrder() => Call(window, "OpenOrderAmount", "item:gear", "library", Type.Missing);
         string? Cancel(bool shift, int quantity = 5) => Call(window, "CancelOrderPlan", "item:gear", quantity, shift)?.ToString();
         void Preview(int quantity = 5)
         {
-            if (!Prop<bool>(window, "OrderMode")) Call(window, "ToggleOrderMode");
-            version = Version(); // Leaving the terminal invalidates the context once, independently of bookmark saves.
-            Field("_orderPage").SetValue(window, Enum.Parse(Field("_orderPage").FieldType, "Plan"));
-            Field("_orderProduct").SetValue(window, "item:gear");
+            Check(Get("_orderPage")!.ToString() == "Amount" && Get("_orderProduct") is "item:gear", "Start with an open quantity editor.");
+            version = Version();
             Field("_orderAmount").SetValue(window, quantity.ToString());
-            Call(window, "RefreshOrderPlan", "item:gear", quantity); // Shared by Next and Start's fresh-stock review.
+            Call(window, "RefreshOrderPlan", "item:gear", quantity);
+            Call(window, "ShowOrderReview", "item:gear", quantity);
         }
 
         Field("_catalog").SetValue(window, catalog);
         Field("_orderPatterns").SetValue(window, patterns);
-        Field("_orderMode").SetValue(window, true);
+        Call(window, "OpenMiddleOrder", "item:gear");
         Field("_patternSearch").SetValue(window, "gear");
         var descending = (BepInEx.Configuration.ConfigEntry<bool>)Get("_patternDescending")!;
         descending.Value = true;
         Preview();
-        Check(Rows(Get("_orderPlan")!, "Missing").Length > 0 && Entries().Length == 0 && Version() == 0,
+        Check(Rows(Get("_orderPlan")!, "Missing").Length > 0 && Entries().Length == 0 && Version() == version,
             "Opening an incomplete plan (or recalculating it for confirmation) cannot create a shortage bookmark.");
-        Check((bool)Call(window, "BackOrderTerminal")! && Get("_orderPage")!.ToString() == "Amount" && Version() == 0, "Back is read-only.");
+        Check((bool)Call(window, "BackOrderTerminal")! && Get("_orderPage")!.ToString() == "Amount" && Version() == version, "Back is read-only.");
         Preview();
-        Check(Call(window, "CloseCurrentLayer")!.ToString() == "BackOrder" && Get("_orderPage")!.ToString() == "Amount" && Version() == 0,
+        Check(Call(window, "CloseCurrentLayer")!.ToString() == "BackOrder" && Get("_orderPage")!.ToString() == "Amount" && Version() == version,
             "The global close action behaves as Back, not as Shift+Cancel.");
         Preview();
         Check(Cancel(false) == null && Exited() && Get("_orderProduct") == null &&
             Get("_orderPlan") == null && (string?)Get("_orderAmount") == "1" && (string?)Get("_patternSearch") == "gear" &&
             descending.Value && !(bool)Get("_producing")! && Entries().Length == 0 && Version() == version + 1,
-            "Plain Cancel closes the terminal, preserves search/sort, and never saves or starts the order.");
+            "Cancelling a standalone middle order exits and never saves or starts the order.");
         Call(window, "ExitOrderMode", "start");
         Check(Exited() && Version() == version + 1, "A native handoff must not reopen an already closed terminal.");
         Call(window, "ToggleOrderMode");
@@ -273,38 +275,67 @@ internal static class PatternOrderTests
             Get("_orderPlan") == null && (string?)Get("_patternSearch") == "gear" && descending.Value,
             "Reopening after cancellation shows the pattern library with the saved filter and no stale plan.");
 
+        Field("_patternScrollRow").SetValue(window, 2);
+        OpenTerminalOrder();
+        Preview();
+        Check(Cancel(false) == null && AtTerminal() && Get("_patternSearch") is "gear" && descending.Value &&
+            Get("_patternScrollRow") is 2 && ReferenceEquals(Get("_orderPatterns"), patterns) && Entries().Length == 0,
+            "A terminal Cancel returns to the same filtered rack without saving or retaining the plan.");
+        Call(window, "OpenOrderAmount", "item:gear", Type.Missing, Type.Missing);
+        Preview();
+        Check(Get("_returnToOrderTerminal") is true, "The terminal catalog has the same return destination.");
+        Call(window, "ExitOrderMode", "start");
+        Field("_producing").SetValue(window, true);
+        Call(window, "RestoreOrderTerminal");
+        Check(Exited(), "The modal must stay closed while the native job owns the surface.");
+        Field("_producing").SetValue(window, false);
+        Call(window, "RestoreOrderTerminal");
+        Check(AtTerminal() && Get("_patternSearch") is "gear" && descending.Value && Get("_patternScrollRow") is 2 &&
+            ReferenceEquals(Get("_orderPatterns"), patterns), "Completion restores the library and its filter, not the old plan.");
+        OpenTerminalOrder();
+        Call(window, "RestoreOrderTerminal");
+        Check(Get("_orderPage")!.ToString() == "Amount", "A stale completion must not replace a new order.");
+        Call(window, "BackOrderTerminal");
+        Call(window, "OpenMiddleOrder", "item:gear");
         Preview();
         Field("_orderPlan").SetValue(window, oldSnapshot); // Preview said 3 ore, and the tool was covered.
-        Check(Cancel(true) == "Changed" && Exited() && !(bool)Get("_producing")!,
-            "An explicit shortage save closes the terminal without crafting.");
+        Check(Cancel(true) == "Changed" && AtTerminal() && !(bool)Get("_producing")!,
+            "A middle order from the open rack returns there after an explicit shortage save without crafting.");
         var saved = Entries();
         Check(saved.Select(e => (Prop<string>(e, "Id"), (int)e.GetType().GetField("Quantity", Members)!.GetValue(e)!))
             .SequenceEqual([("item:gear", 5), ("item:ore", 4), ("item:tool", 1)]),
             "Shift-click Add bookmark must recalculate from current (empty) stock, saving the target first and then four ore and one shared tool.");
         Check(!(bool)Call(Get("_book")!, "IsCollapsed", Get("_group"), Prop<string>(saved[0], "Group"))!,
             "Shift-click Add bookmark shows all materials without requiring a bracket click.");
+        OpenTerminalOrder();
         Preview();
-        Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && Exited() && Version() == version + 1,
+        Check(Entries().SequenceEqual(saved) && Version() == version && Cancel(false) == null && AtTerminal() && Version() == version + 1,
             "Viewing or discarding a plan must not refresh a saved shortage list.");
+        OpenTerminalOrder();
         Preview();
-        Check(Cancel(true) == "Unchanged" && Exited() && Version() == version + 1, "Saving the same snapshot twice must not duplicate or rewrite it.");
+        Check(Cancel(true) == "Unchanged" && AtTerminal() && Version() == version + 1, "Saving the same snapshot twice must not duplicate or rewrite it.");
 
         var book = Get("_book")!;
         for (int i = saved.Length; i < 2048; ++i)
             Check(Call(book, "Add", Get("_group"), "item:manual", 1, "", true, null, false) != null, "Fill the remaining space.");
+        Call(window, "ToggleOrderMode");
+        Call(window, "OpenMiddleOrder", "item:gear");
         Preview(6);
         Check(Cancel(true, 6) == "Changed" && Exited() && Version() == version + 2,
             "Changing the quantity updates the existing target group even when the book has no free slots.");
+        Call(window, "ToggleOrderMode");
+        OpenTerminalOrder();
         Preview();
         var beforeFull = Call(book, "Serialize", new object?[] { null });
         Check(Call(window, "CancelOrderPlan", "item:new-target", 1, true)?.ToString() == "NoCapacity" &&
             Prop<bool>(window, "OrderTerminalVisible") && (bool)Get("_shortageBookFull")! && Get("_orderPage")!.ToString() == "Plan" && Version() == version &&
             Equals(Call(book, "Serialize", new object?[] { null }), beforeFull),
             "A new target group cannot be added to a full book; the plan stays open with a capacity warning.");
-        Check(Cancel(false, 6) == null && Exited() && Version() == version + 1, "Plain Cancel still works after a failed save.");
+        Check(Cancel(false, 6) == null && AtTerminal() && Version() == version + 1, "A failed save retains the terminal return destination.");
+        OpenTerminalOrder();
         Field("_catalog").SetValue(window, new Catalog()); // Simulate an unavailable recipe; the missing root isn't a shopping item.
         Preview(6);
-        Check(Cancel(true, 6) == "Unchanged" && Exited() && Version() == version + 1 &&
+        Check(Cancel(true, 6) == "Unchanged" && AtTerminal() && Version() == version + 1 &&
             Equals(Call(book, "Serialize", new object?[] { null }), beforeFull), "Without an identifiable shortage, keep the existing target group untouched.");
         window = Window();
         Check(Entries().Length == 2048, "The last successful save, including merged target updates, reloads from the bookmark file.");

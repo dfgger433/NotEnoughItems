@@ -19,7 +19,8 @@ internal static class BookmarkCrafting
 
     internal static IEnumerator Execute(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
         Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
-        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, BookmarkChainBalanceAmount? patternRequest = null)
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, BookmarkChainBalanceAmount? patternRequest = null,
+        Action? onSuccess = null)
     {
         int order = Interlocked.Increment(ref _orderSequence);
         // The execution counter is shared with bookmark jobs. Emit this link once so even two
@@ -27,7 +28,7 @@ internal static class BookmarkCrafting
         if (patternRequest != null && NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("order.execute", () => FormattableString.Invariant(
                 $"phase=queued order={order} target={NeiDiagnostics.Value(patternRequest.ItemId)} quantity={patternRequest.Quantity:R} unit={(patternRequest.IsLiquid ? "ml" : "items")} surface={(backpack ? "backpack" : "craft_panel")}"));
-        var summary = new CraftSummary(order, backpack);
+        var summary = new CraftSummary(order, backpack) { OnSuccess = onSuccess };
         if (patternRequest != null)
         {
             summary.PatternRequest = patternRequest;
@@ -434,11 +435,13 @@ internal static class BookmarkCrafting
 
         internal int OrderId { get; } = orderId;
         internal BookmarkChainBalanceAmount? PatternRequest { get; set; }
+        internal Action? OnSuccess { get; set; }
 
         internal void NotifyFinished()
         {
             if (PatternRequest is { } request)
                 OrderApi.Execution(OrderId, request, _outcome, _accepted, _stopReason == "none" ? null : _stopReason);
+            if (_outcome == "complete" && _accepted > 0) OnSuccess?.Invoke();
         }
 
         internal void SetSession(string session) => _session = session;
