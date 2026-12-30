@@ -1634,6 +1634,8 @@ static void ChainCheatClicks()
         "An explicitly selected alternative is a concrete item; Shift still reaches the candidate lookup.");
 
     entry = bookType.GetMethod("Add", instance)!.Invoke(book, ["0", solid.BrowseId, 1, "", false, null, false])!;
+    Check(!(bool)windowType.GetMethod("UsesGroupInventory", instance)!.Invoke(window, [entry])!,
+        "An ungrouped bookmark outside a chain still uses ordinary delivery.");
     Check(Quantity(Cells().Single()) == null, "An ordinary bookmark's implicit one must not override the catalog count.");
     foreach (int count in new[] { 1, 12, 0, 99 })
     {
@@ -1661,8 +1663,11 @@ static void SharedSlotGiveAmount()
     Check(Amount(0, 0) == 1 && Amount(0, 65) == 64, "Invalid counts cannot give outside the configured 1–64 range.");
 
     var resolve = actions.GetMethod("ResolveSlotGiveAmount", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-    int Give(double? quantity, int button = 0, bool liquid = false) =>
-        (int)resolve.Invoke(null, [button, 37, quantity, liquid])!;
+    int Give(double? quantity, int button = 0, bool liquid = false, bool inventoryOnly = false) =>
+        (int)resolve.Invoke(null, [button, 37, quantity, liquid, inventoryOnly])!;
+    Check(Give(137, inventoryOnly: true) == 137 && Give(137, button: 1, inventoryOnly: true) == 1 &&
+        Give(null, inventoryOnly: true) == 37 && Give(double.MaxValue, inventoryOnly: true) == 0,
+        "Group clicks use the full saved amount, preserve right-click and the catalog fallback, and reject overflow.");
     Check(Give(null) == 37 && Give(1) == 1 && Give(12) == 12 && Give(12, button: 1) == 1,
         "Only uncounted left clicks use the catalog setting; right clicks always give one.");
     Check(Give(0) == 0 && Give(double.NaN) == 0 && Give(1.5) == 2 && Give(double.MaxValue) == 64,
@@ -1677,6 +1682,8 @@ static void SharedSlotGiveAmount()
         };
         Check(Give(1500, liquid: true) == 2 && Give(1501, liquid: true) == 3,
             "Bookmark mL always round up to full temporary bottles, independent of the IV bag capacity.");
+        Check(Give(48_001, liquid: true, inventoryOnly: true) == 65 && Give(48_001, liquid: true) == 64,
+            "Only ordinary delivery caps a saved quantity of 65 bottles.");
         Check(Give(null, liquid: true) == 37 && Give(1500, button: 1, liquid: true) == 1,
             "Uncounted and right-click liquid requests already specify container counts.");
     }
@@ -2495,11 +2502,11 @@ static void ChainShortageVisualsAndBottleneckSteps()
         // Compare the actual grid and bracket actions for a plan and the same bookmarks grouped by hand.
         var sync = book.GetType().GetMethods(instance).Single(method => method.Name == "SyncOrderShortages" &&
             method.GetParameters()[3].ParameterType == typeof(IEnumerable<(string, double, bool, bool)>));
-        var missing = new[] { ("item:plate", 1d, false, false), ("item:ore", 3d, false, false),
+        var missing = new[] { ("item:plate", 1d, false, false), ("item:ore", 137d, false, false),
             ("item:ingot", 2d, false, false), ("liquid:oil", 40d, true, false) };
         Check(sync.Invoke(book, ["order-grid", "item:armor", 2, missing])!.ToString() == "Changed", "Save an order as bookmarks.");
         string[] order = ["item:armor", "item:ingot", "item:ore", "item:plate", "liquid:oil"];
-        int[] amounts = [2, 2, 3, 1, 40];
+        int[] amounts = [2, 2, 137, 1, 40];
         var manual = order.Select((id, i) => addMethod.Invoke(book, ["manual-grid", id, amounts[i], "", true, null, true])!).ToArray();
         Check((bool)book.GetType().GetMethod("GroupRange", instance)!.Invoke(book, [manual[0], manual[^1]])!, "Group counted bookmarks by hand.");
         object[] GridRows(int columns) => ((System.Collections.IEnumerable)windowType.GetMethod("BuildBookmarkRows", instance)!
@@ -2514,6 +2521,9 @@ static void ChainShortageVisualsAndBottleneckSteps()
                 var rows = GridRows(columns);
                 var cells = rows.SelectMany(RowCells).ToArray();
                 string group = (string)Prop(rows[0], "Group");
+                Check((bool)windowType.GetMethod("UsesGroupInventory", instance)!.Invoke(window, [Prop(cells[2], "Entry")])! &&
+                    Equals(windowType.GetMethod("TrackedBookmarkQuantity", instance)!.Invoke(window, [cells[2]]), 137d),
+                    $"{pageName}: the counted material uses inventory delivery even when the bracket is folded.");
                 Check((bool)book.GetType().GetMethod("IsCollapsed", instance)!.Invoke(book, [pageName, group])! == collapsed &&
                     rows.All(row => Equals(Prop(row, "Group"), group)) &&
                     rows.Select(row => RowCells(row).Length).SequenceEqual(order.Chunk(compact ? columns : 1).Select(chunk => chunk.Length)) &&

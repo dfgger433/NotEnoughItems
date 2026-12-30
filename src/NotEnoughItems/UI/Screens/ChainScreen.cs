@@ -637,7 +637,7 @@ internal sealed partial class NeiWindow
         }
         if (!_orderMode && BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
         {
-            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), chain: _book.IsChainEnabled(_group, entry.Group),
+            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), inventoryOnly: UsesGroupInventory(entry),
                 itemData: ActiveBookmarkData(entry));
             return;
         }
@@ -655,6 +655,9 @@ internal sealed partial class NeiWindow
             NeiDiagnostics.CaptureAction("item.action", $"phase=lookup source=bookmark id={NeiDiagnostics.Value(cell.Id)} button={button} shift={shift} alt={alt} recipe={entry.IsRecipe}");
         Lookup(cell.Id, button == 1);
     }
+
+    private bool UsesGroupInventory(BookmarkBook.Entry entry) =>
+        entry.Group.Length != 0 || _book.IsChainEnabled(_group, entry.Group);
 
     private CatalogItem? BookmarkGiveItem(BookmarkCell cell, int button, bool shift, bool canGive) =>
         SlotGiveItem(cell.Id, button, shift, alt: false,
@@ -922,7 +925,7 @@ internal sealed partial class NeiWindow
             ClearChainTip();
             // Shift holds the popup open; it is not the sidebar's lookup modifier here.
             if (ChainTipGiveItem(target.Id, target.Amount.IsRequirement, e.button, AltHeld(e), NeiActions.CanGive) is { } item)
-                GiveSlot(item, e.button, "chain.tooltip", target.Amount.Quantity, chain: true);
+                GiveSlot(item, e.button, "chain.tooltip", target.Amount.Quantity, inventoryOnly: true);
             else if (e.button != 0 || target.Entry is not { } entry || !OpenBookmarkRequirement(entry, target.Amount.IngredientIndex))
                 Lookup(target.Id, usage: e.button == 1);
             e.Use();

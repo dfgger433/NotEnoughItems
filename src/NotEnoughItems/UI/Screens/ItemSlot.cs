@@ -145,14 +145,15 @@ internal sealed partial class NeiWindow
         item is { Kind: CatalogItemKind.Item or CatalogItemKind.Liquid, IsVirtual: false } &&
         !id.StartsWith("recipe/", StringComparison.Ordinal);
 
-    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null, bool chain = false,
+    private void GiveSlot(CatalogItem item, int button, string source, double? bookmarkQuantity = null, bool inventoryOnly = false,
         BookmarkItemData? itemData = null)
     {
         // Catalog, history and item bookmarks stay interactive beside the inspector.
         if (PlayerCamera.main && PlayerCamera.main.dragItem) return;
-        if (chain && bookmarkQuantity is double units)
+        if (inventoryOnly)
         {
-            if (button == 1 || units > 0) Status(NeiActions.GiveChainSlot(item, button, units, itemData));
+            if (button == 1 || bookmarkQuantity is null or > 0)
+                Status(NeiActions.GiveBookmarkSlot(item, button, bookmarkQuantity, _spawnAmount.Value, itemData));
             return;
         }
         if (!NeiActions.TryHandleGiveFromSlot(item, button, false, _spawnAmount.Value, bookmarkQuantity,

@@ -4,6 +4,16 @@
 
 ---
 
+## 0.13.2
+
+### English
+
+- Fixed the 64-item cap on left-clicks and Ctrl+Shift+M in ordinary bookmark groups, including groups created from orders. Spawning uses the saved quantities and stops when the next item will not fit, without dropping excess items on the ground.
+
+### 中文
+
+- 修复普通书签组左键刷取被截到 64 件、整组超过 64 件时无法用 Ctrl+Shift+M 刷取的问题。下单生成的书签组也按保存数量刷取，背包放不下下一件时停止，余量不会掉在地上。
+
 ## 0.13.1
 
 ### English

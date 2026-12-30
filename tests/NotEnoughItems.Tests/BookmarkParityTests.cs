@@ -1600,35 +1600,42 @@ internal static class BookmarkParityTests
         var catalog = new Catalog();
         catalog.RegisterItem(new CatalogItem("group-ore", "Group ore"));
         catalog.RegisterItem(new CatalogItem("group-fluid", "Group fluid", kind: CatalogItemKind.Liquid));
-        var build = PluginType("MissingMaterialSpawnPolicy").GetMethod("BuildGroup", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var build = PluginType("MissingMaterialSpawnPolicy").GetMethod("BuildSavedGroup", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var rowType = build.GetParameters()[1].ParameterType.GetGenericArguments().Single();
 
-        (string? Error, (string Id, int Amount)[] Batch) Plan((string, double)[] entries, int limit, Func<float>? bottleCapacity)
+        (string? Error, (string Id, int Amount)[] Batch) Plan((string, double)[] entries, Func<float>? bottleCapacity)
         {
-            object?[] args = [catalog, entries, limit, bottleCapacity, (Func<string, object[], string>)((key, _) => key), null];
+            var rows = Array.CreateInstance(rowType, entries.Length);
+            for (int i = 0; i < entries.Length; i++)
+                rows.SetValue(Activator.CreateInstance(rowType, [entries[i].Item1, entries[i].Item2, null]), i);
+            object?[] args = [catalog, rows, bottleCapacity, (Func<string, object[], string>)((key, _) => key), null];
             string? error = (string?)build.Invoke(null, args);
-            var batch = ((IEnumerable)args[5]!).Cast<object>().Select(row =>
+            var batch = ((IEnumerable)args[4]!).Cast<object>().Select(row =>
                 (Property<CatalogItem>(row, "Item").Id, Property<int>(row, "Amount"))).ToArray();
             return (error, batch);
         }
 
-        (string, double)[] solids = [("item:group-ore", 2), ("item:group-ore", 3)];
-        var solidPlan = Plan(solids, 5, null);
-        Check(solidPlan.Error == null && solidPlan.Batch.SequenceEqual(new[] { ("group-ore", 5) }),
+        (string, double)[] solids = [("item:group-ore", 100), ("item:group-ore", 37)];
+        var solidPlan = Plan(solids, null);
+        Check(solidPlan.Error == null && solidPlan.Batch.SequenceEqual(new[] { ("group-ore", 137) }),
             "Ordinary groups spawn their full saved quantities, merging repeated items.");
-        (string, double)[] mixed = [.. solids, ("liquid:group-fluid", 751)];
-        var offline = Plan(mixed, 7, () => 750f);
-        Check(offline.Error == null && offline.Batch.Contains(("group-fluid", 2)),
-            "An offline group's saved liquid volume rounds up to full bottles.");
-        var restricted = Plan(mixed, 7, null);
+        (string, double)[] mixed = [.. solids, ("liquid:group-fluid", 48_001)];
+        var offline = Plan(mixed, () => 750f);
+        Check(offline.Error == null && offline.Batch.SequenceEqual(new[] { ("group-ore", 137), ("group-fluid", 65) }),
+            "Neither the group total nor a single row is capped at 64, including rounded-up bottles.");
+        var restricted = Plan(mixed, null);
         Check(restricted.Error == "bookmark.spawn.together_liquid" && restricted.Batch.Length == 0,
             "A group with liquids cannot be partially submitted as a solid batch.");
-        var tooLarge = Plan(mixed, 6, () => 750f);
-        Check(tooLarge.Error == "bookmark.spawn.limit" && tooLarge.Batch.Length == 0,
-            "Solids and full bottles share the group batch limit.");
-        var unresolved = Plan([.. solids, ("quality:water:liquid:50", 50)], 64, () => 750);
+        foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, (double)int.MaxValue })
+        {
+            var overflow = Plan([.. solids, ("item:group-ore", invalid)], null);
+            Check(overflow.Error == "bookmark.spawn.invalid_quantity" && overflow.Batch.Length == 0,
+                "Reject non-finite or overflowing merged group quantities before delivery.");
+        }
+        var unresolved = Plan([.. solids, ("quality:water:liquid:50", 50)], () => 750);
         Check(unresolved.Error == "chain.spawn.choose_material" && unresolved.Batch.Length == 0,
             "A shopping reminder for a liquid property cannot be spawned as a bottle or let part of the group through.");
-        var unknown = Plan([.. solids, ("item:unknown", 1)], 64, null);
+        var unknown = Plan([.. solids, ("item:unknown", 1)], null);
         Check(unknown.Error == "chain.spawn.unsupported_item" && unknown.Batch.Length == 0,
             "An unresolved bookmark stops the batch before any spawning.");
     }

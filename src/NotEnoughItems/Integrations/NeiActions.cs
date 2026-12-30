@@ -164,27 +164,21 @@ internal static class NeiActions
             return error;
         });
 
-    internal static string GiveChainSlot(CatalogItem item, int button, double quantity, BookmarkItemData? data) =>
-        SpawnBookmarkBatch(chain: true, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
+    internal static string GiveBookmarkSlot(CatalogItem item, int button, double? quantity, int configuredQuantity, BookmarkItemData? data) =>
+        SpawnBookmarkBatch(chain: false, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
         {
             batch = new();
             if (item.IsVirtual || item.Kind is not (CatalogItemKind.Item or CatalogItemKind.Liquid))
                 return Text("actions.error.entry_cannot_give");
-            double count = button == 1 ? 1 : quantity;
-            if (button != 1 && item.IsLiquid)
-            {
-                float capacity = getBottleCapacity!();
-                if (!float.IsFinite(capacity) || capacity <= 0f) return Text("actions.error.temporary_bottle_unavailable");
-                count /= capacity;
-            }
-            if (!(count > 0 && count <= int.MaxValue)) return Text("chain.spawn.invalid_plan");
-            batch.Add(new(item, (int)Math.Ceiling(count), data));
+            int count = ResolveSlotGiveAmount(button, configuredQuantity, quantity, item.IsLiquid, inventoryOnly: true);
+            if (count == 0) return Text(item.IsLiquid ? "actions.error.temporary_bottle_unavailable" : "bookmark.spawn.invalid_quantity");
+            batch.Add(new(item, count, data));
             return null;
         }, singleSlot: true);
 
     internal static string SpawnGroupItems(Catalog catalog, Func<IEnumerable<(string Id, double Quantity, BookmarkItemData? Data)>> entries) =>
         SpawnBookmarkBatch(chain: false, (Func<float>? getBottleCapacity, out List<MissingMaterialSpawn> batch) =>
-            MissingMaterialSpawnPolicy.BuildSavedGroup(catalog, entries(), MaxGiveAmount, getBottleCapacity, Text, out batch));
+            MissingMaterialSpawnPolicy.BuildSavedGroup(catalog, entries(), getBottleCapacity, Text, out batch));
 
     private static string SpawnBookmarkBatch(bool chain, PlanSpawn plan, bool singleSlot = false)
     {
@@ -212,11 +206,10 @@ internal static class NeiActions
             if (error != null) return error;
             if (session.Access != CheatAccess.Offline)
             {
-                error = Submit(session, camera.body, batch, chain, out int given, out int left, out bool sent);
-                if (error != null) return given == 0 ? error : chain ? Text("chain.spawn.partial", given, error)
-                    : Text("bookmark.spawn.partial", given, left, error);
+                // Together's inventory-only packet stops on the first refusal, even for non-chain groups.
+                error = Submit(session, camera.body, batch, inventoryOnly: true, out int given, out _, out bool sent);
+                if (error != null) return given == 0 ? error : Text("chain.spawn.partial", given, error);
                 if (sent) return Text("item.give_submitted");
-                if (!chain) return Text("bookmark.spawn.complete", given, left);
                 return Text(given < batch.Sum(row => (long)row.Amount) ? "chain.spawn.full" : "chain.spawn.complete", given);
             }
 
@@ -229,18 +222,17 @@ internal static class NeiActions
                 if (error != null) return error;
                 prepared.Add((row, prefabId, custom));
             }
-            int delivered = 0, dropped = 0;
+            int delivered = 0;
             foreach (var (row, prefabId, custom) in prepared)
             {
-                error = GiveOffline(camera, row.Item, row.Amount, prefabId, custom, out int given, out int left, inventoryOnly: chain, data: row.Data);
+                error = GiveOffline(camera, row.Item, row.Amount, prefabId, custom, out int given, out _, inventoryOnly: true, data: row.Data);
                 delivered += given;
-                dropped += left;
-                if (error != null) return chain ? Text("chain.spawn.partial", delivered, error) : Text("bookmark.spawn.partial", delivered, dropped, error);
-                if (chain && given < row.Amount) return Text("chain.spawn.full", delivered);
+                if (error != null) return Text("chain.spawn.partial", delivered, error);
+                if (given < row.Amount) return Text("chain.spawn.full", delivered);
             }
             if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction(action, $"phase=complete batch={prepared.Count} delivered={delivered} dropped={dropped}");
-            return chain ? Text("chain.spawn.complete", delivered) : Text("bookmark.spawn.complete", delivered, dropped);
+                NeiDiagnostics.CaptureAction(action, $"phase=complete batch={prepared.Count} delivered={delivered}");
+            return Text("chain.spawn.complete", delivered);
         }
         catch (Exception error)
         {
@@ -422,7 +414,7 @@ internal static class NeiActions
             container.CurrentTotal == capacity;
     }
 
-    private static int ResolveSlotGiveAmount(int button, int configuredQuantity, double? bookmarkQuantity, bool liquid)
+    private static int ResolveSlotGiveAmount(int button, int configuredQuantity, double? bookmarkQuantity, bool liquid, bool inventoryOnly)
     {
         if (button == 1 || bookmarkQuantity is not double units) return SlotGiveAmount(button, configuredQuantity);
         if (!double.IsFinite(units) || units <= 0) return 0;
@@ -433,6 +425,7 @@ internal static class NeiActions
             if (!float.IsFinite(capacity) || capacity <= 0) return 0;
             units /= capacity;
         }
+        if (inventoryOnly) return units <= int.MaxValue ? (int)Math.Ceiling(units) : 0;
         return (int)Math.Min(MaxGiveAmount, Math.Ceiling(units));
     }
 
@@ -453,7 +446,7 @@ internal static class NeiActions
             return true;
         }
 
-        amount = ResolveSlotGiveAmount(button, configuredQuantity, bookmarkQuantity, entry.IsLiquid);
+        amount = ResolveSlotGiveAmount(button, configuredQuantity, bookmarkQuantity, entry.IsLiquid, inventoryOnly: false);
         if (amount == 0) return false;
         error = Give(entry, amount, out dropped, out submitted, data);
         return true;
@@ -550,14 +543,14 @@ internal static class NeiActions
         return null;
     }
 
-    private static string? Submit(CheatSession session, Body body, IReadOnlyList<MissingMaterialSpawn> batch, bool chain,
+    private static string? Submit(CheatSession session, Body body, IReadOnlyList<MissingMaterialSpawn> batch, bool inventoryOnly,
         out int given, out int dropped, out bool submitted)
     {
         given = dropped = 0;
         submitted = false;
         try
         {
-            var packet = CheatPermission.Encode(batch.Select(row => new CheatPermission.Row(row.Item.Id, row.Amount, row.Item.IsLiquid, row.Data)), chain);
+            var packet = CheatPermission.Encode(batch.Select(row => new CheatPermission.Row(row.Item.Id, row.Amount, row.Item.IsLiquid, row.Data)), inventoryOnly);
             if (packet == null) return Text(batch.Any(row => row.Data != null) ? "bookmark.data.network_invalid" : "actions.error.invalid_multiplayer_item");
             return TogetherCheats.Submit(session.Transport, body, packet, out given, out dropped, out submitted)
                 ? null : Text("actions.error.submit_failed");

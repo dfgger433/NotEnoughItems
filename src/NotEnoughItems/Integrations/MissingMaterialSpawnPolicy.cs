@@ -13,16 +13,11 @@ internal sealed class MissingMaterialSpawn(CatalogItem item, int amount, Bookmar
 
 internal static class MissingMaterialSpawnPolicy
 {
-    internal static string? BuildGroup(Catalog catalog, IEnumerable<(string Id, double Quantity)> entries,
-        int maximum, Func<float>? getBottleCapacity, Func<string, object[], string> text, out List<MissingMaterialSpawn> batch) =>
-        BuildSavedGroup(catalog, entries.Select(e => (e.Id, e.Quantity, (BookmarkItemData?)null)), maximum, getBottleCapacity, text, out batch);
-
     internal static string? BuildSavedGroup(Catalog catalog, IEnumerable<(string Id, double Quantity, BookmarkItemData? Data)> entries,
-        int maximum, Func<float>? getBottleCapacity, Func<string, object[], string> text, out List<MissingMaterialSpawn> batch)
+        Func<float>? getBottleCapacity, Func<string, object[], string> text, out List<MissingMaterialSpawn> batch)
     {
         batch = new();
         var prepared = new List<MissingMaterialSpawn>();
-        int remaining = maximum;
         float? bottleCapacity = null;
         foreach (var rows in entries.Where(entry => entry.Quantity != 0).GroupBy(entry => entry.Id, StringComparer.OrdinalIgnoreCase))
         {
@@ -45,9 +40,8 @@ internal static class MissingMaterialSpawnPolicy
                     units /= capacity;
                 }
                 double amount = Math.Ceiling(units);
-                if (!(amount >= 1 && amount <= remaining)) return text("bookmark.spawn.limit", new object[] { maximum });
+                if (!(amount >= 1 && amount <= int.MaxValue)) return text("bookmark.spawn.invalid_quantity", Array.Empty<object>());
                 prepared.Add(new MissingMaterialSpawn(item, (int)amount, variant.Key));
-                remaining -= (int)amount;
             }
         }
         if (prepared.Count == 0) return text("bookmark.spawn.empty", Array.Empty<object>());
