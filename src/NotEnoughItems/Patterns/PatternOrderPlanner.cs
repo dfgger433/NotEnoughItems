@@ -254,12 +254,15 @@ internal static class PatternOrderPlanner
             var made = new List<Step>();
             int favoriteSlots = batches > 1 && favorites != null ? recipe.Inputs.Count(i => !i.IsCatalyst && i.MatchesAny &&
                 Candidates(i).Any(c => favorites.Contains(c.BrowseId))) : 0;
-            int flexibleSlots = favoriteSlots > 0 ? recipe.Inputs.Count(i => !i.IsCatalyst && i.MatchesAny) : 0;
+            int flexibleSlots = batches > 1 ? recipe.Inputs.Count(i => !i.IsCatalyst && i.MatchesAny) : 0;
+            // Even without favorites, separate batches may need different stocked samples.
+            bool splitRuns = favoriteSlots > 0 || (flexibleSlots > 0 && recipe.Inputs.Any(i => !i.IsCatalyst && i.MatchesAny &&
+                Candidates(i).Count(c => Physical(c.BrowseId) > 0 && CanSubstitute(c.BrowseId, i)) > 1));
             int left = (int)batches;
             while (left > 0 && _steps.Count < 2048)
             {
                 int count = left;
-                if (favoriteSlots > 0 && left > 1 && _splitBudget > 0 && _probes > 1)
+                if (splitRuns && left > 1 && _splitBudget > 0 && _probes > 1)
                 {
                     // A route entry uses one pin vector for *every* batch. If a smaller run
                     // can fill more slots (or use more favorites), find the longest such run.
@@ -292,7 +295,7 @@ internal static class PatternOrderPlanner
                     var s = Batch(count);
                     var filled = s.Slots.Where(slot => !slot.Ingredient.IsCatalyst && slot.Ingredient.MatchesAny &&
                         !slot.IsRequirement && slot.Allocation.Supplied + Epsilon >= slot.Units).ToArray();
-                    score = (filled.Length, filled.Count(slot => favorites!.Contains(slot.Key)));
+                    score = (filled.Length, favorites == null ? 0 : filled.Count(slot => favorites.Contains(slot.Key)));
                     return true;
                 }, keep: false);
                 return score;

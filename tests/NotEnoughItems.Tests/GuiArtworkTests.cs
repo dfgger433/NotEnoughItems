@@ -213,6 +213,14 @@ internal static class GuiArtworkTests
             (rules.X, rules.Y, rules.Width, rules.Height) == (145, 65, 14, 14) &&
             Enumerable.Range(65, 14).Any(y => Enumerable.Range(145, 14).Any(x => (ae2(x, y) & 255) != 0)),
             "The order terminal's rule sort icon must use the requested AE2 crop.");
+        var treeView = ModernityFrames.Find("order_view_tree")!.Value;
+        var listView = ModernityFrames.Find("order_view_list")!.Value;
+        var listPixel = ReadRgba(NeiAssets.OrderViewList);
+        Check(treeView.ResourcePath == NeiAssets.Ae2States && (treeView.X, treeView.Y, treeView.Width, treeView.Height) == (145, 65, 14, 14) &&
+            listView.ResourcePath == NeiAssets.OrderViewList && (listView.X, listView.Y, listView.Width, listView.Height) == (0, 0, 16, 16) &&
+            Enumerable.Range(0, 16).Any(y => Enumerable.Range(0, 16).Any(x => (listPixel(x, y) & 255) != 0)) &&
+            NeiAssets.NeedsDarkPalette("order_view_list") && NeiAssets.NeedsDarkPalette("order_view_tree"),
+            "Both plan modes have distinct artwork and follow the terminal theme.");
         var rail = ReadRgba(NeiAssets.OrderRail);
         foreach (var (key, x) in new[] { ("order_size_small", 0), ("order_size_medium", 16), ("order_size_tall", 32), ("order_size_full", 48) })
         {
@@ -225,7 +233,7 @@ internal static class GuiArtworkTests
         Check(railFrame.ResourcePath == NeiAssets.OrderRail &&
             (railFrame.X, railFrame.Y, railFrame.Width, railFrame.Height) == (0, 0, 21, 94) &&
             Enumerable.Range(0, railFrame.Height).Any(y => Enumerable.Range(0, railFrame.Width).Any(column => (rail(column, y) & 255) != 0)),
-            "The four-slot rail is the only standalone terminal sheet, and it keeps its own pixels.");
+            "The four-slot rail keeps its own pixels.");
         foreach (var (key, expectedWidth, expectedHeight) in new[]
         {
             ("order_header", 141, 17), ("order_row_first", 141, 18), ("order_row", 141, 18),

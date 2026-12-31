@@ -8,11 +8,11 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private sealed class PlanCard(BookmarkChainBalanceAmount amount, string title, string note,
-        string[] lines, BookmarkSlotAlert alert, string search = "", string? condition = null, SlotDecoration decoration = default)
+        string[] lines, BookmarkSlotAlert alert, string search = "", string? condition = null, SlotDecoration? decoration = null)
     {
         internal readonly BookmarkChainBalanceAmount Amount = amount;
-        internal readonly string Title = title, Note = SlotDecoration.Append(note, decoration.Details)!, Search = title + "\n" + amount.ItemId + "\n" + search;
-        internal readonly string? Badge = decoration.Badge;
+        internal readonly string Title = title, Note = SlotDecoration.Append(note, decoration?.Details) ?? "", Search = title + "\n" + amount.ItemId + "\n" + search;
+        internal readonly string? Badge = decoration?.Badge;
         internal readonly string[] Lines = lines;
         internal readonly string? Condition = condition;
         internal readonly BookmarkSlotAlert Alert = alert;
@@ -33,6 +33,7 @@ internal sealed partial class NeiWindow
         internal string? Query;
         internal string Search = "";
         internal string[] Counts = Array.Empty<string>();
+        internal (string Message, string Details)[] Issues = Array.Empty<(string, string)>();
         internal readonly PlanTreeCanvas Canvas = new();
 
         internal void Reset()
@@ -69,34 +70,33 @@ internal sealed partial class NeiWindow
     {
         PreparePlanPreview(state, plan);
         var bar = new Rect(bounds.x, bounds.y, bounds.width, 22);
-        var toggle = new Rect(bar.xMax - 24, bar.y, 24, bar.height);
-        if (GUI.Button(toggle, GUIContent.none, GUIStyle.none))
+        var toggle = new Rect(bar.xMax - bar.height, bar.y, bar.height, bar.height);
+        if (OrderTerminalSkin.Tool(toggle, bar.height / 18, state.Tree ? "order_view_tree" : "order_view_list",
+            L("plan.view.switch", L(state.Tree ? "plan.view.list" : "plan.view.tree")), state.Tree ? 14 : 16))
         {
             state.Select(!state.Tree);
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("order.view", () => $"phase=switch target={NeiDiagnostics.Value(_orderProduct)} quantity={_orderQuantity} view={(state.Tree ? "tree" : "list")}");
         }
-        TerminalSkin.ReportSwitch(toggle, state.Tree, L("plan.view.switch", L(state.Tree ? "plan.view.list" : "plan.view.tree")));
         bar.xMax = toggle.x - 3;
         _orderTextRect = state.Tree ? DrawTreeTools(bar, state) : DrawReportTools(bar, state);
         state.Search = DrawSearchInput(_orderTextRect, state.Search, L("chain.tree.search_hint"), OrderSearchControl);
         bounds.yMin += 26;
-        if (plan.Diagnostics.Count > 0 && bounds.height >= 51)
+        if (state.Issues.Length > 0 && bounds.height >= 51)
         {
             bar = new Rect(bounds.x, bounds.y, bounds.width, 21);
-            state.Issue = Math.Clamp(state.Issue, 0, plan.Diagnostics.Count - 1);
-            if (plan.Diagnostics.Count > 1)
+            state.Issue = Math.Clamp(state.Issue, 0, state.Issues.Length - 1);
+            if (state.Issues.Length > 1)
             {
                 if (NeiSkin.IconButton(new Rect(bar.xMax - 43, bar.y, 20, 20), "previous", L("chain.tree.plan_notes")))
-                    state.Issue = Wrap(state.Issue - 1, plan.Diagnostics.Count);
+                    state.Issue = Wrap(state.Issue - 1, state.Issues.Length);
                 if (NeiSkin.IconButton(new Rect(bar.xMax - 21, bar.y, 20, 20), "next", L("chain.tree.plan_notes")))
-                    state.Issue = Wrap(state.Issue + 1, plan.Diagnostics.Count);
+                    state.Issue = Wrap(state.Issue + 1, state.Issues.Length);
                 bar.width -= 46;
             }
-            var issue = plan.Diagnostics[state.Issue];
-            string message = issue.DisplayMessage(_plugin.Chinese);
-            NeiSkin.Label(bar, message, color: UpstreamAccentInk);
-            if (bar.Contains(Event.current.mousePosition)) Tip(message, issue.ItemId + "  " + issue.RecipeId);
+            var issue = state.Issues[state.Issue];
+            NeiSkin.Label(bar, issue.Message, color: UpstreamAccentInk);
+            if (bar.Contains(Event.current.mousePosition)) Tip(issue.Message, issue.Details);
             bounds.yMin += 24;
         }
         DrawPlanBody(bounds, state, state.Search, bookmark: false);
@@ -127,10 +127,9 @@ internal sealed partial class NeiWindow
     {
         if (ReferenceEquals(state.Plan, plan) && state.Chinese == _plugin.Chinese) return;
         bool newPlan = !ReferenceEquals(state.Plan, plan);
-        state.Plan = plan;
-        state.Chinese = _plugin.Chinese;
-        state.Model = new PlanPreviewModel(plan, status);
-        state.Materials = state.Model.Materials.Select(row =>
+        // Publish the cache key only after both views and the canvas are complete.
+        var model = new PlanPreviewModel(plan, status);
+        var materials = model.Materials.Select(row =>
         {
             var a = row.Amount;
             bool order = state == _orderPreview;
@@ -142,14 +141,14 @@ internal sealed partial class NeiWindow
                 row.Startup > 1e-7 ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.None;
             return new PlanCard(a, TreeName(a), note, lines, alert, note, row.Condition ?? InputConditions.Caption(a.Ingredient), row.Decoration);
         }).ToArray();
-        state.Nodes = state.Model.Nodes.Select(node =>
+        var nodes = model.Nodes.Select(node =>
         {
             var a = node.Amount;
             var role = node.Role;
             string name = TreeName(a), units = TreeQty(a, node.Quantity);
-            if (role == PlanPreviewModel.Kind.Craft && state.Model.Status.ForEntry(node.Step) is { } source)
+            if (role == PlanPreviewModel.Kind.Craft && model.Status.ForEntry(node.Step) is { } source)
             {
-                var row = PreviewStepRow(state.Model.Status, source);
+                var row = PreviewStepRow(model.Status, source);
                 return new PlanCard(a, row.Title, row.Note + "\n" + name + "  ×" + units,
                     Array.Empty<string>(), node.Alert, L("plan.view.craft", units), decoration: node.Decoration);
             }
@@ -162,13 +161,26 @@ internal sealed partial class NeiWindow
             if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
             return new PlanCard(a, name, note, lines, node.Alert, condition: node.Condition ?? InputConditions.Caption(a.Ingredient), decoration: node.Decoration);
         }).ToArray();
-        state.Counts = state.Model.Nodes.Select(node => TreeCount(node.Role == PlanPreviewModel.Kind.Craft &&
-            state.Model.Status.ForEntry(node.Step) is { } source ? source.Step.Batches : node.Quantity)).ToArray();
+        var counts = model.Nodes.Select(node => TreeCount(node.Role == PlanPreviewModel.Kind.Craft &&
+            model.Status.ForEntry(node.Step) is { } source ? source.Step.Batches : node.Quantity)).ToArray();
+        // One actionable shortage per requirement instead of one identical warning per
+        // slot. Preserve the original per-step diagnostics for execution and the API.
+        var requirements = plan.Missing.Where(a => a.IsRequirement).ToArray();
+        var issues = plan.Diagnostics.Where(d => requirements.Length == 0 || d.Code != BookmarkChainDiagnosticCode.RequirementUnresolved)
+            .Select(d => (d.DisplayMessage(_plugin.Chinese), d.ItemId + "  " + d.RecipeId))
+            .Concat(requirements.Select(a => (L("plan.view.missing", TreeAmountTitle(a)), L("order.plan_incomplete")))).ToArray();
         if (newPlan) { state.Issue = 0; state.Canvas.Reset(); }
-        state.Canvas.Layout(state.Model.Nodes);
+        state.Canvas.Layout(model.Nodes);
+        state.Model = model;
+        state.Materials = materials;
+        state.Nodes = nodes;
+        state.Counts = counts;
+        state.Issues = issues;
         state.Query = null;
         state.Matches = Array.Empty<int>();
         state.MatchIndex = -1;
+        state.Chinese = _plugin.Chinese;
+        state.Plan = plan;
     }
 
     private string[] PlanAmounts(BookmarkChainBalanceAmount amount, double stored, double craft, double missing, double startup = 0,

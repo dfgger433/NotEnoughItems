@@ -70,6 +70,8 @@
   "order.manage": "Patterns",
   "order.manage_hint": "Manage saved patterns, including unavailable ones. Orders can only be placed from the terminal.",
   "order.manage_cell_hint": "Click to manage this pattern.",
+  "order.pattern_inputs": "Inputs per batch",
+  "order.pattern_raw": "Raw totals (expanded patterns)",
   "order.no_available_patterns": "No patterns available to order.",
   "order.next": "Next",
   "order.encode_shortcut": "Shift+{0} encodes this recipe\nCtrl+Shift+{0} adds a bookmark order for the selected quantity",

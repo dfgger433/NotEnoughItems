@@ -69,35 +69,6 @@ internal readonly struct OrderTerminalSkin(bool dark)
         GUI.Label(rect, text, style);
     }
 
-    internal void ReportSwitch(Rect hit, bool tree, string tip)
-    {
-        if (Event.current.type != EventType.Repaint) return;
-        bool hover = hit.Contains(Event.current.mousePosition);
-        NeiSkin.OrderTerminalFrame(hit, hover ? "order_tool_hover" : "order_tool_idle");
-        float x = Mathf.Round(hit.center.x - 7), y = Mathf.Round(hit.center.y - 6);
-        var ink = Ink;
-        if (tree)
-        {
-            for (int row = 0; row < 3; row++)
-            {
-                Fill(new Rect(x, y + row * 5, 3, 3), ink);
-                Fill(new Rect(x + 5, y + row * 5, 9, 2), ink);
-            }
-        }
-        else
-        {
-            Fill(new Rect(x + 5, y, 5, 4), ink);
-            Fill(new Rect(x + 7, y + 4, 1, 3), ink);
-            Fill(new Rect(x + 2, y + 6, 11, 1), ink);
-            for (int i = 0; i < 2; i++)
-            {
-                Fill(new Rect(x + 2 + 10 * i, y + 7, 1, 2), ink);
-                Fill(new Rect(x + 10 * i, y + 9, 5, 4), ink);
-            }
-        }
-        if (hover) GUI.tooltip = tip;
-    }
-
     internal void ReportGrid(Rect area, PlanMaterialLayout layout, float scroll)
     {
         if (Event.current.type != EventType.Repaint) return;

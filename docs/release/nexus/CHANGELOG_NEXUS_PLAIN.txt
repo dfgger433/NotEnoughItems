@@ -1,2 +1,2 @@
-The AE2-style order report supports search, sorting and a dependency tree with detailed tooltips. Recipe durability moved from icons to tooltips. Mods can customize recipe and order tooltips through RecipeApi and OrderApi.
-下单计划改用支持搜索和排序的 AE2 风格物料清单与依赖树。配方耐久信息从图标移至悬浮框，支持通过 RecipeApi 和 OrderApi 自定义配方及下单提示。
+Fixed blank order previews and mixed-material batch planning. Order warnings show total shortages. Scrollable pattern details show all inputs and raw totals. The list and tree icons follow the active view and button state.
+修复下单计划空白和多批合成不能混用合格库存材料的问题，合并重复缺料提示。样板详情可滚动查看全部投入和基础原料总量，列表与树状图图标跟随视图及按钮状态变化。

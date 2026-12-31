@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace NotEnoughItems;
+
+internal sealed class PatternMaterial(RecipeIngredient input, double quantity, int index)
+{
+    internal RecipeIngredient Input { get; } = input;
+    internal int Index { get; } = index;
+    internal SlotQuantity Count { get; } = new(quantity, input.IsLiquid);
+}
+
+// A pattern describes one batch, independent of the current player's inventory.
+internal sealed class PatternMaterials
+{
+    private readonly int _revision;
+    private readonly IReadOnlyList<RecipePattern> _patterns;
+    private readonly Recipe _recipe;
+    private readonly string _output;
+    internal int OutputIndex { get; }
+    internal double Yield { get; }
+    // Null rows are section headings, not ingredient placeholders.
+    internal PatternMaterial?[] Rows { get; }
+
+    internal bool Matches(Catalog catalog, RecipePatternLibrary library, Recipe recipe, string output) =>
+        _revision == catalog.Revision && ReferenceEquals(_patterns, library.Patterns) &&
+        ReferenceEquals(_recipe, recipe) && Catalog.SameId(_output, output);
+
+    internal PatternMaterials(Catalog catalog, RecipePatternLibrary library, Recipe recipe, string output)
+    {
+        _recipe = recipe;
+        _output = output;
+        _revision = catalog.Revision;
+        _patterns = library.Patterns;
+        var products = recipe.Outputs.Select((item, index) => (item, index))
+            .Where(p => p.item.Amount > 0 && Catalog.SameId(p.item.BrowseId, output));
+        OutputIndex = products.First().index;
+        Yield = products.Sum(p => (double)p.item.Amount);
+        var rows = new List<PatternMaterial?> { null };
+        rows.AddRange(Direct(recipe));
+        if (Yield >= 1 && !recipe.IsRepair)
+        {
+            // Any positive integer target up to the yield plans exactly one batch.
+            var plan = PatternOrderPlanner.Plan(catalog, library, output, 1);
+            if (plan.Steps.Count > 1)
+            {
+                rows.Add(null);
+                foreach (var raw in plan.Inputs)
+                    if (raw.Ingredient is { } input && raw.Quantity > raw.PlannedSupply)
+                        rows.Add(new PatternMaterial(input, raw.Quantity - raw.PlannedSupply, -1));
+            }
+        }
+        Rows = rows.ToArray();
+    }
+
+    internal static PatternMaterial[] Direct(Recipe recipe) => recipe.Inputs
+        .Select((input, index) => (Input: input.ForRepair(recipe), Index: index))
+        .GroupBy(slot =>
+        {
+            var i = slot.Input;
+            return (i.BrowseId.ToUpperInvariant(), i.IsLiquid, i.IsCatalyst, i.MinimumCondition, i.NoMaxCondition,
+                i.RepairBelow, i.IgnoredItemId.ToUpperInvariant(), i.QualityId.ToUpperInvariant(),
+                Strength: i.MatchesAny && i.QualityId.Length > 0 ? i.Amount : 0,
+                i.ConditionCost, i.ConditionDeltaPercent, i.Badge, i.TooltipExtra);
+        })
+        .Select(group =>
+        {
+            var (input, index) = group.First();
+            // A solid quality is a minimum strength per slot, not a number of copies.
+            double units = input.IsCatalyst ? 1 : input.MatchesAny && !input.IsLiquid && input.QualityId.Length > 0
+                ? group.Count() : group.Sum(s => (double)s.Input.Amount);
+            return new PatternMaterial(input, units, index);
+        }).ToArray();
+}

@@ -21,6 +21,7 @@ internal static class NeiAssets
     internal const string CraftingTree = SpritesDirectory + "crafting_tree.png";
     internal const string OrderTerminal = PanelsDirectory + "order_terminal.png";
     internal const string OrderRail = SpritesDirectory + "order_terminal_rail.png";
+    internal const string OrderViewList = SpritesDirectory + "order_view_list.png";
     internal const string WidgetsAtlas = SpritesDirectory + "button_backgrounds.png";
     internal const string TextFieldAtlas = SpritesDirectory + "search_and_tooltip.png";
     internal const string DropDownButtonAtlas = SpritesDirectory + "dropdown_button.png";
@@ -188,7 +189,7 @@ internal static class NeiAssets
         name is RecipeTabSelected or RecipeTabCandidate or "recipe_slot" or
             "order_sort_name" or "order_sort_yield" or "order_sort_rules" or "order_sort_ascending" or "order_sort_descending" or
             "order_reload" or "order_size_small" or "order_size_medium" or "order_size_tall" or
-            "order_size_full" or "order_tool_rail_four" ||
+            "order_size_full" or "order_tool_rail_four" or "order_view_tree" or "order_view_list" ||
         name.StartsWith("scroll_", StringComparison.Ordinal);
 
     // Reject incompatible canvases for atlases with fixed frame coordinates.
@@ -202,6 +203,7 @@ internal static class NeiAssets
         TextFieldAtlas => (128, 128),
         CheckboxAtlas => (64, 64),
         OrderRail => (21, 94),
+        OrderViewList => (16, 16),
         OrderTerminal => (192, 100),
         CraftingTree => (112, 24),
         SpritesDirectory + "order_pattern.png" or SpritesDirectory + "order_pattern_encoded.png" => (16, 16),

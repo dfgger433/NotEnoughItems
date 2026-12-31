@@ -131,6 +131,26 @@ internal static class PatternOrderTests
         var encoded = Call(lib, "Find", "ITEM:INGOT")!;
         Check(ReferenceEquals(Call(encoded, "Resolve", catalog), smelt), "Provider and recipe ID both participate in route identity.");
 
+        object?[] Materials(Formula recipe, string output)
+        {
+            var bill = Activator.CreateInstance(PluginType("PatternMaterials"), Members, null, [catalog, lib, recipe, output], null)!;
+            return Prop<object?[]>(bill, "Rows");
+        }
+        string Name(object row) => Prop<RecipeIngredient>(row, "Input").BrowseId;
+        string Amount(object row) => Prop<string>(Prop<object>(row, "Count"), "FullText");
+        var details = Materials(gear, "item:gear");
+        Check(details.Length == 6 && details[0] == null && details[3] == null &&
+            details.OfType<object>().Select(r => (Name(r), Amount(r))).SequenceEqual(
+                [("item:ingot", "2"), ("item:tool", "1"), ("item:ore", "2"), ("item:tool", "1")]),
+            "One gear batch lists direct inputs and full raw costs with one shared tool and rounded smelting yield.");
+        var longRecipe = Recipe("many-inputs", [new("ore", 2), new("ore"), new("water", 200, isLiquid: true),
+            new("water", 50, isLiquid: true), new("", .5f, qualityId: "fiber"), new("", .5f, qualityId: "fiber"),
+            new("thread", minimumCondition: .75f), new("thread"), new("last")], [new("canvas")]);
+        Check(Save(longRecipe, "item:canvas"), "Encode a pattern with more inputs than fit the old strip.");
+        var direct = Materials(longRecipe, "item:canvas").OfType<object>().ToArray();
+        Check(direct.Select(Amount).SequenceEqual(["3", "250mL", "2", "1", "1", "1"]) && Name(direct[^1]) == "item:last",
+            "All material totals include singles, liquid volume and repeated quality slots, keeping distinct condition gates.");
+
         var onHand = new Dictionary<string, int> { ["gear"] = 900, ["ingot"] = 2, ["tool"] = 1 };
         var plan = Plan("item:gear", 5, onHand, new() { ["item:ore"] = 1 });
         var steps = Rows(plan, "Steps");
@@ -209,6 +229,34 @@ internal static class PatternOrderTests
         Check(!Rows(plan, "Missing").Any() && Prop<IReadOnlyDictionary<int, string>>(route.Single(), "PreferredIngredients")[0] == "item:fiber",
             "The route pins exactly the material shown in the preview.");
         Check(Has(Plan("item:cloth"), "RequirementUnresolved"), "No usable generic candidate is diagnosed.");
+        catalog.RegisterItem(new CatalogItem("flax", tags: ["order-weave"]));
+        plan = Plan("item:cloth", 3, new() { ["fiber"] = 4 }, new() { ["flax"] = 2 });
+        Check(Rows(plan, "Missing").Length == 0 && Rows(plan, "Diagnostics").Length == 0 &&
+            route.Select(r => Prop<IReadOnlyDictionary<int, string>>(r, "PreferredIngredients")[0]).SequenceEqual(["item:fiber", "item:flax"]) &&
+            Rows(plan, "Steps").Select(s => Prop<int>(s, "Batches")).SequenceEqual([2, 1]),
+            "Without favorites, cover three batches with two compatible stockpiles and keep each route pin executable.");
+        Check(Rows(Plan("item:cloth", 3, new() { ["fiber"] = 4, ["flax"] = 1 }), "Missing").Length != 0,
+            "A short pile cannot supply a whole extra batch.");
+
+        var strand = new RecipeIngredient("", requiredTag: "order-weave", displayName: "Strand");
+        var rope = Recipe("test-rope", [strand, strand], [new("test-rope")]);
+        Check(Save(rope, "item:test-rope"), "Encode a two-slot rope pattern.");
+        var shortage = Plan("item:test-rope");
+        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(directory, "rope.cfg"), false) { SaveOnConfigSet = false };
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(PluginType("Plugin"));
+        plugin.GetType().GetField("_language", Members)!.SetValue(plugin, config.Bind("NotEnoughItems", "Language", "en"));
+        var window = Activator.CreateInstance(PluginType("NeiWindow"), Members, null, [plugin, config, directory], null)!;
+        window.GetType().GetField("_catalog", Members)!.SetValue(window, catalog);
+        var state = window.GetType().GetField("_orderPreview", Members)!.GetValue(window)!;
+        (string Message, string Details)[] Issues() => ((string, string)[])state.GetType().GetField("Issues", Members)!.GetValue(state)!;
+        Call(window, "PreparePlanPreview", state, shortage, null);
+        Check(Rows(shortage, "Diagnostics").Length == 2 && Issues().Single().Message.Contains("Strand") && Issues()[0].Message.Contains('2'),
+            "The order page summarizes both missing strands without losing the per-slot execution blockers.");
+        var funded = Plan("item:test-rope", 1, new() { ["flax"] = 1 }, new() { ["fiber"] = 1 });
+        Call(window, "PreparePlanPreview", state, funded, null);
+        Check(Issues().Length == 0 && Rows(funded, "Missing").Length == 0 &&
+            Prop<IReadOnlyDictionary<int, string>>(route.Single(), "PreferredIngredients").Count == 2,
+            "Carried and nearby samples satisfy both rope pins and remove stale warnings.");
 
         Recipe("gear", [new("new-raw")], [new("gear", 20)]);
         plan = Plan("item:gear");

@@ -70,6 +70,8 @@
   "order.manage": "样板管理",
   "order.manage_hint": "管理所有已保存的样板，包括暂时不可用的样板。请返回下单终端下单。",
   "order.manage_cell_hint": "点击管理此样板。",
+  "order.pattern_inputs": "每批投入",
+  "order.pattern_raw": "基础原料总量（展开样板）",
   "order.no_available_patterns": "没有可下单的样板。",
   "order.next": "下一页",
   "order.encode_shortcut": "Shift＋{0} 编码此配方\nCtrl＋Shift＋{0} 按选定数量加入书签订单",

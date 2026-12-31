@@ -44,6 +44,8 @@
     "order_sort_name": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [0, 64, 16, 16] },
     "order_sort_yield": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [16, 64, 16, 16] },
     "order_sort_rules": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [145, 65, 14, 14] },
+    "order_view_tree": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [145, 65, 14, 14] },
+    "order_view_list": { "texture": "notenoughitems:textures/gui/sprites/order_view_list.png", "srcRect": [0, 0, 16, 16] },
     "order_sort_ascending": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [0, 48, 16, 16] },
     "order_sort_descending": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [16, 48, 16, 16] },
     "order_reload": { "texture": "notenoughitems:textures/gui/sprites/ae2_states.png", "srcRect": [232, 200, 8, 8] },

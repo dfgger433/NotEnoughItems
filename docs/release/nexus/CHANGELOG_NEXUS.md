@@ -4,6 +4,20 @@
 
 ---
 
+## 0.15.1
+
+### English
+
+- Fixed blank order lists and dependency trees. Batches can use different eligible materials from stock without favorites, and repeated unmet requirements now show the material name and total shortage.
+- Pattern details list all inputs per batch and raw totals across saved patterns. Scroll to see longer bills. Retained tools are counted separately.
+- The view switch now shows the current list or tree icon and follows the terminal button states.
+
+### 中文
+
+- 修复下单时物料清单和依赖树可能同时空白的问题。多批合成可按批使用不同的合格库存材料，无需先收藏；重复的待选原料提示改为显示名称与缺少总量。
+- 样板详情列出每批全部原料和数量，汇总展开已保存样板后的基础原料。长清单可滚动，工具单独计数。
+- 视图切换按钮随当前视图显示列表或树状图图标，并跟随终端按钮状态变化。
+
 ## 0.15.0
 
 ### English

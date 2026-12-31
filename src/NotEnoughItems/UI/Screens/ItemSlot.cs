@@ -20,7 +20,7 @@ internal sealed partial class NeiWindow
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
         var result = recipeBookmark?.Outputs.FirstOrDefault();
         output ??= result;
-        var decoration = output == null ? default : SlotDecoration.For(output);
+        var decoration = output == null ? SlotDecoration.Empty : SlotDecoration.For(output);
         if (!string.IsNullOrEmpty(decoration.Badge))
             corner = string.IsNullOrEmpty(corner) ? decoration.Badge : decoration.Badge + " " + corner;
         if (result != null) _catalog.TryGetItem(result.BrowseId, out item);

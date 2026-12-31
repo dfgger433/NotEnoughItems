@@ -25,27 +25,34 @@ internal static class InputConditions
     }
 }
 
-internal readonly struct SlotDecoration(string? badge, string? details)
+// Unity's runtime method wrappers can misread a struct containing two managed
+// strings when passed to Merge or a plan card. Keep that boundary reference-only.
+internal sealed class SlotDecoration(string? badge, string? details)
 {
+    internal static readonly SlotDecoration Empty = new(null, null);
     internal string? Badge { get; } = badge;
     internal string? Details { get; } = details;
 
+    private static SlotDecoration Create(string? badge, string? details) =>
+        badge == null && details == null ? Empty : new(badge, details);
+
     internal SlotDecoration Merge(SlotDecoration other)
     {
-        if (other.Details == null && other.Badge == null) return this;
+        if (other == Empty || other == this) return this;
+        if (this == Empty) return other;
         var text = Details == other.Details ? Details : Append(Details, other.Details);
         return new(string.IsNullOrEmpty(Badge) ? other.Badge : Badge, text);
     }
 
     internal static SlotDecoration Inputs(IEnumerable<BookmarkChainBalanceAmount> slots) => slots
-        .Where(slot => slot.Ingredient != null).Select(slot => For(slot.Ingredient!)).Distinct()
-        .Aggregate(default(SlotDecoration), (combined, next) => combined.Merge(next));
+        .Where(slot => slot.Ingredient != null).Select(slot => For(slot.Ingredient!))
+        .GroupBy(d => (d.Badge, d.Details)).Aggregate(Empty, (combined, group) => combined.Merge(group.First()));
 
     internal static SlotDecoration Output(Recipe recipe, string id)
     {
         foreach (var output in recipe.Outputs)
             if (Catalog.SameId(output.BrowseId, id)) return For(output);
-        return default;
+        return Empty;
     }
 
     internal static string? Append(string? text, string? line) => string.IsNullOrEmpty(line) ? text :
@@ -58,7 +65,7 @@ internal readonly struct SlotDecoration(string? badge, string? details)
         // Older overlays often supplied the same wear twice: once as a delta and again as a badge.
         if (!input.IsLiquid && !string.IsNullOrEmpty(badge) && (badge == delta || badge == InputConditions.Caption(input) ||
             input.MinimumCondition > 0 && badge == SlotConditionLayout.Percent(input.MinimumCondition))) badge = null;
-        return new(badge, Append(delta ?? badge, input.TooltipExtra));
+        return Create(badge, Append(delta ?? badge, input.TooltipExtra));
     }
 
     internal static SlotDecoration For(RecipeOutput output)
@@ -78,6 +85,6 @@ internal readonly struct SlotDecoration(string? badge, string? details)
             }
             label = string.IsNullOrEmpty(label) ? range : range + " (" + label + ")";
         }
-        return new(badge, Append(label, output.TooltipExtra));
+        return Create(badge, Append(label, output.TooltipExtra));
     }
 }

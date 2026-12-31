@@ -123,6 +123,32 @@ internal static class PlanPreviewTests
 
         CheckRepeatedSlots();
         CheckLayout(partial);
+        CheckPreviewRetry(calculate.Invoke(null, [new Catalog(), entries, new Dictionary<string, int>(), null])!);
+    }
+
+    private static void CheckPreviewRetry(object plan)
+    {
+        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(Path.GetTempPath(), "nei-preview-" + Guid.NewGuid() + ".cfg"), false)
+            { SaveOnConfigSet = false };
+        var plugin = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(TypeOf("Plugin"));
+        plugin.GetType().GetField("_language", Instance)!.SetValue(plugin, config.Bind("NotEnoughItems", "Language", "en"));
+        var window = New("NeiWindow", plugin, config, config.ConfigFilePath + ".data");
+        var state = window.GetType().GetField("_orderPreview", Instance)!.GetValue(window)!;
+        object? Field(object owner, string key) => owner.GetType().GetField(key, Instance)!.GetValue(owner);
+        var catalog = window.GetType().GetField("_catalog", Instance)!;
+        catalog.SetValue(window, null); // Interrupt the first card's display-name lookup.
+        try { Call(window, "PreparePlanPreview", state, plan, null!); throw new InvalidOperationException("Expected interrupted preparation."); }
+        catch (TargetInvocationException ex) when (ex.InnerException is NullReferenceException) { }
+        Check(Field(state, "Plan") == null, "An interrupted preview must not cache a blank report.");
+        catalog.SetValue(window, new Catalog());
+        Call(window, "PreparePlanPreview", state, plan, null!);
+        var cards = (object[])Field(state, "Materials")!;
+        var nodes = (object[])Field(state, "Nodes")!;
+        Check(Field(state, "Plan") == plan && cards.Length == 3 && nodes.Length > 3 &&
+            cards.Any(c => Field(c, "Badge") is "A" && ((string)Field(c, "Note")!).Contains("grade A")) &&
+            cards.Any(c => Field(c, "Badge") == null && ((string)Field(c, "Note")!).Contains("Missing")) &&
+            nodes.All(c => !string.IsNullOrEmpty((string?)Field(c, "Title"))),
+            "The same plan builds decorated and plain cards in both views after retry.");
     }
 
     private static object Amount(string id, double units, double available = 0, double planned = 0, int slot = -1) =>

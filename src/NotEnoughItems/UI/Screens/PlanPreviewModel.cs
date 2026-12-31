@@ -12,7 +12,7 @@ internal sealed class PlanPreviewModel
     {
         internal BookmarkChainBalanceAmount Amount { get; } = amount;
         internal string? Condition { get; set; }
-        internal SlotDecoration Decoration { get; set; }
+        internal SlotDecoration Decoration { get; set; } = SlotDecoration.Empty;
         internal double Stored, Craft, Missing, Startup;
         internal long Batches;
         internal string? RecipeId { get; private set; }
@@ -49,7 +49,7 @@ internal sealed class PlanPreviewModel
         internal int Step { get; } = step;
         internal bool Goal => Parent < 0;
         internal string? Condition { get; set; }
-        internal SlotDecoration Decoration { get; set; }
+        internal SlotDecoration Decoration { get; set; } = SlotDecoration.Empty;
         internal bool HasChildren { get; set; }
         internal bool HasMissing { get; set; }
         internal BookmarkSlotAlert Alert { get; set; } = kind == Kind.Missing ? BookmarkSlotAlert.Missing : BookmarkSlotAlert.None;
