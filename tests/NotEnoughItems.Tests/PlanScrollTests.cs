@@ -81,7 +81,7 @@ internal static class PlanScrollTests
         {
             var face = new OrderTerminalLayout(width, height, scale, size);
             var layout = new PatternTerminalLayout(face);
-            int capacity = layout.Rows * PatternTerminalLayout.Columns;
+            int capacity = layout.Rows * PatternTerminalLayout.InputColumns;
             var left = layout.InputScrollbar(capacity + 1);
             if (layout.Rows < 3 || layout.Inputs.yMin < face.Grid.yMin || layout.Actions.yMax > face.Grid.yMax ||
                 left.Hit.xMin < face.Board.xMin || left.Hit.xMax > layout.Inputs.xMin ||
@@ -94,18 +94,24 @@ internal static class PlanScrollTests
             Near(layout.InputCell(capacity - 1).yMax, layout.InputBand(layout.Rows - 1).yMax);
             Near(layout.InputBand(0).xMax, layout.Inputs.xMax);
             Near(layout.Arrow.x, layout.Inputs.xMax); Near(layout.Arrow.xMax, layout.Outputs.x);
-            Near(layout.Outputs.height, layout.Pitch);
+            Near(layout.Outputs.width, layout.Pitch);
+            Near(layout.Outputs.height, 3 * layout.Pitch);
             Near(layout.Outputs.center.y, layout.Arrow.center.y);
-            Near(layout.OutputCell(2).xMax, face.Board.x + 124 * face.Unit);
-            for (int column = 0; column < PatternTerminalLayout.Columns; column++)
+            Near(layout.OutputCell(2).yMax, layout.Outputs.yMax);
+            for (int row = 0; row < PatternTerminalLayout.OutputsPerPage; row++)
             {
-                var cell = layout.OutputCell(column);
-                Near(cell.y, layout.Outputs.y); Near(cell.yMax, layout.Outputs.yMax);
-                Near(cell.x, layout.Outputs.x + column * layout.Pitch);
+                var cell = layout.OutputCell(row);
+                Near(cell.x, layout.Outputs.x); Near(cell.xMax, layout.Outputs.xMax);
+                Near(cell.y, layout.Outputs.y + row * layout.Pitch); Near(cell.height, layout.Pitch);
             }
-            if (layout.Previous.y <= layout.Outputs.yMax || layout.Next.yMax >= layout.Actions.y ||
+            if (layout.Outputs.yMin < layout.Body.yMin || layout.Outputs.yMax >= layout.Actions.y ||
+                layout.Previous.xMax >= layout.Next.xMin || layout.PageNumber.yMax >= layout.Previous.yMin ||
                 layout.Previous.Overlaps(layout.PageNumber) || layout.Next.Overlaps(layout.PageNumber))
-                throw new InvalidOperationException("Output page controls must fit below the single row, above the actions.");
+                throw new InvalidOperationException("The output column and pager must leave the actions clear.");
+            foreach (var control in new[] { layout.Previous, layout.PageNumber, layout.Next })
+                if (control.xMin <= layout.Outputs.xMax || control.xMax > layout.Body.xMax ||
+                    control.yMin < layout.Outputs.yMin || control.yMax > layout.Outputs.yMax)
+                    throw new InvalidOperationException("Page controls must fit beside the output column.");
             if (layout.Delete.xMax >= layout.Manual.x || layout.Manual.xMax >= layout.Recipes.x ||
                 layout.Switch.xMax >= layout.ManualLabel.x || layout.ManualLabel.xMax > layout.Manual.xMax ||
                 layout.ManualLabel.width < 28 * face.Unit || layout.Recipes.width < 32 * face.Unit)

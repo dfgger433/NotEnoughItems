@@ -461,8 +461,10 @@ internal sealed partial class NeiWindow
             TerminalSkin.FittedCaption(layout.PageNumber, $"{_patternOutputPage + 1}/{pages}", 6 * layout.Unit);
         }
         if (Event.current.type != EventType.Repaint) return;
-        DrawPatternBank(layout, recipe, bill, products: false, _inputGrid.Row, layout.Rows);
-        DrawPatternBank(layout, recipe, bill, products: true, _patternOutputPage, 1);
+        DrawPatternBank(layout, recipe, bill, products: false, _inputGrid.Row * PatternTerminalLayout.InputColumns,
+            layout.Rows * PatternTerminalLayout.InputColumns);
+        DrawPatternBank(layout, recipe, bill, products: true, _patternOutputPage * PatternTerminalLayout.OutputsPerPage,
+            PatternTerminalLayout.OutputsPerPage);
     }
 
     private struct PatternGridScroll
@@ -488,12 +490,11 @@ internal sealed partial class NeiWindow
     }
 
     private void DrawPatternBank(PatternTerminalLayout layout, Recipe recipe, PatternMaterials bill, bool products,
-        int firstRow, int rows)
+        int first, int capacity)
     {
         var e = Event.current;
         int count = products ? bill.OutputIndices.Length : bill.Inputs.Length;
-        int first = firstRow * PatternTerminalLayout.Columns;
-        int visible = Math.Min(count - first, rows * PatternTerminalLayout.Columns);
+        int visible = Math.Min(count - first, capacity);
         for (int n = 0; n < visible; n++)
         {
             int i = first + n;

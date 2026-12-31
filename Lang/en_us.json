@@ -78,7 +78,7 @@
   "order.pattern_inputs": "Inputs per batch",
   "order.pattern_outputs": "Outputs per batch",
   "order.pattern_target": "Pattern target: {0} total per batch",
-  "order.pattern_flow": "Scroll the inputs on the left. Outputs appear in one row on the right. Use the arrows below to see more outputs.",
+  "order.pattern_flow": "Scroll the inputs on the left. Outputs appear in a single column on the right. Use the arrows beside the column to see more than three outputs.",
   "order.pattern_raw": "Raw totals (expanded patterns)",
   "order.no_available_patterns": "No patterns available to order.",
   "order.next": "Next",

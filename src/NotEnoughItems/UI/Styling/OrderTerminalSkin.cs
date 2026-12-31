@@ -35,15 +35,22 @@ internal readonly struct OrderTerminalSkin(bool dark)
     internal static void PatternGrid(PatternTerminalLayout layout)
     {
         if (Event.current.type != EventType.Repaint) return;
+        static string Band(int row, int rows) => row == 0 ? "pattern_row_first" :
+            row == rows - 1 ? "pattern_row_last" : "pattern_row";
+        const int bankWidth = PatternTerminalLayout.InputColumns * PatternTerminalLayout.CellSize;
         for (int row = 0; row < layout.Rows; row++)
-            NeiSkin.PatternStrip(layout.InputBand(row), row == 0 ? "pattern_row_first" :
-                row == layout.Rows - 1 ? "pattern_row_last" : "pattern_row", PatternTerminalLayout.InputX);
-        // Join the first row's top rim and the last row's bottom rim into one closed row.
-        var half = layout.Outputs;
-        half.height /= 2;
-        NeiSkin.PatternStrip(half, "pattern_row_first", PatternTerminalLayout.OutputX, .5f, .5f);
-        half.y += half.height;
-        NeiSkin.PatternStrip(half, "pattern_row_last", PatternTerminalLayout.OutputX, 0, .5f);
+            NeiSkin.PatternStrip(layout.InputBand(row), Band(row, layout.Rows), PatternTerminalLayout.InputX, bankWidth);
+        // Keep both outer rims of the original three-slot artwork without squeezing its dividers.
+        const int halfWidth = PatternTerminalLayout.CellSize / 2;
+        for (int row = 0; row < PatternTerminalLayout.OutputsPerPage; row++)
+        {
+            string frame = Band(row, PatternTerminalLayout.OutputsPerPage);
+            var half = layout.OutputCell(row);
+            half.width /= 2;
+            NeiSkin.PatternStrip(half, frame, PatternTerminalLayout.OutputX, halfWidth);
+            half.x += half.width;
+            NeiSkin.PatternStrip(half, frame, PatternTerminalLayout.OutputX + bankWidth - halfWidth, halfWidth);
+        }
         NeiSkin.OrderTerminalFrame(layout.Arrow, "recipe_arrow");
     }
 

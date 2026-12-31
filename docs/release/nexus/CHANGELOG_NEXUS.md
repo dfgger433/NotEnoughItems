@@ -4,6 +4,16 @@
 
 ---
 
+## 0.18.1
+
+### English
+
+- Pattern details now show outputs in a single column, three per page. Use the arrows beside the column to see more outputs. Inputs still scroll independently on the left.
+
+### 中文
+
+- 「查看样板」右侧的产物改为从上到下排成一列，每页三格。超过三项时，可用产物列右边的箭头翻页。左侧材料仍可独立滚动。
+
 ## 0.18.0
 
 ### English

@@ -675,11 +675,10 @@ internal static class NeiSkin
     internal static void OrderTerminalFrame(Rect rect, string name) => TreeFrame(rect, name, Color.white);
 
     // Keep existing packs' 141-wide bands, but sample the two banks independently.
-    internal static void PatternStrip(Rect rect, string name, int sourceX, float bottom = 0, float height = 1)
+    internal static void PatternStrip(Rect rect, string name, int sourceX, int sourceWidth)
     {
         if (!CanPaint(rect) || CropFrame(name) is not { } texture) return;
-        const float width = PatternTerminalLayout.Columns * PatternTerminalLayout.CellSize;
-        var uv = new Rect(sourceX / 141f, bottom, width / 141f, height);
+        var uv = new Rect(sourceX / 141f, 0, sourceWidth / 141f, 1);
         GUI.DrawTextureWithTexCoords(rect, texture, uv);
     }
 

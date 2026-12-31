@@ -1,2 +1,2 @@
-Mods can open the recipe chooser and keep the suggested quantity after encoding. Manual-only patterns stay restricted. Order previews expose rejection reasons, materials, allocations and diagnostics. Tooltips identify tools, requirements, batches and steps.
-其他模组可在下单时让玩家先选配方，编码后保留建议数量。「仅手动」样板仍不可下单。预览可读取失败原因、物料清单、材料流向和诊断详情，悬停提示可识别工具、通用需求、批数和关联步骤。
+Pattern details now show outputs in a single column, three per page. Use the arrows beside the column to see more outputs. Inputs still scroll independently on the left.
+「查看样板」右侧的产物改为从上到下排成一列，每页三格。超过三项时，可用产物列右边的箭头翻页。左侧材料仍可独立滚动。
