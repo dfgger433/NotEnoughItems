@@ -239,10 +239,16 @@ internal static class BookmarkCrafting
                 break;
             }
             var repair = step.Inputs.FirstOrDefault(slot => slot.Ingredient?.RepairBelow != null);
+            var changes = PinChanges(step, route[step.EntryIndex], pins);
             var selection = together != null && (repair != null || step.Inputs.Any(i => i.Ingredient?.MatchesAny == true))
                 ? new TogetherCrafting.Selection(native, pins, favorites, repair?.Ingredient) : null;
             for (int i = 0; i < step.Batches; i++)
             {
+                if (changes != null && changes.TryGetValue(i, out var next))
+                {
+                    pins = next;
+                    if (together != null) selection = new TogetherCrafting.Selection(native, pins, favorites, repair?.Ingredient);
+                }
                 bool toContainer = limited && i >= reserved;
                 Log($"phase=batch_begin step={step.EntryIndex} batch={i + 1}/{step.Batches} made={made} attempts={attempts}");
                 while (limited && Time.realtimeSinceStartupAsDouble < nextDispatch && ValidSession())
@@ -449,6 +455,25 @@ internal static class BookmarkCrafting
                 L("bookmark.craft.together_missing_inputs", recipe),
             _ => L("bookmark.craft.together_rejected", recipe),
         };
+    }
+
+    // Only material changes need new pin maps. Keep the previous batches' choices
+    // intact for both the native batch and Together's synchronized selection.
+    private static Dictionary<int, Dictionary<int, string>>? PinChanges(BookmarkChainBalanceStep step,
+        BookmarkChainBalanceEntry entry, IReadOnlyDictionary<int, string>? initial)
+    {
+        if (initial == null || !step.Inputs.Any(s => s.BatchChoices != null)) return null;
+        var changes = new Dictionary<int, Dictionary<int, string>>();
+        var current = initial;
+        var boundaries = step.Inputs.Where(s => s.BatchChoices != null && entry.PreferredIngredients?.ContainsKey(s.IngredientIndex) != true)
+            .SelectMany(s => s.BatchChoices!.Skip(1).Select(choice => (choice.Start, s.IngredientIndex, choice.Item)));
+        foreach (var group in boundaries.GroupBy(change => change.Start).OrderBy(g => g.Key))
+        {
+            var pins = new Dictionary<int, string>(current);
+            foreach (var change in group) pins[change.IngredientIndex] = change.Item;
+            current = changes[group.Key] = pins;
+        }
+        return changes;
     }
 
     // Explicit choices win. A fully allocated flexible bookmark slot should also use

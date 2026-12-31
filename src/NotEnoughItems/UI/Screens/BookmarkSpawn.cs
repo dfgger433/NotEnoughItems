@@ -97,7 +97,7 @@ internal sealed partial class NeiWindow
             }
             if (choices == null) continue;
             entries[step.EntryIndex] = new(entry.Id, entry.Quantity, entry.Recipe, entry.ShowRecipe, choices, entry.PreferredRecipe)
-                { SupplyOnly = entry.SupplyOnly };
+                { SupplyOnly = entry.SupplyOnly, PreferredOutputs = entry.PreferredOutputs };
             changed = true;
         }
         return changed ? Plan() : plan;

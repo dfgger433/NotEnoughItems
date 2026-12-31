@@ -111,6 +111,20 @@ internal static class NativeCampfireFavoritesTests
         Check(mixed.Length == 2 && mixed.SelectMany(batch => batch).Count(id => id == Board) == 5 &&
             mixed.SelectMany(batch => batch).Count(id => id == Stick) == 1,
             "Five panels and one stick must cover two fires; repeating one pin map cannot represent this allocation.");
+        var entry = Activator.CreateInstance(Plugin("BookmarkChainBalanceEntry"), [Fire, 2, fire, true, null])!;
+        var entries = Array.CreateInstance(entry.GetType(), 1);
+        entries.SetValue(entry, 0);
+        var chain = Plugin("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null,
+            [catalog, entries, 0, false, uneven, new[] { Board }, null])!;
+        var fireStep = Rows(chain, "Steps").Single();
+        var crafting = Plugin("BookmarkCrafting");
+        var first = (IReadOnlyDictionary<int, string>)crafting.GetMethod("BatchPins", Static)!.Invoke(null, [fireStep, entry])!;
+        var changes = (Dictionary<int, Dictionary<int, string>>)crafting.GetMethod("PinChanges", Static)!
+            .Invoke(null, [fireStep, entry, first])!;
+        Check(Rows(chain, "Missing").Length == 0 && changes.Count == 1 && first[0] == "item:lighter" &&
+            changes[1][0] == first[0] && first.Values.Count(id => id == Board) == 3 &&
+            changes[1].Values.Count(id => id == Board) == 2 && changes[1].Values.Count(id => id == Stick) == 1,
+            "Bookmark crafting must hand both execution paths fresh pins only at the second fire, keeping the lighter.");
         VerifyDressingSupply(catalog, library, Encode("item:rippeddressing"), Encode("item:canvas"));
         VerifyQualityOrders(catalog, library);
     }

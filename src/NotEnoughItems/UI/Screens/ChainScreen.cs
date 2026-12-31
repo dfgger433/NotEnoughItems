@@ -142,10 +142,12 @@ internal sealed partial class NeiWindow
             !SameId(pin.Value, Catalog.ItemKey(pin.Value, liquid: true))))
             variants = variants.ToDictionary(pin => pin.Key, pin => pin.Key < recipe.Inputs.Count && recipe.Inputs[pin.Key].IsLiquid
                 ? Catalog.ItemKey(pin.Value, liquid: true) : pin.Value);
+        var preferred = recipe?.Outputs.Where(output => output.Amount > 0 && ReferenceEquals(recipe, FavoriteForProduct(output.BrowseId)))
+            .Select(output => output.BrowseId).ToArray();
         return new BookmarkChainBalanceEntry(recipe == null ? entry.Id : BookmarkProduct(entry, recipe)?.BrowseId ?? entry.Id,
-            recipe == null ? entry.Quantity : BookmarkBatches(entry, recipe), recipe, entry.IsRecipe, variants,
-            recipe != null && BookmarkProduct(entry, recipe) is { } product && ReferenceEquals(recipe, FavoriteForProduct(product.BrowseId)))
+            recipe == null ? entry.Quantity : BookmarkBatches(entry, recipe), recipe, entry.IsRecipe, variants, preferred?.Length > 0)
         {
+            PreferredOutputs = preferred,
             SupplyOnly = entry.SupplyOnly && _book.IsChainEnabled(entry.Page, entry.Group)
         };
     }
@@ -258,7 +260,7 @@ internal sealed partial class NeiWindow
             // An inactive saved node can still show whether its recipe could run. Never add
             // these preview batches to the group's quantities, bill or production plan.
             route[target] = new BookmarkChainBalanceEntry(output, chain ? Math.Max(1, selected.Quantity) : selected.Quantity, recipe,
-                selected.ShowRecipe, selected.PreferredIngredients, selected.PreferredRecipe);
+                selected.ShowRecipe, selected.PreferredIngredients, selected.PreferredRecipe) { PreferredOutputs = selected.PreferredOutputs };
         }
         var plan = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp: false, _bookmarkStock, PreferredMaterials, _bookmarkNearby);
         return _bookmarkProductStatus[key] = BookmarkChainStatus.Analyze(plan);

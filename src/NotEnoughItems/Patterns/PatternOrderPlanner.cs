@@ -71,7 +71,8 @@ internal static class PatternOrderPlanner
         // Trials only append steps/links and allocate stock or existing lots. Journal these
         // few mutations instead of copying the whole inventory/plan for every candidate.
         private readonly List<Action> _undo = new();
-        private int _trialDepth, _probes = 256, _splitBudget = 64;
+        private const int ProbeLimit = 256;
+        private int _trialDepth, _probes;
         private int _probeDepth, _choiceDepth, _cycles, _cycleRetries = 256;
         private string? _cycleTarget;
         internal bool UsedPreference { get; private set; }
@@ -90,7 +91,7 @@ internal static class PatternOrderPlanner
         private bool TryBranch(Func<bool> tryPlan, bool keep, bool choice = true)
         {
             int undo = _undo.Count, steps = _steps.Count, links = _links.Count, issues = _diagnostics.Count;
-            int splits = _splitBudget, cycles = _cycles;
+            int cycles = _cycles;
             bool usedPreference = UsedPreference;
             _trialDepth++;
             if (choice) _choiceDepth++;
@@ -103,7 +104,6 @@ internal static class PatternOrderPlanner
                 _steps.RemoveRange(steps, _steps.Count - steps);
                 _links.RemoveRange(links, _links.Count - links);
                 _diagnostics.RemoveRange(issues, _diagnostics.Count - issues);
-                _splitBudget = splits;
                 _cycles = cycles;
                 UsedPreference = usedPreference;
             }
@@ -253,11 +253,15 @@ internal static class PatternOrderPlanner
             // Even without favorites, separate batches may need different stocked samples.
             bool splitRuns = favoriteSlots > 0 || (flexibleSlots > 0 && recipe.Inputs.Any(i => CanSplit(i) &&
                 Candidates(i).Count(c => Physical(c.BrowseId) > 0 && CanSubstitute(c.BrowseId, i)) > 1));
-            int left = (int)batches;
+            // Bound speculative work per decision, not per order. Hundreds of independent
+            // precursors must not disable favorites for a later slot. Nested trials still
+            // share the caller's probe budget and all runs share the plan's step limit.
+            int left = (int)batches, splits = 64;
             while (left > 0 && _steps.Count < 2048)
             {
                 int count = left;
-                if (splitRuns && left > 1 && _splitBudget > 0 && _probes > 1)
+                if (_probeDepth == 0) _probes = ProbeLimit;
+                if (splitRuns && left > 1 && splits > 0 && _probes > 1)
                 {
                     // A route entry uses one pin vector for *every* batch. If a smaller run
                     // can fill more slots (or use more favorites), find the longest such run.
@@ -271,7 +275,7 @@ internal static class PatternOrderPlanner
                             if (RunScore(mid).CompareTo(first) >= 0) lo = mid; else hi = mid;
                         }
                         count = lo;
-                        _splitBudget--;
+                        splits--;
                     }
                 }
                 made.Add(Batch(count));
@@ -353,6 +357,7 @@ internal static class PatternOrderPlanner
                 Candidates(ingredient).Any(c => favorites.Contains(c.BrowseId))))
             {
                 UsedPreference = true;
+                if (_probeDepth == 0) _probes = ProbeLimit;
                 ranked = ranked.OrderByDescending(c => favorites.Contains(c.Item.BrowseId)).ToArray();
                 CatalogItem? previewFavorite = null;
                 foreach (var c in ranked)
@@ -399,7 +404,7 @@ internal static class PatternOrderPlanner
                     UseStock(partial.Item);
                     return;
                 }
-                if (ingredient.QualityId.Length > 0 && !ingredient.IsLiquid && previewFavorite == null && RawFavorite() is { } preferred)
+                if (ingredient.QualityId.Length > 0 && previewFavorite == null && RawFavorite() is { } preferred)
                 {
                     UseStock(preferred);
                     return;
@@ -846,7 +851,8 @@ internal static class PatternOrderPlanner
                 {
                     // Generic retained slots may not have had a concrete sample before a later
                     // branch published its coproduct. Never bind to a speculative cyclic output.
-                    var sample = slot.Ingredient.IsCatalyst ? _candidates[slot.Ingredient].FirstOrDefault(c =>
+                    var sample = slot.Ingredient.IsCatalyst ? _candidates[slot.Ingredient]
+                        .OrderByDescending(c => favorites?.Contains(c.BrowseId) == true).FirstOrDefault(c =>
                         CanSubstitute(c.BrowseId, slot.Ingredient) && !WouldLoop(step.Primary, c.BrowseId) &&
                         (Reusable(c.BrowseId, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) != null ||
                         (_products.TryGetValue(c.BrowseId, out var products) && products.Any(lot => lot.Free >= 1 &&

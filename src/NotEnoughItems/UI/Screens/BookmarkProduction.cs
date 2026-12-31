@@ -77,7 +77,8 @@ internal sealed partial class NeiWindow
                     route = route.ToArray();
                     var selectedEntry = route[target.Value];
                     route[target.Value] = new BookmarkChainBalanceEntry(cell.Id, selectedEntry.Quantity, recipe,
-                        selectedEntry.ShowRecipe, selectedEntry.PreferredIngredients, selectedEntry.PreferredRecipe);
+                        selectedEntry.ShowRecipe, selectedEntry.PreferredIngredients, selectedEntry.PreferredRecipe)
+                        { PreferredOutputs = selectedEntry.PreferredOutputs };
                 }
             }
             else

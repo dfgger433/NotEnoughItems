@@ -242,5 +242,52 @@ internal static class FavoriteOrderTests
             "One million batches spanning three stockpiles produce three bounded runs; one retained die and one surplus cloth.");
         p = Plan("cloth", 3_000_001, new(), ["item:aaa"]);
         Check(!Ready(p) && route.Length == 0, "An over-limit quantity is not smuggled through by splitting batches.");
+
+        // Each roll is an independent request, like the repeated dressing and tool
+        // subtrees of large tailoring orders. A failed probe is not an inventory fact.
+        Item("z-fabric", "lining-type"); Item("a-fabric", "lining-type");
+        var fabric = Recipe("fabric", [new("leaf")], [new("z-fabric")]);
+        var liner = Recipe("liner", [Tag("lining-type")], [new("liner")]);
+        Recipe("pack", Enumerable.Repeat(new RecipeIngredient("liner"), 300).ToArray(), [new("pack")]);
+        string[] preferredFabric = ["item:z-fabric"];
+        p = Plan("pack", 3, new() { ["a-fabric"] = 900, ["leaf"] = 900 }, preferredFabric, _ => true);
+        Check(Ready(p) && Units(p, "Inputs", "item:leaf") == 900 && Units(p, "Inputs", "item:a-fabric") == 0 &&
+            Recipes(p).Count(r => r == fabric) == 300 && Rows(p, "Steps").Where(s => Prop<Formula>(s, "Recipe") == liner)
+                .All(s => Pins(s).Single() == "item:z-fabric"), "Later steps must still make the favorite after hundreds of trials.");
+        p = Plan("pack", 3, new(), preferredFabric);
+        Check(Units(p, "ExternalShortages", "item:leaf") == 900 && Rows(p, "Diagnostics").Length == 0,
+            "A long shortage preview must keep expanding the favorite's raw materials, even on the last roll.");
+        var book = Activator.CreateInstance(Model("BookmarkBook"), nonPublic: true)!;
+        Model("OrderShortageBookmarks").GetMethod("Sync", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [book, "0", "item:pack", 3, p]);
+        var saved = ((IEnumerable)book.GetType().GetField("Entries", Members)!.GetValue(book)!).Cast<object>().ToArray();
+        Check(saved.Length == 2 && Prop<string>(saved[1], "Id") == "item:leaf" &&
+            (int)saved[1].GetType().GetField("Quantity", Members)!.GetValue(saved[1])! == 900,
+            "The shortage bookmark must collect the favorite recipe's entire bill, not just the first few branches.");
+
+        var pieces = new List<RecipeIngredient>();
+        var stock = new Dictionary<string, int>();
+        var colors = new List<string>();
+        for (int i = 0; i < 70; i++)
+        {
+            string color = "color" + i;
+            Item("bright" + i, color); Item("plain" + i, color);
+            colors.Add("item:bright" + i);
+            stock["bright" + i] = 1; stock["plain" + i] = 3;
+            Recipe("piece" + i, [Tag(color)], [new("piece" + i)]);
+            pieces.Add(new("piece" + i));
+        }
+        Recipe("quilt", pieces.ToArray(), [new("quilt")]);
+        p = Plan("quilt", 3, stock, colors.ToArray());
+        Check(Ready(p) && colors.All(id => Units(p, "Inputs", id) == 1) && Rows(p, "Steps").Length == 141,
+            "Independent split runs must not spend the next branch's budget.");
+
+        foreach (string id in new[] { "clean", "other-fluid" })
+            catalog.RegisterItem(new CatalogItem(id, kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality("wash", 2)]));
+        Recipe("other-fluid", [new("absent")], [new("other-fluid", 10, isLiquid: true)]);
+        Recipe("wash", [new("", 10, isLiquid: true, qualityId: "wash")], [new("washed")]);
+        p = Plan("washed", 2, new(), ["liquid:clean"]);
+        Check(Units(p, "ExternalShortages", "liquid:clean") == 10 && Units(p, "Missing", "item:absent") == 0,
+            "An unfunded ordinary pattern must not hide the preferred liquid or its actual volume.");
     }
 }

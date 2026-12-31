@@ -4,6 +4,18 @@
 
 ---
 
+## 0.20.1
+
+### English
+
+- Fixed long orders skipping favorite materials and their encoded recipes in later batches. Shortage bookmarks include the full bill and account for liquid strength.
+- Bookmark crafting now uses available favorite stock before switching to eligible substitutes in single-player and Together. Manual pins still take priority. A favorite recipe applies only to the selected output.
+
+### 中文
+
+- 修复长订单和多批制作后半段跳过 NEI 收藏材料或已编码收藏配方的问题。缺料书签按完整计划汇总，液体按所需体积计算。
+- 书签制作时，背包和附近的收藏材料只够部分批次时，其余批次可改用合格替代品。单机和 Together 按相同批次换料，手动锁料仍优先。多产物配方的收藏只影响选中的产物。
+
 ## 0.20.0
 
 ### English

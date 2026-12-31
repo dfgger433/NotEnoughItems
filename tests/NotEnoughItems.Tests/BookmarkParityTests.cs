@@ -523,6 +523,24 @@ internal static class BookmarkParityTests
         Check(entries.Count(entry => entry.Id == Key(material)) == 1 &&
             entries.Single(entry => entry.Id == Key(material)).Group == "existing",
             "An upstream recipe bookmark stays untouched and is not pulled into the new chain.");
+
+        // Keep the bookmark on the first output, but favorite only the second.
+        var pair = Recipe("pair", [], [new("main-product"), new("side-product")]);
+        var bulk = Recipe("bulk", [], [new("main-product", 4), new("side-product", 4)]);
+        catalog.RegisterRecipe(pair);
+        catalog.RegisterRecipe(bulk);
+        var live = windowType.GetField("_book", instance)!.GetValue(window)!;
+        live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:side-product", Key(pair)]);
+        var saved = live.GetType().GetMethod("Add", instance)!.Invoke(live, [page, Key(pair), 1, "outputs", true, "item:main-product", true]);
+        var paired = windowType.GetMethod("BalanceEntry", instance)!.Invoke(window, [saved])!;
+        foreach (var (product, expected) in new[] { ("side-product", pair), ("main-product", bulk) })
+        {
+            var use = Recipe("use-" + product, [new(product)], [new("end")]);
+            var route = Entries(BalanceEntry("item:end", 1, use), BalanceEntry("item:main-product", 1, bulk), paired);
+            var plan = PlanCraft(catalog, route, 0, false, new Dictionary<string, int>());
+            Check(Rows(plan, "Steps").Select(s => Property<ProviderRecipe>(s, "Recipe")).SequenceEqual([expected, use]),
+                "A favorite coproduct must affect only the selected product, regardless of the saved primary output.");
+        }
     }
 
     private static void ChainBalanceUsesOnlySavedRecipes()
@@ -1467,6 +1485,18 @@ internal static class BookmarkParityTests
         object rawPreference = PlanCraft(catalog, Entries(BalanceEntry("item:fire", 1, target)), 0, false, carried,
             favoriteMaterials: ["item:parity-plank"]);
         Amount(Rows(rawPreference, "Steps").Single(), "Inputs", "item:parity-plank", 1);
+
+        var mixed = Entries(BalanceEntry("item:fire", 4, target));
+        var logs = new Dictionary<string, int> { ["item:parity-log"] = 20, ["item:fire"] = 1 };
+        var planks = new Dictionary<string, int> { ["item:parity-plank"] = 1 };
+        var run = PlanCraft(catalog, mixed, 0, true, logs, ["item:parity-plank"], planks);
+        Check(Rows(run, "Missing").Length == 0, "A partial nearby favorite and carried substitutes together cover the top-up.");
+        Amount(run, "Inputs", "item:parity-plank", 1);
+        Amount(run, "Inputs", "item:parity-log", 2);
+        var locked = Entries(BalanceEntry("item:fire", 3, target, new Dictionary<int, string> { [0] = "item:parity-log" }));
+        var pinned = PlanCraft(catalog, locked, null, false, logs, ["item:parity-plank"], planks);
+        Amount(pinned, "Inputs", "item:parity-log", 3);
+        Check(Rows(pinned, "Inputs").Length == 1, "A manual choice wins even if a favorite is nearby.");
 
         var bulk = Recipe("bulk-planks", [], [new RecipeOutput("parity-plank", 9)]);
         var fixedTarget = Recipe("fixed-fire", [new RecipeIngredient("parity-plank")], [new RecipeOutput("fire")]);

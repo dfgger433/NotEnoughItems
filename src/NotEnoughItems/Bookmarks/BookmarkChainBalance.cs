@@ -45,6 +45,10 @@ internal sealed class BookmarkChainBalanceEntry
     internal IReadOnlyDictionary<int, string>? PreferredIngredients { get; }
     /// <summary>Whether this recipe is the user's favorite producer route for its outputs.</summary>
     internal bool PreferredRecipe { get; }
+    // A heart belongs to a particular output, not all coproducts of the recipe.
+    internal IReadOnlyCollection<string>? PreferredOutputs { get; set; }
+    internal bool PreferredFor(string key) => PreferredOutputs?.Contains(key, StringComparer.OrdinalIgnoreCase) ??
+        (PreferredRecipe && (Catalog.SameId(key, Id) || Recipe?.Outputs.Count == 1));
     /// <summary>Available to meet demand, but never an independent group request.</summary>
     internal bool SupplyOnly { get; set; }
 }
@@ -63,6 +67,9 @@ internal sealed class BookmarkChainBalanceAmount(string itemId, double quantity,
     public double AvailableQuantity { get; } = availableQuantity;
     /// <summary>Amount at this ingredient slot allocated from recipe output that has yet to be made.</summary>
     internal double PlannedSupply { get; } = plannedSupply;
+    // An automatic slot may be funded by several stockpiles. Keep a single slot
+    // for display and record only the batch boundaries at which its pin changes.
+    internal List<(int Start, string Item)>? BatchChoices { get; set; }
     /// <summary>Whether the amount is in liquid units.</summary>
     public bool IsLiquid { get; } = liquid;
     /// <summary>Whether a generic requirement has no concrete item selected.</summary>
@@ -577,7 +584,7 @@ internal static class BookmarkChainBalance
                                     Favorite: IsPreferredMaterial(item.BrowseId, node),
                                     Cost: UnitCost(ingredient, item, amount));
                             })
-                                .Where(candidate => candidate.Yield > 0 || candidate.Stock > 0)
+                                .Where(candidate => candidate.Yield > 0 || candidate.Stock > 0 || candidate.Favorite)
                                 // A favorite producer is the preferred sample for a generic input
                                 // when its carried amount covers the slot. A complete carried
                                 // alternative still beats a partial favorite; if every candidate is
@@ -619,7 +626,7 @@ internal static class BookmarkChainBalance
                     {
                         var matches = outputs.Where(output => output.Owner != node && Allows(input, output)).ToArray();
                         input.Producers = matches.GroupBy(output => output.Owner)
-                            .OrderByDescending(group => group.Key.Entry.PreferredRecipe)
+                            .OrderByDescending(group => group.Key.Entry.PreferredFor(key))
                             .ThenByDescending(group => group.Sum(output => output.Yield))
                             .ThenBy(group => group.Key.Index).Select(group => group.Key).ToArray();
                         if (input.Producers.Length > 0)
@@ -637,7 +644,7 @@ internal static class BookmarkChainBalance
             ? producers.Where(output => output.Owner != consumer).Select(output => output.Yield).DefaultIfEmpty(0).Max() : 0;
 
         private bool IsPreferredMaterial(string key, Node consumer) => _favoriteMaterials?.Contains(key) == true ||
-            (_producers.TryGetValue(key, out var producers) && producers.Any(output => output.Owner != consumer && output.Owner.Entry.PreferredRecipe));
+            (_producers.TryGetValue(key, out var producers) && producers.Any(output => output.Owner != consumer && output.Owner.Entry.PreferredFor(key)));
 
         private static double UnitCost(RecipeIngredient ingredient, CatalogItem item, double amount)
         {
@@ -825,10 +832,12 @@ internal static class BookmarkChainBalance
                     output.Remaining = output.Yield * node.Batches;
 
             foreach (var input in active.SelectMany(node => node.Inputs).Where(input => !input.Ingredient.IsCatalyst && input.Wear <= 0)
-                .OrderBy(input => input.IsRequirement ? 2 : input.Ingredient.MatchesAny ? 1 : 0)
+                .OrderBy(input => input.IsRequirement ? 2 : input.Ingredient.MatchesAny &&
+                    input.Owner.Entry.PreferredIngredients?.ContainsKey(input.Index) != true ? 1 : 0)
                 .ThenByDescending(input => input.Ingredient.MinimumCondition))
             {
                 double gross = input.PerBatch * input.Owner.Batches;
+                if (AllocateStockRuns(input)) continue;
                 double bookmarked = Take(initial, input.Key, gross);
                 double onHand = (_craftMode || _targetOnly || input.Producers.Length > 0 || _useCarriedFirst.Contains(input.Key))
                     ? TakeStock(input, gross - bookmarked, out _) : 0;
@@ -915,6 +924,57 @@ internal static class BookmarkChainBalance
                     total.Quantity - total.Missing, total.PlannedSupply)).ToArray()), surplus,
                 Array.AsReadOnly(inputs.Where(total => total.Missing > Epsilon).Select(total => total.Input.CreateAmount(total.Missing, total.Missing, 0)).ToArray()),
                 Array.AsReadOnly(steps), _diagnostics.AsReadOnly(), _resultEntryIndices.OrderBy(i => i).ToArray(), _links.AsReadOnly());
+
+            // ResolveIngredients chooses a sample for ONE batch. If it cannot fund
+            // the whole run, plan whole draws from compatible stock in favorite order.
+            // Never change a manual pin, count a partial liquid draw as a batch,
+            // or take a producer's place after it has already been scheduled.
+            bool AllocateStockRuns(Input input)
+            {
+                var ingredient = input.Ingredient;
+                int batches = input.Owner.Batches;
+                if (!ingredient.MatchesAny || ingredient.UsesCondition || input.IsRequirement ||
+                    input.Owner.Entry.PreferredIngredients?.ContainsKey(input.Index) == true ||
+                    input.Producers.Any(p => p.Batches > 0) || At(initial, input.Key) > 0 ||
+                    _conditions.Count(input.Key, At(carried, input.Key), ingredient) + Epsilon >= input.PerBatch * batches)
+                    return false;
+
+                var runs = new List<(Input Slot, int Count)>();
+                int left = batches;
+                foreach (var item in _catalog.GetMatchingItems(ingredient)
+                    .Where(item => At(carried, item.BrowseId) > 0)
+                    .OrderByDescending(item => IsPreferredMaterial(item.BrowseId, input.Owner))
+                    .ThenByDescending(item => Ids.Equals(item.BrowseId, input.Key))
+                    .ThenByDescending(item => At(carried, item.BrowseId)))
+                {
+                    string key = item.BrowseId;
+                    double unit = UnitCost(ingredient, item, ingredient.IsLiquid || ingredient.QualityId.Length == 0 ? ingredient.Amount : 1);
+                    double stock = _conditions.Count(key, At(carried, key), ingredient);
+                    int count = (int)Math.Min(left, Math.Floor((stock + Epsilon) / unit));
+                    if (count <= 0) continue;
+                    runs.Add((new Input(input.Owner, ingredient, input.Index, key, key, unit, false), count));
+                    left -= count;
+                    if (left == 0) break;
+                }
+                if (left != 0) return false;
+
+                var choices = new List<(int, string)>();
+                double total = 0;
+                int start = 0;
+                foreach (var (slot, count) in runs)
+                {
+                    double units = TakeStock(slot, slot.PerBatch * count, out _);
+                    Take(nearby, slot.Key, units);
+                    _links.Add(new(null, slot.Owner.Index, slot.ItemId, units, true));
+                    Accumulate(slot, units, units);
+                    choices.Add((start, slot.ItemId));
+                    total += units;
+                    start += count;
+                }
+                input.Amount = runs[0].Slot.CreateAmount(total, total, total);
+                if (runs.Count > 1) input.Amount.BatchChoices = choices;
+                return true;
+            }
 
             double TakeStock(Input input, double requested, out float? condition)
             {
