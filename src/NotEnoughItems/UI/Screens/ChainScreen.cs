@@ -1045,18 +1045,23 @@ internal sealed partial class NeiWindow
         return true;
     }
 
+    private static bool ProducesFavorite(Recipe recipe, string id) =>
+        recipe.Outputs.Any(output => output.Amount > 0 && SameId(output.BrowseId, id));
+
     private Recipe? FavoriteForProduct(string id)
     {
         if (_book.FavoriteRoute(id) is { } route && BookmarkedRecipe(route) is { } chosen &&
-            chosen.Outputs.Any(output => SameId(output.BrowseId, id))) return chosen;
+            ProducesFavorite(chosen, id)) return chosen;
         return _book.Favorites.Select(BookmarkedRecipe).FirstOrDefault(recipe =>
-            recipe?.Outputs.Any(output => SameId(output.BrowseId, id)) == true);
+            recipe != null && ProducesFavorite(recipe, id));
     }
 
     private HashSet<string>? _preferredMaterials;
     private HashSet<string> PreferredMaterials => _preferredMaterials ??= _book.FavoriteMaterials
-        .Concat(_book.FavoriteRoutes.Select(pair => pair.Key))
-        .Concat(_book.Favorites.Select(BookmarkedRecipe).OfType<Recipe>().SelectMany(recipe => recipe.Outputs.Select(output => output.BrowseId)))
+        .Concat(_book.FavoriteRoutes.Where(pair => BookmarkedRecipe(pair.Value) is { } recipe && ProducesFavorite(recipe, pair.Key))
+            .Select(pair => pair.Key))
+        .Concat(_book.Favorites.Select(BookmarkedRecipe).OfType<Recipe>().SelectMany(recipe => recipe.Outputs)
+            .Where(output => output.Amount > 0).Select(output => output.BrowseId))
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private void ToggleFavorite(string product, string key)

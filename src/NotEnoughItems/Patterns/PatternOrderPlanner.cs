@@ -249,9 +249,9 @@ internal static class PatternOrderPlanner
             static bool CanSplit(RecipeIngredient i) => i.MatchesAny && (!i.IsCatalyst || i.UsesCondition);
             int favoriteSlots = batches > 1 && favorites != null ? recipe.Inputs.Count(i => CanSplit(i) &&
                 Candidates(i).Any(c => favorites.Contains(c.BrowseId))) : 0;
-            int flexibleSlots = batches > 1 ? recipe.Inputs.Count(CanSplit) : 0;
+            int flexibleSlots = recipe.Inputs.Count(CanSplit);
             // Even without favorites, separate batches may need different stocked samples.
-            bool splitRuns = favoriteSlots > 0 || (flexibleSlots > 0 && recipe.Inputs.Any(i => CanSplit(i) &&
+            bool splitRuns = favoriteSlots > 0 || (batches > 1 && flexibleSlots > 0 && recipe.Inputs.Any(i => CanSplit(i) &&
                 Candidates(i).Count(c => Physical(c.BrowseId) > 0 && CanSubstitute(c.BrowseId, i)) > 1));
             // Bound speculative work per decision, not per order. Hundreds of independent
             // precursors must not disable favorites for a later slot. Nested trials still
@@ -307,7 +307,11 @@ internal static class PatternOrderPlanner
                 // Specific slots have first claim on their material before a flexible slot chooses a sample.
                 // Let material dependencies publish their coproducts before expanding a tool recipe.
                 foreach (int index in Enumerable.Range(0, recipe.Inputs.Count).OrderBy(i => recipe.Inputs[i].IsCatalyst)
-                    .ThenBy(i => recipe.Inputs[i].MatchesAny).ThenByDescending(i => recipe.Inputs[i].MinimumCondition)
+                    .ThenBy(i => recipe.Inputs[i].MatchesAny)
+                    .ThenBy(i => flexibleSlots > 1 && CanSplit(recipe.Inputs[i]) ?
+                        _conditions.Flexibility(recipe.Inputs[i], Candidates(recipe.Inputs[i]),
+                            id => CanSubstitute(id, recipe.Inputs[i]) ? Physical(id) : 0) : default)
+                    .ThenByDescending(i => recipe.Inputs[i].MinimumCondition)
                     .ThenByDescending(i => recipe.Inputs[i].NoMaxCondition))
                 {
                     PlanSlot(step, index, constraint?.MinimumCondition);
@@ -464,7 +468,7 @@ internal static class PatternOrderPlanner
                 Supply(step, slot, produce: false);
                 Bind(slot);
             }
-            Slot Bound(CatalogItem item) => new(index, ingredient, item.BrowseId, Cost(ingredient, item, units), requirement: false);
+            Slot Bound(CatalogItem item) => new(index, ingredient, item.BrowseId, ingredient.SampleCost(item, units), requirement: false);
             void Bind(Slot slot) { step.Pins[index] = slot.Key; step.Slots.Add(slot); }
         }
 
@@ -796,7 +800,7 @@ internal static class PatternOrderPlanner
                     bool canProduce = library.FindAutomatic(id) is { } p && Resolve(id, p) is { } recipe && !_active.Contains(recipe) &&
                         (_probeDepth == 0 || canExecute == null || canExecute(recipe)) &&
                         recipe.Outputs.Any(o => o.Amount > 0 && Ids.Equals(o.BrowseId, id) && Allows(ingredient, o));
-                    return (Item: candidate, Fraction: usable / (wear > 0 ? step.Batches : Cost(ingredient, candidate, units)), CanProduce: canProduce);
+                    return (Item: candidate, Fraction: usable / (wear > 0 ? step.Batches : ingredient.SampleCost(candidate, units)), CanProduce: canProduce);
                 }).Where(c => c.Fraction > 0 || c.CanProduce)
                 .OrderByDescending(c => c.Fraction >= 1 - Epsilon).ThenByDescending(c => c.CanProduce)
                 .ThenByDescending(c => c.Fraction)
@@ -810,10 +814,6 @@ internal static class PatternOrderPlanner
                 .Where(o => o.Amount > 0 && Ids.Equals(o.BrowseId, item.BrowseId) && Allows(ingredient, o))
                 .Max(o => _active.Sum(r => r.Inputs.Count(i => i.IsCatalyst && i.Matches(item) && Allows(i, o))));
         }
-
-        private static double Cost(RecipeIngredient ingredient, CatalogItem candidate, double units) =>
-            ingredient.IsLiquid && !ingredient.IsCatalyst && ingredient.QualityId.Length > 0
-                ? units / candidate.Qualities.Where(q => Ids.Equals(q.id, ingredient.QualityId)).Max(q => q.amount) : units;
 
         private void AllocateLots(IEnumerable<Lot> lots, string key, double units, RecipeIngredient? ingredient, Step? consumer, Allocation allocation)
         {

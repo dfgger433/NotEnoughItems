@@ -4,6 +4,20 @@
 
 ---
 
+## 0.20.2
+
+### English
+
+- Bookmark and pattern orders give slots with fewer stocked options first claim on shared favorites. Manual selections still take priority.
+- Bookmark shortages now credit whole batches covered by substitutes without combining leftover volumes of different liquids.
+- Unavailable recipes and recipes that no longer produce the chosen output no longer bias selection. Saved routes are kept. Material favorites now ignore ID case when displayed or cleared.
+
+### 中文
+
+- 书签和样板订单会先给可用现货种类较少的槽位分配共用的收藏材料，手动锁料仍优先。
+- 书签缺料清单会扣除替代材料能完成的整批用量，不把不同液体的余量拼成一批。
+- 失效或不再产出对应物品的收藏配方不再影响选料，原记录仍保留。材料编号仅大小写不同时也能正确显示和取消收藏。
+
 ## 0.20.1
 
 ### English

@@ -53,6 +53,22 @@ internal sealed class CraftConditions
         return Math.Min(total, copies.Count(input.AcceptsCondition));
     }
 
+    // A catalog match is not necessarily a choice in this inventory. Give the slot
+    // with fewer usable samples first claim, before ranking favorites within it.
+    internal (int Stocked, int Matches) Flexibility(RecipeIngredient input, IReadOnlyList<CatalogItem> matches,
+        Func<string, double> stock)
+    {
+        int stocked = 0;
+        foreach (var item in matches)
+        {
+            double amount = Count(item.BrowseId, stock(item.BrowseId), input);
+            if (amount <= 0) continue;
+            double units = input.IsCatalyst || input.QualityId.Length > 0 && !input.IsLiquid ? 1 : input.Amount;
+            if (amount + 1e-7 >= input.SampleCost(item, units)) stocked++;
+        }
+        return (stocked, matches.Count);
+    }
+
     // Ordinary consumables take the lowest eligible copies first. Reserve only the
     // remaining copies' actual condition when sizing upstream durability supply.
     internal double RemainingCondition(string key, double total, RecipeIngredient input, double reserved)

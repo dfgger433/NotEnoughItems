@@ -448,7 +448,7 @@ internal sealed partial class NeiWindow
         {
             bool favorite = ReferenceEquals(FavoriteForProduct(product), recipe);
             string hint = hover
-                ? L(recipe.Outputs.Any(output => !SameId(output.BrowseId, product)) ? "recipe.favorite_switch_output" : "recipe.favorite_hint")
+                ? L(recipe.Outputs.Any(output => output.Amount > 0 && !SameId(output.BrowseId, product)) ? "recipe.favorite_switch_output" : "recipe.favorite_hint")
                 : string.Empty;
             if (DrawFavorite(grid.Favorite, favorite, hover, hint, clip)) ToggleFavorite(product, RecipeKey(recipe));
         }
@@ -472,7 +472,8 @@ internal sealed partial class NeiWindow
     private string? FavoriteProduct(Recipe recipe)
     {
         string? selected = SameId(_favoriteProductRecipe, RecipeKey(recipe)) ? _favoriteProductChoice : _item;
-        return recipe.Outputs.FirstOrDefault(output => SameId(output.BrowseId, selected))?.BrowseId ?? recipe.Outputs.FirstOrDefault()?.BrowseId;
+        return recipe.Outputs.FirstOrDefault(output => output.Amount > 0 && SameId(output.BrowseId, selected))?.BrowseId ??
+            recipe.Outputs.FirstOrDefault(output => output.Amount > 0)?.BrowseId;
     }
 
     private bool HandleRecipeFavoriteWheel(Rect viewport, int page, Event e)
@@ -487,7 +488,7 @@ internal sealed partial class NeiWindow
             Recipe recipe = _pageRows[i];
             Rect heart = _pagePlans[i - first].Grid.Favorite;
             if (recipe.Outputs.Count < 2 || !RecipeListLayout.VisibleHit(heart, viewport, offset).Contains(e.mousePosition)) continue;
-            var products = recipe.Outputs.Select(output => output.BrowseId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var products = recipe.Outputs.Where(output => output.Amount > 0).Select(output => output.BrowseId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (products.Count < 2) return false;
             string? selected = FavoriteProduct(recipe);
             _favoriteProductRecipe = RecipeKey(recipe);

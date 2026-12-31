@@ -551,8 +551,11 @@ internal static class BookmarkChainBalance
                 }
                 // Allocate the least flexible slots first, then restore the recipe's slot
                 // order. Independent alternatives must not all select the same last item.
-                foreach (int index in Enumerable.Range(0, inputs.Count)
-                    .OrderBy(index => !inputs[index].MatchesAny || Pin(index) != null ? 0 : Matches(inputs[index]).Length + 1))
+                var slots = Enumerable.Range(0, inputs.Count).Select(index => (Index: index,
+                    Priority: !inputs[index].MatchesAny || Pin(index) != null ? (-1, 0) :
+                        _conditions.Flexibility(inputs[index], Matches(inputs[index]), key => At(_available, key) + At(_bookmarked, key))));
+                foreach (var (index, priority) in slots.OrderBy(slot => slot.Priority)
+                    .ThenByDescending(slot => inputs[slot.Index].MinimumCondition))
                 {
                     RecipeIngredient ingredient = node.Recipe.Inputs[index].ForRepair(node.Recipe);
                     double amount = ingredient.Amount;
@@ -582,7 +585,7 @@ internal static class BookmarkChainBalance
                                 return (Item: item, Stock: At(bookmarked, item.BrowseId) + carried, Carried: carried,
                                     Yield: BestYield(item.BrowseId, node),
                                     Favorite: IsPreferredMaterial(item.BrowseId, node),
-                                    Cost: UnitCost(ingredient, item, amount));
+                                    Cost: ingredient.SampleCost(item, amount));
                             })
                                 .Where(candidate => candidate.Yield > 0 || candidate.Stock > 0 || candidate.Favorite)
                                 // A favorite producer is the preferred sample for a generic input
@@ -601,7 +604,7 @@ internal static class BookmarkChainBalance
                         if (choice != null)
                         {
                             itemId = choice.BrowseId;
-                            amount = UnitCost(ingredient, choice, amount);
+                            amount = ingredient.SampleCost(choice, amount);
                             requirement = false;
                             if (At(_available, itemId) > Epsilon && IsPreferredMaterial(itemId, node))
                                 _useCarriedFirst.Add(itemId);
@@ -609,7 +612,7 @@ internal static class BookmarkChainBalance
                     }
 
                     string key = requirement ? (ingredient.IsLiquid ? "requirement/liquid/" : "requirement/item/") + itemId : itemId;
-                    var input = new Input(node, ingredient, index, itemId, key, amount, requirement);
+                    var input = new Input(node, ingredient, index, itemId, key, amount, requirement) { Priority = priority };
                     if (ingredient.UsesCondition)
                     {
                         // Without a selection, estimate the minimum number of full copies.
@@ -645,13 +648,6 @@ internal static class BookmarkChainBalance
 
         private bool IsPreferredMaterial(string key, Node consumer) => _favoriteMaterials?.Contains(key) == true ||
             (_producers.TryGetValue(key, out var producers) && producers.Any(output => output.Owner != consumer && output.Owner.Entry.PreferredFor(key)));
-
-        private static double UnitCost(RecipeIngredient ingredient, CatalogItem item, double amount)
-        {
-            if (ingredient.IsCatalyst || !ingredient.IsLiquid || ingredient.QualityId.Length == 0) return amount;
-            double strength = item.Qualities.Where(quality => Ids.Equals(quality.id, ingredient.QualityId)).Max(quality => quality.amount);
-            return amount / strength;
-        }
 
         private static IEnumerable<Node> PreferredDependencies(Node node) => node.Inputs.Where(input => input.Producers.Length > 0)
             .Select(input => input.Producers[0]).Distinct();
@@ -832,8 +828,9 @@ internal static class BookmarkChainBalance
                     output.Remaining = output.Yield * node.Batches;
 
             foreach (var input in active.SelectMany(node => node.Inputs).Where(input => !input.Ingredient.IsCatalyst && input.Wear <= 0)
-                .OrderBy(input => input.IsRequirement ? 2 : input.Ingredient.MatchesAny &&
-                    input.Owner.Entry.PreferredIngredients?.ContainsKey(input.Index) != true ? 1 : 0)
+                // Reapply the same priority after restoring slot order. A multi-batch
+                // allocation can otherwise spend another slot's stock a second time.
+                .OrderBy(input => input.IsRequirement).ThenBy(input => input.Priority)
                 .ThenByDescending(input => input.Ingredient.MinimumCondition))
             {
                 double gross = input.PerBatch * input.Owner.Batches;
@@ -948,7 +945,7 @@ internal static class BookmarkChainBalance
                     .ThenByDescending(item => At(carried, item.BrowseId)))
                 {
                     string key = item.BrowseId;
-                    double unit = UnitCost(ingredient, item, ingredient.IsLiquid || ingredient.QualityId.Length == 0 ? ingredient.Amount : 1);
+                    double unit = ingredient.SampleCost(item, ingredient.IsLiquid || ingredient.QualityId.Length == 0 ? ingredient.Amount : 1);
                     double stock = _conditions.Count(key, At(carried, key), ingredient);
                     int count = (int)Math.Min(left, Math.Floor((stock + Epsilon) / unit));
                     if (count <= 0) continue;
@@ -956,7 +953,9 @@ internal static class BookmarkChainBalance
                     left -= count;
                     if (left == 0) break;
                 }
-                if (left != 0) return false;
+                // Even a short order can use whole batches of substitutes. Leave the
+                // original path in charge of a single sample (including partial draws).
+                if (runs.Count == 0 || left > 0 && runs.Count == 1 && Ids.Equals(runs[0].Slot.Key, input.Key)) return false;
 
                 var choices = new List<(int, string)>();
                 double total = 0;
@@ -971,8 +970,25 @@ internal static class BookmarkChainBalance
                     total += units;
                     start += count;
                 }
-                input.Amount = runs[0].Slot.CreateAmount(total, total, total);
-                if (runs.Count > 1) input.Amount.BatchChoices = choices;
+                if (left > 0)
+                {
+                    // Bill the remaining demand against the original shopping sample only.
+                    // Never combine fractional draws of different liquids or pin a short run.
+                    double needed = left * input.PerBatch;
+                    double partial = TakeStock(input, needed, out _);
+                    if (partial > Epsilon)
+                    {
+                        Take(nearby, input.Key, partial);
+                        _links.Add(new(null, input.Owner.Index, input.ItemId, partial, true));
+                    }
+                    Accumulate(input, needed, partial);
+                    input.Amount = input.CreateAmount(total + needed, total + needed, total + partial);
+                }
+                else
+                {
+                    input.Amount = runs[0].Slot.CreateAmount(total, total, total);
+                    if (runs.Count > 1) input.Amount.BatchChoices = choices;
+                }
                 return true;
             }
 
@@ -1233,6 +1249,7 @@ internal static class BookmarkChainBalance
         internal string ItemId { get; } = itemId;
         internal string Key { get; } = key;
         internal double PerBatch { get; } = perBatch;
+        internal (int Stocked, int Matches) Priority { get; set; }
         internal double Wear { get; set; }
         internal string? OnlyCandidate { get; set; }
         internal bool IsRequirement { get; } = requirement;

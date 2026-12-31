@@ -280,6 +280,10 @@ namespace NotEnoughItems
         internal double MaterialCopies(double uses) => IsPartialMaterial && uses > 0
             ? Math.Ceiling((uses * GetConditionCost(null) - 1e-7) / UsableCondition(1)) : uses;
 
+        // Solid quality is a threshold; liquid quality is a strength per unit of volume.
+        internal double SampleCost(CatalogItem sample, double units) => IsLiquid && !IsCatalyst && QualityId.Length > 0
+            ? units / sample.Qualities.Where(q => Catalog.SameId(q.id, QualityId)).Max(q => q.amount) : units;
+
         internal double GetConditionCost(CatalogItem? item)
         {
             if (!UsesCondition || IsLiquid) return 0;

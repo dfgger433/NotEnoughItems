@@ -71,6 +71,16 @@ internal static class FavoriteOrderTests
         p = Plan("mix", 1, new() { ["absent"] = 1, ["ore"] = 1, ["tool"] = 1, ["twig"] = 3 }, ["item:panel"], r => { if (r == feed) checks++; return r != feed; });
         Check(Ready(p) && Recipes(p).SequenceEqual([mix]) && checks == 1, "A locked upstream recipe disqualifies optional production, not existing material. Query it once per snapshot.");
 
+        Item("a-rare", "wide", "narrow"); Item("z-common", "wide"); Item("unavailable", "narrow");
+        Recipe("overlap", [Tag("wide"), Tag("narrow")], [new("overlap")]);
+        foreach (int batches in new[] { 1, 2, 10_001 })
+        {
+            p = Plan("overlap", batches, new() { ["a-rare"] = batches, ["z-common"] = batches }, ["item:a-rare"]);
+            Check(Ready(p) && Pins(Rows(p, "Steps").Single()).SequenceEqual(["item:z-common", "item:a-rare"]) &&
+                Units(p, "Inputs", "item:a-rare") == batches && Units(p, "Inputs", "item:z-common") == batches,
+                $"A broad slot must not spend the only stocked candidate of the second slot ({batches} batches).");
+        }
+
         // A locally affordable preference must not starve a separate, later branch.
         Item("only-favorite", "early"); Item("other", "early");
         var early = Recipe("early", [Tag("early")], [new("early")]);

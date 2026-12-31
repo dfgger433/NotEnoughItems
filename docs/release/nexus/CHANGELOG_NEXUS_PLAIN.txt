@@ -1,2 +1,2 @@
-Fixed favorite material and recipe selection in long orders, shortage bookmarks and multi-batch crafting. Single-player and Together switch to substitutes after favorite stock runs out. Manual pins still take priority and recipe favorites apply per output.
-修复长订单、缺料书签和多批制作跳过收藏材料或配方的问题。单机和 Together 用完收藏材料后再换用替代品，手动锁料仍优先，配方收藏只影响选中的产物。
+Fixed false shortages when slots compete for favorite materials or substitutes cover only part of an order. Inactive recipe favorites no longer affect selection. Material favorites now ignore ID case when displayed or cleared.
+修复多个槽位争用收藏材料或替代品仅够部分批次时误报缺料的问题。失效收藏配方不再影响选料，材料编号仅大小写不同时也能正确显示和取消收藏。

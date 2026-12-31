@@ -55,6 +55,9 @@ internal static class BookmarkParityTests
             ProductionDoesNotTurnComputedPrerequisitesIntoOrders,
             ProductionUsesNearbyOnlyForInputs,
             ProductionAllocatesDistinctGenericStock,
+            FavoriteStockGoesToConstrainedSlotsFirst,
+            FavoritePinChangesKeepIndependentSlots,
+            FavoriteLiquidShortageUsesWholeDraws,
             PreferredCarriedMaterialBeatsRicherAlternative,
             ProductionKeepsVariantsOfDuplicateRecipes,
             ProductionDoesNotDoubleCountStock,
@@ -81,7 +84,12 @@ internal static class BookmarkParityTests
         Check(saved.Load(book.Serialize()) && saved.IsFavoriteMaterial("liquid:water") &&
             saved.Favorites.SequenceEqual(new[] { "recipe/game/filter" }) && !saved.Entries.Any(),
             "A favorite material persists without adding an ordinary bookmark or being parsed as a recipe.");
-        Check(saved.ToggleFavoriteMaterial("liquid:water") && !saved.IsFavoriteMaterial("liquid:water"), "Clicking again clears the preference.");
+        Check(saved.IsFavoriteMaterial("LIQUID:Water") && saved.ToggleFavoriteMaterial("liquid:Water") &&
+            !saved.FavoriteMaterials.Any(), "The visible favorite and the planner must agree after the provider changes ID casing.");
+        var legacy = new BookmarkBook();
+        Check(legacy.Load(book.Serialize() + "|F:liquid%3AWater") && legacy.ToggleFavoriteMaterial("liquid:water") &&
+            !legacy.FavoriteMaterials.Any() && legacy.IsFavorite("recipe/game/filter"),
+            "One toggle clears both previously saved spellings without touching recipe identities.");
         Check(saved.SetFavoriteRoute("item:filter", "recipe/game/filter") && saved.SetFavoriteRoute("liquid:water", "recipe/game/filter"), "Coproducts can have independent favorites.");
         var copy = new BookmarkBook();
         Check(copy.Load(saved.Serialize()) && copy.FavoriteRoute("liquid:water") == "recipe/game/filter" &&
@@ -530,7 +538,23 @@ internal static class BookmarkParityTests
         catalog.RegisterRecipe(pair);
         catalog.RegisterRecipe(bulk);
         var live = windowType.GetField("_book", instance)!.GetValue(window)!;
+        var depleted = Recipe("depleted", [], [new("gone", 0), new("left")]);
+        catalog.RegisterRecipe(depleted);
+        live.GetType().GetMethod("ToggleFavorite", instance)!.Invoke(live, [Key(depleted)]);
         live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:side-product", Key(pair)]);
+        live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:main-product", Key(tool)]);
+        live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:orphan", "recipe/removed/provider"]);
+        live.GetType().GetMethod("ToggleFavoriteMaterial", instance)!.Invoke(live, ["liquid:water"]);
+        windowType.GetMethod("BookmarksChanged", instance)!.Invoke(window, null);
+        var preferred = Property<HashSet<string>>(window, "PreferredMaterials");
+        Check(preferred.Contains("item:left") && !preferred.Contains("item:gone") &&
+            (string?)windowType.GetMethod("FavoriteProduct", instance)!.Invoke(window, [depleted]) == "item:left" &&
+            windowType.GetMethod("FavoriteForProduct", instance)!.Invoke(window, ["item:gone"]) == null &&
+            preferred.Contains("item:side-product") && preferred.Contains("liquid:water") &&
+            !preferred.Contains("item:main-product") && !preferred.Contains("item:orphan"),
+            "Missing producers and routes that no longer produce their saved item cannot silently prioritize it.");
+        Check((string?)live.GetType().GetMethod("FavoriteRoute", instance)!.Invoke(live, ["item:orphan"]) == "recipe/removed/provider",
+            "An unavailable provider may return; do not erase its saved route.");
         var saved = live.GetType().GetMethod("Add", instance)!.Invoke(live, [page, Key(pair), 1, "outputs", true, "item:main-product", true]);
         var paired = windowType.GetMethod("BalanceEntry", instance)!.Invoke(window, [saved])!;
         foreach (var (product, expected) in new[] { ("side-product", pair), ("main-product", bulk) })
@@ -1446,6 +1470,72 @@ internal static class BookmarkParityTests
             "Two consumed slots can use one of each eligible material instead of reporting the preferred material missing twice.");
     }
 
+    private static void FavoriteStockGoesToConstrainedSlotsFirst()
+    {
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("rare", tags: ["wide", "narrow"]));
+        catalog.RegisterItem(new CatalogItem("common", tags: ["wide"]));
+        catalog.RegisterItem(new CatalogItem("absent", tags: ["narrow"]));
+        var recipe = Recipe("overlap", [new("", requiredTag: "wide"), new("", requiredTag: "narrow")], [new("end")]);
+        string[] favorites = ["item:rare"];
+        foreach (int batches in new[] { 1, 2, 10_001 })
+        {
+            var entries = Entries(BalanceEntry("item:end", batches, recipe));
+            var carried = new Dictionary<string, int> { ["item:common"] = batches };
+            var nearby = new Dictionary<string, int> { ["item:rare"] = batches };
+            foreach (var plan in new[] { Balance("CalculateStatusBalance", catalog, entries, carried, nearby, favorites),
+                PlanCraft(catalog, entries, 0, false, carried, favorites, nearby) })
+            {
+                var step = Rows(plan, "Steps").Single();
+                Check(Rows(plan, "Missing").Length == 0 && Rows(step, "Inputs").Select(i => Property<string>(i, "ItemId"))
+                    .SequenceEqual(["item:common", "item:rare"]),
+                    $"Reserve the only stocked narrow candidate before the broad slot for {batches} batches, in original slot order.");
+                Amount(plan, "Inputs", "item:rare", batches);
+                Amount(plan, "Inputs", "item:common", batches);
+            }
+        }
+    }
+
+    private static void FavoritePinChangesKeepIndependentSlots()
+    {
+        var catalog = new Catalog();
+        foreach (var tag in new[] { "first", "second" })
+            foreach (var suffix in new[] { "-fav", "-plain" }) catalog.RegisterItem(new CatalogItem(tag + suffix, tags: [tag]));
+        var recipe = Recipe("two-runs", [new("", requiredTag: "first"), new("", requiredTag: "second"),
+            new("", requiredTag: "second")], [new("end")]);
+        var entry = BalanceEntry("item:end", 4, recipe, new Dictionary<int, string> { [2] = "item:second-plain" });
+        var stock = new Dictionary<string, int> { ["item:first-fav"] = 1, ["item:first-plain"] = 3,
+            ["item:second-fav"] = 3, ["item:second-plain"] = 5 };
+        var plan = PlanCraft(catalog, Entries(entry), 0, false, stock, ["item:first-fav", "item:second-fav"]);
+        Check(Rows(plan, "Missing").Length == 0, "All four batches have funding, including the manual pin.");
+        var step = Rows(plan, "Steps").Single();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var crafting = PluginType("BookmarkCrafting");
+        var initial = (IReadOnlyDictionary<int, string>)crafting.GetMethod("BatchPins", flags)!.Invoke(null, [step, entry])!;
+        var changes = (Dictionary<int, Dictionary<int, string>>)crafting.GetMethod("PinChanges", flags)!.Invoke(null, [step, entry, initial])!;
+        Check(changes.Count == 2 && initial[0] == "item:first-fav" && initial[1] == "item:second-fav" &&
+            changes[1][0] == "item:first-plain" && changes[1][1] == "item:second-fav" &&
+            changes[3][0] == "item:first-plain" && changes[3][1] == "item:second-plain" &&
+            initial[2] == "item:second-plain" && changes.Values.All(p => p[2] == initial[2]),
+            "Offline and Together must switch only the depleted slot at each boundary, keeping earlier maps and manual pins intact.");
+    }
+
+    private static void FavoriteLiquidShortageUsesWholeDraws()
+    {
+        var catalog = new Catalog();
+        catalog.RegisterItem(new CatalogItem("strong", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality("wash", 2)]));
+        catalog.RegisterItem(new CatalogItem("weak", kind: CatalogItemKind.Liquid, qualities: [new CraftingQuality("wash", 1)]));
+        var recipe = Recipe("rinse", [new("", 10, isLiquid: true, qualityId: "wash")], [new("clean")]);
+        var stock = new Dictionary<string, int> { ["liquid:strong"] = 8, ["liquid:weak"] = 14 };
+        var plan = PlanCraft(catalog, Entries(BalanceEntry("item:clean", 3, recipe)), 0, false, stock, ["liquid:strong"]);
+        // Two draws use 5 and 10. The remaining 3 strong and 4 weak cannot be mixed.
+        Amount(plan, "Inputs", "liquid:strong", 10);
+        Amount(plan, "Inputs", "liquid:weak", 10);
+        Amount(plan, "Missing", "liquid:strong", 2);
+        var slot = Rows(Rows(plan, "Steps").Single(), "Inputs").Single();
+        Check(Property<object?>(slot, "BatchChoices") == null, "A short run must not impose execution pins.");
+    }
+
     private static void PreferredCarriedMaterialBeatsRicherAlternative()
     {
         const string quality = "parity-wood";
@@ -1493,6 +1583,13 @@ internal static class BookmarkParityTests
         Check(Rows(run, "Missing").Length == 0, "A partial nearby favorite and carried substitutes together cover the top-up.");
         Amount(run, "Inputs", "item:parity-plank", 1);
         Amount(run, "Inputs", "item:parity-log", 2);
+        var shortRun = PlanCraft(catalog, mixed, 0, false, new Dictionary<string, int> { ["item:parity-log"] = 2 },
+            ["item:parity-plank"], planks);
+        Amount(shortRun, "Missing", "item:parity-plank", 1);
+        Amount(shortRun, "Inputs", "item:parity-log", 2);
+        Amount(Rows(shortRun, "Steps").Single(), "Inputs", "item:parity-plank", 3, "AvailableQuantity");
+        Check(Rows(shortRun, "Missing").Length == 1 && Rows(shortRun, "Links").Where(l => Property<bool>(l, "FromCarried"))
+            .Sum(l => Property<double>(l, "Quantity")) == 3, "Charge only the unfunded batch, not the usable substitutes.");
         var locked = Entries(BalanceEntry("item:fire", 3, target, new Dictionary<int, string> { [0] = "item:parity-log" }));
         var pinned = PlanCraft(catalog, locked, null, false, logs, ["item:parity-plank"], planks);
         Amount(pinned, "Inputs", "item:parity-log", 3);

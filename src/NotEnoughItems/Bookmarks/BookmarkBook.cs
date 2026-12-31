@@ -120,10 +120,12 @@ internal sealed partial class BookmarkBook
         return _favorites.Remove(key) || (_favorites.Count < Limit && _favorites.Add(key));
     }
 
-    internal bool IsFavoriteMaterial(string id) => IsMaterialKey(id) && _favorites.Contains(id);
+    // Material IDs follow the catalog, while legacy recipe keys remain ordinal.
+    internal bool IsFavoriteMaterial(string id) => IsMaterialKey(id) && _favorites.Contains(id, StringComparer.OrdinalIgnoreCase);
 
     internal bool ToggleFavoriteMaterial(string id) => ValidId(id) && IsMaterialKey(id) &&
-        (_favorites.Remove(id) || (_favorites.Count < Limit && _favorites.Add(id)));
+        (_favorites.RemoveWhere(key => StringComparer.OrdinalIgnoreCase.Equals(key, id)) > 0 ||
+            (_favorites.Count < Limit && _favorites.Add(id)));
 
     private static bool IsMaterialKey(string id) => id.StartsWith("item:", StringComparison.OrdinalIgnoreCase) ||
         id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase) || id.StartsWith("virtual:", StringComparison.OrdinalIgnoreCase);
