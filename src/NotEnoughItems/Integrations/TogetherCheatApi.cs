@@ -102,6 +102,9 @@ internal sealed class TogetherCheatApi
         ? (byte[])_bytes.Invoke(reader, null)! : null;
 
     internal void SendRequest(byte[] packet) => _sendToServer.Invoke(null, [_reliableOrdered, Write(Request, packet)]);
+    internal void RegisterRequest(string name, MethodInfo receive) => _registerServer.Invoke(null,
+        [name, receive.CreateDelegate(_registerServer.GetParameters()[1].ParameterType)]);
+    internal void SendRequest(string name, byte[] packet) => _sendToServer.Invoke(null, [_reliableOrdered, Write(name, packet)]);
     internal void SendPermission(object player, bool granted) =>
         _sendToPlayer.Invoke(null, [_reliableOrdered, Write(Permission, [granted ? (byte)1 : (byte)0]), player]);
 

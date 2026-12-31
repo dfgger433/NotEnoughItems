@@ -467,6 +467,7 @@ namespace NotEnoughItems
             : this(id, categoryId, inputs, outputs, machineId, name, description, source)
         {
             NativeRecipe = nativeRecipe;
+            NativeSignature = nativeRecipe == null ? null : CraftRecipeCheck.Signature(nativeRecipe);
             _capturedNativeIndex = nativeIndex;
             IsNative = true;
             IsVisible = visible;
@@ -530,6 +531,7 @@ namespace NotEnoughItems
             }
         }
         private readonly int _capturedNativeIndex;
+        internal byte[]? NativeSignature { get; }
         /// <summary>Live native recipe object, or null for provider recipes.</summary>
         public global::Recipe? NativeRecipe { get; }
 

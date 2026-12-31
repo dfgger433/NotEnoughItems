@@ -132,6 +132,8 @@ internal static class TogetherCraftCapabilitySmoke
         AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(dir, "LiteNetLib.dll"));
         var together = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         Bind(Api(together));
+        var batchApi = nei.GetType("NotEnoughItems.TogetherBatchMode", true)!;
+        Activator.CreateInstance(batchApi, instance, binder: null, [together], culture: null);
         var evaluate = together.GetType("Together.CraftCommit", true)!.GetMethod("Evaluate", statics)!;
         Check(evaluate.ReturnType == typeof(List<Item>) && evaluate.GetParameters()[0].ParameterType == typeof(global::Recipe) &&
             evaluate.GetParameters()[1].ParameterType == typeof(List<Item>), "Together's evaluator must still operate on the requested recipe and pool.");

@@ -10,12 +10,14 @@ namespace NotEnoughItems;
 internal sealed class TogetherCraftCapability
 {
     private const string Notice = "nei.backpackcraft.join.v1";
+    private const string BatchNotice = "nei.craft.batch.join.v1";
     private const byte Version = 1;
     private const BindingFlags PublicStatic = BindingFlags.Public | BindingFlags.Static;
     private const BindingFlags Callback = BindingFlags.NonPublic | BindingFlags.Static;
     private static TogetherCraftCapability? _api;
     private static bool _attempted, _active;
     private static object? _verifiedTransport;
+    private static object? _batchTransport;
 
     private readonly Assembly _assembly;
     private readonly EventInfo _joined;
@@ -58,6 +60,8 @@ internal sealed class TogetherCraftCapability
         {
             if (_verifiedTransport != null && (!current._isClient() || !ReferenceEquals(_verifiedTransport, current._transport())))
                 _verifiedTransport = null;
+            if (_batchTransport != null && (!current._isClient() || !ReferenceEquals(_batchTransport, current._transport())))
+                _batchTransport = null;
             return;
         }
         if (_attempted || !Chainloader.PluginInfos.TryGetValue(NativePlaySession.TogetherGuid, out var plugin) ||
@@ -70,6 +74,9 @@ internal sealed class TogetherCraftCapability
             api._registerClient.Invoke(null, [Notice, callbacks.Receive]);
             api._joined.AddEventHandler(null, callbacks.Join);
             _api = api;
+            if (TogetherBatchMode.Install(api._assembly, log))
+                api._registerClient.Invoke(null, [BatchNotice, typeof(TogetherCraftCapability).GetMethod(nameof(ReceiveBatchNotice), Callback)!
+                    .CreateDelegate(api._registerClient.GetParameters()[1].ParameterType)]);
         }
         catch (Exception error) { log.LogWarning("NEI backpack crafting notices unavailable: " + error.GetBaseException().Message); }
     }
@@ -84,7 +91,12 @@ internal sealed class TogetherCraftCapability
          session.Transport == null || !ReferenceEquals(_verifiedTransport, session.Transport));
 
     // Together keeps named receivers for the plugin lifetime. Gate both callbacks on suspend.
-    internal static void Suspend() { _active = false; _verifiedTransport = null; }
+    internal static void Suspend() { _active = false; _verifiedTransport = _batchTransport = null; }
+
+    internal static bool SupportsBatchMode(NativePlaySession session) => _active && _api is { } api &&
+        TogetherBatchMode.Installed && ReferenceEquals(session.Together, api._assembly) && session.Transport != null &&
+        ReferenceEquals(session.Transport, api._transport()) && (api._isHost() || api._isClient() &&
+            ReferenceEquals(_batchTransport, session.Transport));
 
     private static void PlayerJoined(object player)
     {
@@ -92,18 +104,26 @@ internal sealed class TogetherCraftCapability
         try
         {
             if (!api._isHost() || api._isLocal.GetValue(player) is not false) return;
-            var writer = api._writer.Invoke(null, [Notice])!;
-            api._put.Invoke(writer, [Version]);
-            api._sendToPlayer.Invoke(null, [api._reliableOrdered, writer, player]);
+            Send(Notice);
+            if (TogetherBatchMode.Installed) Send(BatchNotice);
+            void Send(string name)
+            {
+                var writer = api._writer.Invoke(null, [name])!;
+                api._put.Invoke(writer, [Version]);
+                api._sendToPlayer.Invoke(null, [api._reliableOrdered, writer, player]);
+            }
         }
         catch (Exception error) { Debug.LogWarning("NEI could not announce backpack crafting: " + error.GetBaseException().Message); }
     }
 
-    private static void ReceiveNotice(object reader)
+    private static void ReceiveNotice(object reader) => Receive(reader, ref _verifiedTransport);
+    private static void ReceiveBatchNotice(object reader) => Receive(reader, ref _batchTransport);
+
+    private static void Receive(object reader, ref object? connection)
     {
         // The lobby can receive this before LocalPlayer, the camera or a body exists.
         if (!_active || _api is not { } api || !api._isClient() || api._isHost() || api._transport() is not { } transport ||
             api._available.GetValue(reader) is not 1 || api._read.Invoke(reader, null) is not Version) return;
-        _verifiedTransport = transport;
+        connection = transport;
     }
 }

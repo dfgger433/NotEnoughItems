@@ -1,2 +1,2 @@
-Fixed long freezes during large bookmark spawns. Single-player and host inventory batches over 64 automatically span frames. Esc cancels the rest. Bag weight is reused within each frame while the game checks weight and tag restrictions.
-修复大批量刷取长时间未响应的问题。单机或房主本人的书签入包批次超过 64 件自动分帧，按 Esc 可取消余下部分。同帧复用背包总重量，保留游戏的限重和标签检查。
+Replaced the 10,000-batch cap with adjustable throttling and nearby storage delivery. Debug Fast Mode verifies recipes and materials before direct crafting. Both features require compatible host NEI in multiplayer.
+取消万批上限，改为可调限速，限速时成品放入附近容器。调试快速模式核对配方和材料后直接扣料生成产物。联机使用这两项功能需房主安装兼容版本的 NEI。

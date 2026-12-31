@@ -4,6 +4,18 @@
 
 ---
 
+## 0.20.0
+
+### English
+
+- Removed the 10,000-batch cap on orders and bookmark crafting. Settings → Crafting now sets the threshold and rate. Orders above 10,000 batches default to five batches per second. Set the threshold to zero to disable throttling. Finished goods go to nearby storage while ingredients for later steps stay available.
+- Added opt-in Fast Mode under Debug. It checks the live recipe and materials before directly consuming inputs and creating outputs. Multiplayer fast crafting and throttled storage delivery require a compatible NEI host.
+
+### 中文
+
+- 移除订单和书签生产的万批上限。「设置 → 合成」可调整限速阈值和速率，默认超过 10,000 批时每秒最多 5 批，阈值为 0 时关闭。限速时成品送入附近容器，后续步骤需要的中间材料留在背包。
+- 「调试」新增默认关闭的快速模式，核对实时配方和材料后直接扣料并生成产物。联机快速合成和限速入容器需要房主安装兼容版本的 NEI。
+
 ## 0.19.1
 
 ### English

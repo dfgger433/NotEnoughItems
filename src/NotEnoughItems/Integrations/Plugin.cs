@@ -36,6 +36,9 @@ public sealed class Plugin : BaseUnityPlugin
     private Harmony? _harmony;
     private ConfigEntry<bool> _enabled = null!;
     private ConfigEntry<bool> _allowCheats = null!;
+    private ConfigEntry<int> _craftThrottleThreshold = null!;
+    private ConfigEntry<int> _craftBatchesPerSecond = null!;
+    private ConfigEntry<bool> _fastCraft = null!;
     private ConfigEntry<bool> _debugSpawnMissingMaterials = null!;
     private ConfigEntry<bool> _debugRequireCraftingPanel = null!;
     private ConfigEntry<bool> _debugLogging = null!;
@@ -222,6 +225,21 @@ public sealed class Plugin : BaseUnityPlugin
     private static bool SystemUsesChinese() => Application.systemLanguage is SystemLanguage.ChineseSimplified or SystemLanguage.ChineseTraditional;
 
     internal bool AllowCheats => _allowCheats.Value;
+    internal int CraftThrottleThreshold
+    {
+        get => _craftThrottleThreshold.Value;
+        set => _craftThrottleThreshold.Value = value;
+    }
+    internal int CraftBatchesPerSecond
+    {
+        get => _craftBatchesPerSecond.Value;
+        set => _craftBatchesPerSecond.Value = value;
+    }
+    internal bool FastCraft
+    {
+        get => _fastCraft.Value;
+        set => _fastCraft.Value = value;
+    }
     internal bool DebugSpawnMissingMaterials
     {
         get => _debugSpawnMissingMaterials.Value;
@@ -376,6 +394,19 @@ public sealed class Plugin : BaseUnityPlugin
         new ConfigDescription("Shared quantity for left-click item giving in Cheat mode and bookmark quantity shortcuts.",
             new AcceptableValueRange<int>(1, NeiActions.MaxGiveAmount)));
 
+    internal static ConfigEntry<int> BindCraftThrottleThreshold(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "CraftThrottleThreshold", 10000,
+        new ConfigDescription("Throttle orders above this total batch count and send outputs to nearby storage instead of the backpack. Zero disables throttling.",
+            new AcceptableValueRange<int>(0, int.MaxValue)));
+
+    internal static ConfigEntry<int> BindCraftBatchesPerSecond(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "CraftBatchesPerSecond", 5,
+        new ConfigDescription("Maximum batches per second for throttled crafting orders.", new AcceptableValueRange<int>(1, 60)));
+
+    internal static ConfigEntry<bool> BindFastCraft(ConfigFile config) => config.Bind(
+        "NotEnoughItems", "FastCraft", false,
+        "Debug: directly consume ingredients and create outputs after verifying the recipe. Requires compatible NEI on the host.");
+
     internal static ConfigEntry<bool> BindDebugSpawnMissingMaterials(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,
         "Enable bookmark group spawning. Crafting chains spawn their full material bill. Requires Cheat mode and permission.");
@@ -396,6 +427,9 @@ public sealed class Plugin : BaseUnityPlugin
         NeiSkin.InitializePacks(_modDirectory, _resourcePacks.Default, Logger.LogWarning);
         _enabled = Config.Bind("NotEnoughItems", "Enabled", true, "Show NEI beside inventory and the optional Inventory Terminal. Also changed by Game Settings and the toggle key.");
         _allowCheats = Config.Bind("NotEnoughItems", "AllowLocalCheats", false, "Opt in to cheats in single-player. Multiplayer mode uses the server's Together permissions instead.");
+        _craftThrottleThreshold = BindCraftThrottleThreshold(Config);
+        _craftBatchesPerSecond = BindCraftBatchesPerSecond(Config);
+        _fastCraft = BindFastCraft(Config);
         _debugSpawnMissingMaterials = BindDebugSpawnMissingMaterials(Config);
         _debugRequireCraftingPanel = BindDebugRequireCraftingPanel(Config);
         _debugLogging = BindDebugLogging(Config);

@@ -10,6 +10,72 @@ internal static class NativeCraftBatchSmoke
     private static Assembly Plugin => typeof(Catalog).Assembly;
     private static Type Batch => Plugin.GetType("NotEnoughItems.NativeCraftBatch", throwOnError: true)!;
 
+    internal static void Throttle()
+    {
+        const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+        var policy = Plugin.GetType("NotEnoughItems.CraftBatchPolicy", true)!;
+        object Policy(int threshold, int rate) => Activator.CreateInstance(policy, [threshold, rate, true])!;
+        bool Limited(object settings, long total) => (bool)policy.GetMethod("Throttled", instance)!.Invoke(settings, [total])!;
+        double Next(object settings, double now, bool limited) =>
+            (double)policy.GetMethod("NextDispatch", instance)!.Invoke(settings, [now, limited])!;
+        var settings = Policy(10000, 5);
+        Check(!Limited(settings, 10000) && Limited(settings, 10001) && Limited(settings, 2L * int.MaxValue) &&
+            !Limited(Policy(0, 1), long.MaxValue), "Only the complete order above the configured threshold is throttled.");
+        Check(Next(settings, 3, true) == 3.2 && Next(settings, 100, true) == 100.2 && Next(settings, 3, false) == 3 &&
+            Next(Policy(5, 0), 0, true) == 1 && Next(Policy(5, 100), 0, true) == 1d / 60,
+            "No catch-up burst after a slow receipt; fast mode still observes the clamped rate.");
+
+        var reserve = policy.GetMethod("ReservedBatches", Static)!;
+        var stepType = reserve.GetParameters()[0].ParameterType;
+        var amountType = Plugin.GetType("NotEnoughItems.BookmarkChainBalanceAmount", true)!;
+        int Reserved(double remaining)
+        {
+            var outputs = Array.CreateInstance(amountType, 1);
+            outputs.SetValue(Activator.CreateInstance(amountType, ["item:cloth", 12d, remaining, 0d, false, false, null, -1, 0d]), 0);
+            var step = Activator.CreateInstance(stepType, [0, null, 6, Array.CreateInstance(amountType, 0), outputs, true]);
+            return (int)reserve.Invoke(null, [step])!;
+        }
+        Check(Reserved(12) == 0 && Reserved(0) == 6 && Reserved(7) == 3 && Reserved(8) == 2,
+            "Deliver final batches to storage, reserving only whole batches needed by later steps.");
+    }
+
+    internal static void FastRecipe()
+    {
+        var guard = Plugin.GetType("NotEnoughItems.CraftRecipeCheck", true)!;
+        var sign = guard.GetMethod("Signature", Static)!.CreateDelegate<Func<global::Recipe, byte[]?>>();
+        var matches = guard.GetMethod("Matches", Static)!.CreateDelegate<Func<global::Recipe, byte[]?, bool>>();
+        var slot = new RecipeItem { specific = true, specificId = "fibre", destroyItem = true };
+        var recipe = new global::Recipe { items = [slot], result = new RecipeResult { id = "rope", amount = 1, resultCondition = 1 } };
+        byte[] key = sign(recipe)!;
+        Check(key is { Length: 32 } && matches(recipe, key), "A well-formed native recipe should match its immutable snapshot.");
+        recipe.result.amount++;
+        Check(!matches(recipe, key), "A changed yield cannot commit.");
+        recipe.result.amount--;
+        slot.destroyItem = false;
+        Check(!matches(recipe, key), "An ingredient cannot be silently turned into a retained tool.");
+        slot.destroyItem = true;
+        slot.specificId = "metal";
+        Check(!matches(recipe, key), "Reject replacement ingredients even with the same recipe index.");
+        slot.minimumCondition = float.NaN;
+        Check(sign(recipe) == null, "Invalid wear must never reach consumption.");
+        recipe.items.Clear();
+        Check(sign(recipe) == null, "A zero-input recipe must not generate outputs.");
+
+        var request = Plugin.GetType("NotEnoughItems.BatchRequest", true)!;
+        object Packet(ushort[] ids) => Activator.CreateInstance(request, [1u, 2u, (ushort)3, ids, key, true, true])!;
+        byte[] Encode(ushort[] ids) => (byte[])request.GetMethod("Encode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Packet(ids), null)!;
+        object? Decode(byte[] data) => request.GetMethod("Decode", Static)!.Invoke(null, [data]);
+        var bytes = Encode([4, 5]);
+        var decoded = Decode(bytes);
+        Check(decoded != null && bytes.SequenceEqual((byte[])request.GetMethod("Encode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(decoded, null)!),
+            "The advanced request must preserve session, attempt, materials, recipe and delivery mode.");
+        Check(Decode(bytes[..^1]) == null && Decode(Encode([])) == null && Decode(Encode([4, 4])) == null &&
+            Decode(Encode(Enumerable.Range(1, 65).Select(i => (ushort)i).ToArray())) == null,
+            "Reject incomplete, duplicate, empty and oversized allocations.");
+        bytes[10] = 4;
+        Check(Decode(bytes) == null, "Unknown mode flags cannot invoke a craft.");
+    }
+
     internal static void Routing()
     {
         var session = Plugin.GetType("NotEnoughItems.NativePlaySession", throwOnError: true)!;

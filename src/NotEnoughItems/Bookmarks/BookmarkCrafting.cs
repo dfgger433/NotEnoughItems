@@ -11,7 +11,7 @@ namespace NotEnoughItems;
 /// <summary>Runs bookmark batches through the game's recipe or Together's normal crafting flow.</summary>
 internal static class BookmarkCrafting
 {
-    internal const int OrderLimit = 10000;
+    private const int FastFrameBudget = 8;
     private const float ReceiptWaitSeconds = 20f;
     private const float IngredientSyncWaitSeconds = 5f;
     private const float TogetherPollInterval = .2f;
@@ -144,7 +144,12 @@ internal static class BookmarkCrafting
         }
         Log($"phase=plan_start offline={session.Offline} execution_route={route.Count}");
         var plan = planOrder(session.Offline);
-        if (NeiDiagnostics.Enabled) summary.SetPlan(plan.Steps.Sum(step => (long)step.Batches));
+        long batches = plan.Steps.Sum(step => (long)step.Batches);
+        summary.SetPlan(batches);
+        var policy = CraftBatchPolicy.FromSettings();
+        bool limited = policy.Throttled(batches);
+        bool advanced = policy.Fast || limited;
+        Log($"phase=policy batches={batches} throttled={limited} rate={policy.Rate} fast={policy.Fast}");
         Log($"phase=plan_end steps={plan.Steps.Count} diagnostics={plan.Diagnostics.Count} inputs={plan.Inputs.Count} missing={plan.Missing.Count} results={plan.Results.Count}");
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.Dump("craft.order.plan", PlanRows(plan));
@@ -185,6 +190,25 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.recipe_unavailable_or_locked"));
             yield break;
         }
+        if (advanced && together != null && !TogetherCraftCapability.SupportsBatchMode(session))
+        {
+            string unavailable = policy.Fast ? "fast_host_required" : "container_required";
+            summary.StopEarly(unavailable);
+            completed(L("bookmark.craft." + unavailable));
+            yield break;
+        }
+        if (advanced && plan.Steps.Any(s => !CraftRecipeCheck.Current(s.Recipe)))
+        {
+            summary.StopEarly("fast_unsupported");
+            completed(L("bookmark.craft.fast_unsupported"));
+            yield break;
+        }
+        if (limited && !CraftOutputStorage.HasDestination(camera.body))
+        {
+            summary.StopEarly("container_required");
+            completed(L("bookmark.craft.container_required"));
+            yield break;
+        }
         if (together != null && plan.Steps.Any(s => s.Inputs.Any(i => i.Ingredient?.MatchesAny == true ||
             i.Ingredient?.RepairBelow != null)) && !together.EnsureSelection())
         {
@@ -193,12 +217,17 @@ internal static class BookmarkCrafting
             yield break;
         }
         Log($"phase=execute_start together={together != null} backpack={backpack} steps={plan.Steps.Count} fallback={fallback}");
-        int made = 0, attempts = 0;
+        long made = 0, attempts = 0;
+        int inFrame = 0;
+        double nextDispatch = 0;
         string reason = "";
         foreach (var step in plan.Steps)
         {
             var native = step.Recipe.NativeRecipe;
             var pins = BatchPins(step, route[step.EntryIndex]);
+            // Neither native nor Together stock searches inside ground containers. Reserve only
+            // the batches the next steps will consume, and route the rest straight to storage.
+            int reserved = limited ? CraftBatchPolicy.ReservedBatches(step) : 0;
             Log($"phase=step index={step.EntryIndex} recipe={step.Recipe.Id} native={(native?.index ?? -1)} batches={step.Batches} result={step.IsResult} pins={(pins?.Count ?? 0)}");
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.Dump("craft.order.step", StepRows(step));
@@ -214,13 +243,11 @@ internal static class BookmarkCrafting
                 ? new TogetherCrafting.Selection(native, pins, favorites, repair?.Ingredient) : null;
             for (int i = 0; i < step.Batches; i++)
             {
+                bool toContainer = limited && i >= reserved;
                 Log($"phase=batch_begin step={step.EntryIndex} batch={i + 1}/{step.Batches} made={made} attempts={attempts}");
-                if (attempts >= OrderLimit)
+                while (limited && Time.realtimeSinceStartupAsDouble < nextDispatch && ValidSession())
                 {
-                    summary.Stop("order_limit");
-                    reason = L("bookmark.craft.order_limit");
-                    Log("phase=stop reason=order_limit");
-                    break;
+                    yield return null;
                 }
                 reason = CanCraft(step, native, out string? checkFailure);
                 if (reason.Length != 0)
@@ -266,7 +293,11 @@ internal static class BookmarkCrafting
                     attempts++;
                     Log($"phase=request_start step={step.EntryIndex} batch={i + 1} attempt={attempts} recipe={native.index}");
                     summary.RecordAttempt();
-                    var reply = together.Submit(camera, native, selection);
+                    nextDispatch = policy.NextDispatch(Time.realtimeSinceStartupAsDouble, limited);
+                    var reply = policy.Fast || toContainer
+                        ? TogetherBatchMode.Submit(session, camera.body, step.Recipe, policy.Fast, toContainer,
+                            () => together.Submit(camera, native, selection))
+                        : together.Submit(camera, native, selection);
                     summary.RecordReply(reply);
                     Log($"phase=request_reply status={reply.Status} reason={NeiDiagnostics.Value(reply.Reason)} step={step.EntryIndex} batch={i + 1}");
                     if (reply.Status == TogetherCraftStatus.Pending)
@@ -307,7 +338,8 @@ internal static class BookmarkCrafting
                             TogetherCraftStatus.Unavailable => "together_unavailable",
                             _ => "together_rejected"
                         });
-                        reason = TogetherStop(reply, step.Recipe.Name);
+                        reason = toContainer && reply.Reason == "SpawnFailed" ? L("bookmark.craft.container_required") :
+                            TogetherStop(reply, step.Recipe.Name);
                         Log($"phase=stop reason=together_reply status={reply.Status} raw_reason={NeiDiagnostics.Value(reply.Reason)} detail={V(reason)}");
                         break;
                     }
@@ -316,7 +348,9 @@ internal static class BookmarkCrafting
                     made++;
                     Log($"phase=batch_end result=accepted made={made} attempts={attempts}");
                     DumpInventory("craft.order.inventory.together_accepted");
-                    yield return null;
+                    // A guest must see the synchronized stock before attempting another claim.
+                    if (!policy.Fast || limited || NativePlaySession.ReadBool(session.Together?.GetType("Together.Net"), "IsHost") != true ||
+                        ++inFrame >= FastFrameBudget) { inFrame = 0; yield return null; }
                     continue;
                 }
                 if (!NativeCraftBatch.EnsureObserver())
@@ -339,7 +373,11 @@ internal static class BookmarkCrafting
                 attempts++;
                 Log($"phase=offline_batch_start step={step.EntryIndex} batch={i + 1} attempt={attempts} recipe={native.index} selected_recipe={camera.selectedRecipe}");
                 summary.RecordAttempt();
-                var outcome = new NativeCraftBatch(camera.body, native, pins, favorites) { RepairInput = repair?.Ingredient }.Run(camera);
+                nextDispatch = policy.NextDispatch(Time.realtimeSinceStartupAsDouble, limited);
+                var outcome = new NativeCraftBatch(camera.body, native, pins, favorites)
+                {
+                    RepairInput = repair?.Ingredient, Fast = policy.Fast, ToContainer = toContainer
+                }.Run(camera);
                 Log($"phase=offline_batch_end outcome={outcome} step={step.EntryIndex} batch={i + 1}");
                 if (outcome != NativeCraftBatch.Result.Delivered)
                 {
@@ -347,6 +385,8 @@ internal static class BookmarkCrafting
                     {
                         NativeCraftBatch.Result.InputsChanged => pins?.Count > 0 ? "missing_pinned_inputs" : "missing_inputs",
                         NativeCraftBatch.Result.CleanupIncomplete => "cleanup_incomplete",
+                        NativeCraftBatch.Result.UnsafeRecipe => "fast_unsupported",
+                        _ when toContainer => "container_required",
                         _ => "delivery_rolled_back"
                     };
                     summary.Stop(failure);
@@ -358,7 +398,7 @@ internal static class BookmarkCrafting
                 made++;
                 summary.RecordAccepted();
                 DumpInventory("craft.order.inventory.offline_accepted");
-                yield return null;
+                if (!policy.Fast || limited || ++inFrame >= FastFrameBudget) { inFrame = 0; yield return null; }
             }
             if (reason.Length > 0) break;
         }
@@ -389,6 +429,9 @@ internal static class BookmarkCrafting
             else if (!GameSurface.CanOpenCrafting(recipe) || (together != null && recipe.index > ushort.MaxValue))
                 failure = "recipe_no_longer_available";
             else if (camera.body.skills.INT < recipe.INT) failure = "intelligence_too_low";
+            else if (advanced && together != null && !TogetherCraftCapability.SupportsBatchMode(session))
+                failure = policy.Fast ? "fast_host_required" : "container_required";
+            else if (advanced && !CraftRecipeCheck.Current(step.Recipe)) failure = "fast_unsupported";
             else failure = null;
             return failure == null ? "" : L("bookmark.craft." + failure);
         }
@@ -428,8 +471,8 @@ internal static class BookmarkCrafting
         private string _session = "unknown";
         private string _route = backpack ? "backpack" : "panel";
         private long? _planned;
-        private int _attempted;
-        private int _accepted;
+        private long _attempted;
+        private long _accepted;
         private string _outcome = "complete";
         private string _stopReason = "none";
         private TogetherCraftReply? _reply;
@@ -442,7 +485,7 @@ internal static class BookmarkCrafting
         internal void NotifyFinished()
         {
             if (PatternRequest is { } request)
-                OrderApi.Execution(OrderId, request, _outcome, _accepted, _stopReason == "none" ? null : _stopReason);
+                OrderApi.Execution(OrderId, request, _outcome, (int)Math.Min(_accepted, int.MaxValue), _stopReason == "none" ? null : _stopReason);
             if (_outcome == "complete" && _accepted > 0) OnSuccess?.Invoke();
         }
 
