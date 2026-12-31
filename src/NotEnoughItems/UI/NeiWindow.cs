@@ -15,6 +15,8 @@ internal sealed partial class NeiWindow
     private readonly Plugin _plugin;
     private readonly Catalog _catalog = Catalog.Shared;
     private readonly BookmarkStorage _bookmarkStorage;
+    private readonly ConfigEntry<string> _savedBookmarkPage;
+    private readonly ConfigEntry<int> _savedBookmarkScreen;
     private readonly ConfigEntry<bool> _showHistory, _showTooltipId, _showTooltipCategory;
     private readonly ConfigEntry<bool> _saveBookmarkItemData;
     private BookmarkItemData? ActiveBookmarkData(BookmarkBook.Entry entry) => entry.ActiveData(_saveBookmarkItemData?.Value == true);
@@ -22,7 +24,7 @@ internal sealed partial class NeiWindow
     private readonly ConfigEntry<bool> _showInventoryGrid;
     private readonly ConfigEntry<bool> _showWorldItems;
     private readonly ConfigEntry<CatalogSortMode> _catalogSort;
-    private readonly BookmarkBook _book;
+    private BookmarkBook _book;
     private readonly List<string> _recent = new();
     private readonly Stack<(string? Item, bool Usage, string? Method, int Index, Vector2 Scroll, string[] Contents,
         RecipeIngredient? Property, int PropertyPage, BookmarkItemData? Data, bool InspectContainer)> _back = new();
@@ -172,7 +174,10 @@ internal sealed partial class NeiWindow
         _iconSize = LayoutOption("IconSize", 100, 70, 150, "Item icon grid size percentage, independent of UI zoom.");
         _bookmarkX = OffsetOption("BookmarkX"); _bookmarkY = OffsetOption("BookmarkY");
         _catalogX = OffsetOption("CatalogX"); _catalogY = OffsetOption("CatalogY");
+        _savedBookmarkPage = config.Bind("Bookmarks", "CurrentPage", BookmarkBook.DefaultPage, "Last selected bookmark page name.");
+        _savedBookmarkScreen = config.Bind("Bookmarks", "CurrentScreen", 0, "Zero-based screen within the selected bookmark page.");
         _book = _bookmarkStorage.Load(config);
+        if (!_bookmarkStorage.SavingBlocked) RestoreBookmarkPosition();
 
         ConfigEntry<int> OffsetOption(string key) => LayoutOption(key, 0, -1000, 1000, "Drag offset in thousandths of the viewport. Managed by NEI.");
 
@@ -640,10 +645,32 @@ internal sealed partial class NeiWindow
 
     private void SaveBookmarks()
     {
+        _bookmarkStorage.TrySave(_book);
+        BookmarksChanged();
+    }
+
+    private bool ReloadBookmarks()
+    {
+        if (_bookmarkStorage.Reload() is not { } book) return false;
+        _book = book;
+        RestoreBookmarkPosition();
+        _bookmarkDrag = null;
+        _editGroup = string.Empty;
+        _groupRect = _bookmarkEditorRect = default;
+        CloseBookmarkPageEditor();
+        _itemTargets.Clear();
+        _firstOrderTarget = 0;
+        ClearItemTooltipInput();
+        ClearSupportedItemsTip();
+        BookmarksChanged();
+        return true;
+    }
+
+    private void BookmarksChanged()
+    {
         _productionContext++;
         _preferredMaterials = null;
         _favoriteCandidates.Clear();
-        _bookmarkStorage.TrySave(_book);
         InvalidateBookmarkView();
     }
 

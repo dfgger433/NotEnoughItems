@@ -18,6 +18,57 @@ internal static class BookmarkStorageTests
         ResolvesNamesFromLiveCatalog();
         FailedMigrationPreservesConfig();
         DamagedFileIsNotOverwritten();
+        RemembersPositionAndReloadsFromDisk();
+    }
+
+    private static void RemembersPositionAndReloadsFromDisk()
+    {
+        using var storage = new TestDirectory();
+        object Reopen() => Open(storage, storage.OpenConfig());
+        object window = Reopen();
+        object? Call(string name, params object[] args) => Window.GetMethod(name, Instance)!.Invoke(window, args);
+        bool Reload() => (bool)Call("ReloadBookmarks")!;
+        FieldInfo Field(string name) => Window.GetField(name, Instance)!;
+        bool At(string page, int screen) => Equals(Field("_group").GetValue(window), page) &&
+            Equals(Field("_bookmarkPage").GetValue(window), screen);
+
+        Check(!Reload(), "Reload without a file should not create a book or migrate old config.");
+        Toggle(window, "item:first");
+        Check(File.Exists(storage.Bookmarks), "A missing file must not block the first save.");
+        const string page = "备料 = 2";
+        var book = new BookmarkBook();
+        for (int i = 0; i < 60; i++) book.Add(page, $"item:part{i}", 1);
+        storage.WriteBook(book);
+        Check(Reload(), "Load externally added pages.");
+        Call("ChangeBookmarkPage", 1);
+        Call("SetBookmarkScreen", 2);
+        window = Reopen();
+        Check(At(page, 2), "A new window restores the named page and its screen without any bookmark edits.");
+
+        book.ToggleFavoriteMaterial("item:part1");
+        book.Add(page, "item:external", 4);
+        string external = book.ToJson() + "\n";
+        File.WriteAllText(storage.Bookmarks, external);
+        Call("SetBookmarkScreen", 1);
+        Field("_confirmBookmarkPageDelete").SetValue(window, true);
+        Check(Reload() && Snapshot(window) == book.Serialize() && At(page, 1) &&
+            Equals(Field("_confirmBookmarkPageDelete").GetValue(window), false) && File.ReadAllText(storage.Bookmarks) == external,
+            "Navigating and reloading must not overwrite external changes or carry a delete confirmation across books.");
+
+        File.WriteAllText(storage.Bookmarks, "{");
+        Check(!Reload() && Snapshot(window) == book.Serialize() && At(page, 1), "A bad edit leaves the active book and page intact.");
+        Toggle(window, "item:temporary");
+        Check(File.ReadAllText(storage.Bookmarks) == "{", "Do not overwrite a damaged file after reload fails.");
+        storage.WriteBook(book);
+        Check(Reload() && At(page, 1), "Repair and reload without restarting.");
+        Toggle(window, "item:new");
+        Check(BookmarkBook.FromJson(File.ReadAllText(storage.Bookmarks)).Page(page).Any(e => e.Id == "item:new"),
+            "Saving resumes on the selected page after a successful reload.");
+        storage.WriteBook(new BookmarkBook());
+        Check(Reload() && At(BookmarkBook.DefaultPage, 0), "A deleted page falls back to the start of the default page.");
+        storage.WriteBook(book);
+        window = Reopen();
+        Check(At(BookmarkBook.DefaultPage, 0), "The fallback replaces the stale selection even if its name reappears.");
     }
 
     internal static void ItemDataIsPerBookmarkAndReversible()

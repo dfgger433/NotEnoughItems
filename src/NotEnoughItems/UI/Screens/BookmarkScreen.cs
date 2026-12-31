@@ -240,7 +240,7 @@ internal sealed partial class NeiWindow
         var (cell, columns, rows) = NeiLayout.BookmarkGrid(rect, IconScale);
         var layout = EnsureBookmarkLayout(columns);
         int pages = Math.Max(1, (layout.Count + rows - 1) / rows);
-        _bookmarkPage = Mathf.Clamp(_bookmarkPage, 0, pages - 1);
+        SetBookmarkScreen(Mathf.Clamp(_bookmarkPage, 0, pages - 1));
         DrawBookmarkNavigation(navigation, pages, layout.Count != 0);
 
         if (layout.Count == 0 && rect.width > 110)
@@ -389,7 +389,7 @@ internal sealed partial class NeiWindow
             {
                 // Rolling back already turns this press into a reorder, even if the pointer hasn't moved.
                 drag.MarkMoved();
-                _bookmarkPage = Wrap(_bookmarkPage - direction, pages);
+                SetBookmarkScreen(Wrap(_bookmarkPage - direction, pages));
                 e.Use();
             }
             else if (e.control && !moving && (hovered != null || header != null))
@@ -403,7 +403,7 @@ internal sealed partial class NeiWindow
             }
             else if (e.shift && hovered != null && CycleBookmarkVariant(hovered, direction)) e.Use();
             else if (e.shift && !moving) { ChangeBookmarkPage(direction); e.Use(); }
-            else if (pages > 1) { _bookmarkPage = Wrap(_bookmarkPage - direction, pages); e.Use(); }
+            else if (pages > 1) { SetBookmarkScreen(Wrap(_bookmarkPage - direction, pages)); e.Use(); }
         }
         if (e.type == EventType.MouseDrag && _bookmarkDrag != null) e.Use();
         if (e.type == EventType.MouseUp && _bookmarkDrag is { } active && e.button == active.Button)
@@ -539,8 +539,8 @@ internal sealed partial class NeiWindow
         var middle = new Rect(rect.x + button + 1, rect.y, rect.width - 2 * button - 2, rect.height);
         var e = Event.current;
         if (e.type == EventType.Repaint) _bookmarkNavigation = middle;
-        if (NeiSkin.IconButton(new Rect(rect.x, rect.y, button, rect.height), "previous", L("bookmark.screen.previous"), pages > 1)) _bookmarkPage = Wrap(_bookmarkPage - 1, pages);
-        if (NeiSkin.IconButton(new Rect(rect.xMax - button, rect.y, button, rect.height), "next", L("bookmark.screen.next"), pages > 1)) _bookmarkPage = Wrap(_bookmarkPage + 1, pages);
+        if (NeiSkin.IconButton(new Rect(rect.x, rect.y, button, rect.height), "previous", L("bookmark.screen.previous"), pages > 1)) SetBookmarkScreen(Wrap(_bookmarkPage - 1, pages));
+        if (NeiSkin.IconButton(new Rect(rect.xMax - button, rect.y, button, rect.height), "next", L("bookmark.screen.next"), pages > 1)) SetBookmarkScreen(Wrap(_bookmarkPage + 1, pages));
         bool onPageNumber = middle.Contains(e.mousePosition);
         if (onPageNumber && hasEntries)
         {
@@ -700,9 +700,31 @@ internal sealed partial class NeiWindow
         SelectBookmarkGroup(pages[Wrap(Array.IndexOf(pages, _group) + delta, pages.Length)]);
     }
 
+    private void RestoreBookmarkPosition()
+    {
+        string page = _savedBookmarkPage.Value;
+        if (page != BookmarkBook.DefaultPage && !_book.PageNames.Contains(page))
+        {
+            _savedBookmarkPage.Value = BookmarkBook.DefaultPage;
+            _savedBookmarkScreen.Value = 0;
+        }
+        _group = _savedBookmarkPage.Value;
+        // Only the rendered grid knows the number of screens at the current panel size.
+        _bookmarkPage = _savedBookmarkScreen.Value;
+    }
+
+    private void SetBookmarkScreen(int screen)
+    {
+        if (_bookmarkPage == screen) return;
+        _bookmarkPage = screen;
+        _savedBookmarkScreen.Value = screen;
+    }
+
     private void SelectBookmarkGroup(string group)
     {
-        _group = group; _bookmarkPage = 0; _bookmarkDrag = null;
+        _savedBookmarkPage.Value = _group = group;
+        SetBookmarkScreen(0);
+        _bookmarkDrag = null;
         _confirmBookmarkPageDelete = false;
         InvalidateBookmarkView();
     }

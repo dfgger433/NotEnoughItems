@@ -15,6 +15,7 @@ internal sealed class BookmarkStorage(string directory)
     private const int MaximumBytes = 64 * 1024 * 1024;
     private readonly string _path = Path.Combine(directory, "bookmarks.json");
     private bool _hasFile, _blocked;
+    internal bool SavingBlocked => _blocked;
 
     internal BookmarkBook Load(ConfigFile config)
     {
@@ -34,6 +35,31 @@ internal sealed class BookmarkStorage(string directory)
             _blocked = true; // An unreadable active file is never treated as absent or overwritten.
             Log.LogWarning($"Could not load or migrate bookmarks in {directory}; bookmark saving is disabled: {ex.Message}");
             return new BookmarkBook();
+        }
+    }
+
+    // A manual reload must never migrate the cfg or rewrite an externally edited file.
+    internal BookmarkBook? Reload()
+    {
+        try
+        {
+            if (ReadFile(_path) is not { } data)
+            {
+                // A new installation still needs to be able to save its first bookmark.
+                if (_hasFile) _blocked = true;
+                Log.LogWarning($"Cannot reload bookmarks: {_path} was not found.");
+                return null;
+            }
+            var book = BookmarkBook.FromJson(data);
+            _hasFile = true;
+            _blocked = false;
+            return book;
+        }
+        catch (Exception ex) when (IsStorageError(ex))
+        {
+            _blocked = true;
+            Log.LogWarning($"Could not reload {_path}; saving is disabled until a successful reload: {ex.Message}");
+            return null;
         }
     }
 

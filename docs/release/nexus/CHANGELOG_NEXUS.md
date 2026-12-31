@@ -4,6 +4,16 @@
 
 ---
 
+## 0.17.0
+
+### English
+
+- Bookmarks reopen on the last page and screen you viewed. Select Reload bookmarks on the Debug tab to read changes from disk without restarting the game. If the file is damaged, NEI keeps your current bookmarks and pauses saving until you repair the file and reload.
+
+### 中文
+
+- 书签会记住上次查看的书签页和页内屏号。在「设置 → 调试」点击「重载书签」即可读取外部修改，无需重启游戏。文件损坏时保留当前书签并暂停写入，修复后再次重载即可恢复保存。
+
 ## 0.16.1
 
 ### English
