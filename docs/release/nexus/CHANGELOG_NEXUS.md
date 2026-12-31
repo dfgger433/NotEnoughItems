@@ -4,6 +4,16 @@
 
 ---
 
+## 0.14.1
+
+### English
+
+- Order materials now appear in a compact icon grid with quantities and status badges. Shortages show the missing amount. Hover over a material or the order target for its full name and details.
+
+### 中文
+
+- 下单物料清单改为紧凑图标网格，保留数量和状态角标，缺料时优先显示缺少量。鼠标悬停在材料或目标物品上即可查看完整名称和详情。
+
 ## 0.14.0
 
 ### English

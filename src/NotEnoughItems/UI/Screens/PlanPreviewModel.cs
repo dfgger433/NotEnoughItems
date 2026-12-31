@@ -14,6 +14,9 @@ internal sealed class PlanPreviewModel
         internal string? Condition { get; set; }
         internal SlotDecoration Decoration { get; set; }
         internal double Stored, Craft, Missing, Startup;
+
+        // The number on a warning slot is the shortfall, not the stock already assigned.
+        internal SlotQuantity OrderQuantity => new(Missing > Epsilon ? Missing : Startup > Epsilon ? Startup : Stored + Craft, Amount.IsLiquid);
     }
 
     // Only Request nodes paint an item. Their resolver children paint operation symbols.

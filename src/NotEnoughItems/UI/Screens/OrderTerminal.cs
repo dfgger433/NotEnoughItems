@@ -232,8 +232,7 @@ internal sealed partial class NeiWindow
         var body = Rect.MinMaxRect(inner.x, header.yMax + 6f, inner.xMax, inner.yMax);
         if (_orderPage == OrderPage.Plan)
         {
-            OrderHeading(header, L("order.plan"));
-            DrawOrderPlanPage(body); // Cancel and Start are the only plan actions.
+            DrawOrderPlanPage(header, body); // Cancel and Start are the only plan actions.
             return;
         }
         const float backWidth = 23f;
@@ -262,13 +261,11 @@ internal sealed partial class NeiWindow
         if (_orderProduct is not { } id) { ResetOrderTerminal(); return; }
         // A compact console: increment and decrement rows straddle the slot, editor and Next button.
         float w = Mathf.Min(322f, body.width - 4f), x = body.center.x - w * .5f;
-        float y = Mathf.Max(body.y, body.center.y - 90f);
+        float y = Mathf.Max(body.y, body.center.y - 78f);
         bool liquid = _catalog.TryGetItem(id, out var item) && item.IsLiquid;
-        OrderHeading(new Rect(x, y, w, 22f), Display(id));
-        y += 24f;
         DrawSteps(y, +1);
         y += 30f;
-        ItemSlot(new Rect(x, y, 30f, 30f), id, diagram: true, interactive: false);
+        ItemSlot(new Rect(x, y, 30f, 30f), id, diagram: true, interactive: false, iconOnly: true);
         float nextWidth = Mathf.Clamp(w * .27f, 50f, 76f);
         var next = new Rect(x + w - nextWidth, y + 2f, nextWidth, 26f);
         _orderTextRect = Rect.MinMaxRect(x + 35f, y + 2f, next.xMin - 4f, y + 28f);

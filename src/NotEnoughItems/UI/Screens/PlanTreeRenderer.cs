@@ -122,18 +122,18 @@ internal sealed partial class NeiWindow
                 if (request)
                 {
                     _catalog.TryGetItem(n.Amount.ItemId, out var item);
-                    DrawItemSprite(icon, n.Amount.ItemId, item, card.Title, n.Amount.Ingredient, liquid: n.Amount.IsLiquid);
+                    DrawItemSprite(icon, n.Amount.ItemId, item, bookmark ? card.Title : "?", n.Amount.Ingredient, liquid: n.Amount.IsLiquid);
                     // Use the request frame's inner width; the icon alone is only 16px at 1x.
                     var top = SlotConditionLayout.PlanTree(frame, icon, z);
+                    bool showCondition = bookmark && card.Condition != null && card.Condition != card.Badge;
                     if (!string.IsNullOrEmpty(card.Badge))
                     {
                         var badge = top;
-                        if (card.Condition != null && card.Condition != card.Badge) badge.width *= .5f;
+                        if (showCondition) badge.width *= .5f;
                         NeiSkin.ScaledSlotValue(badge, card.Badge!, 6 * z, TextAnchor.UpperLeft);
                         top.xMin = badge.xMax;
                     }
-                    if (card.Condition is { } condition && condition != card.Badge)
-                        NeiSkin.PlanCondition(top, condition, TextAnchor.UpperRight);
+                    if (showCondition) NeiSkin.PlanCondition(top, card.Condition!, TextAnchor.UpperRight);
                     if (canvas.Folded.Contains(i)) NeiSkin.TreeFrame(new Rect(icon.x + 3*z, icon.y + 19*z, 4*z, 4*z), "plan_tree_folded", Color.white);
                     var itemHit = RecipeListLayout.VisibleHit(frame, viewport, viewport.position);
                     RegisterPlanItemTarget(itemHit, item?.BrowseId, PropertyQuery(n.Amount.Ingredient), bookmark,

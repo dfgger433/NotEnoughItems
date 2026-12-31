@@ -197,14 +197,16 @@ internal sealed partial class NeiWindow
         return result;
     }
 
-    private void DrawOrderPlanPage(Rect body)
+    private void DrawOrderPlanPage(Rect header, Rect body)
     {
         if (_orderPlan is not { } plan || _orderProduct is not { } id) { ResetOrderTerminal(); return; }
-        var slot = new Rect(body.x, body.y, 30f, 30f);
+        var slot = new Rect(header.xMax - 30f, header.y, 30f, 30f);
+        header.xMax = slot.x - 4f;
+        OrderHeading(header, L("order.plan"));
         bool liquid = _catalog.TryGetItem(id, out var item) && item.IsLiquid;
-        ItemSlot(slot, id, diagram: true, interactive: false);
-        OrderHeading(new Rect(slot.xMax + 7f, body.y, body.width - 37f, slot.height),
-            L("order.target", Display(id), new SlotQuantity(_orderQuantity, liquid).FullText));
+        var target = new SlotQuantity(_orderQuantity, liquid);
+        ItemSlot(slot, id, diagram: true, interactive: false, iconOnly: true, amount: target,
+            details: liquid ? null : L("chain.tip.quantity", target.FullText));
 
         Rect actions = new(body.x, body.yMax - 24f, body.width, 24f);
         bool complete = plan.Missing.Count == 0 && plan.Diagnostics.Count == 0 && plan.Steps.Count != 0;
@@ -214,7 +216,7 @@ internal sealed partial class NeiWindow
             !complete ? L("order.plan_incomplete") : !canStart ? L("order.preview_only") : _orderAutoMaterials ? L("order.auto_materials") : null;
         if (_shortageBookFull) reason = L("order.shortage.no_capacity") + (reason == null ? "" : "\n" + reason);
         float noteHeight = reason == null ? 0f : Mathf.Min(Mathf.Max(44f, body.height * .33f), NeiSkin.OptionsNoteHeight(reason, body.width) + 4f);
-        var preview = Rect.MinMaxRect(body.x, slot.yMax + 5f, body.xMax, actions.yMin - noteHeight - 4f);
+        var preview = Rect.MinMaxRect(body.x, body.y, body.xMax, actions.yMin - noteHeight - 4f);
         if (preview.height > 12f) DrawPlanPreview(preview, _orderPreview, plan);
         if (reason != null) NeiSkin.OptionsNote(new Rect(body.x, preview.yMax + 2f, body.width, noteHeight), reason);
 

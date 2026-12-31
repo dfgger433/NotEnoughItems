@@ -24,7 +24,7 @@
     <Compile Include="$(NeiSourceDir)Catalog/NeiSearch.cs;$(NeiSourceDir)UI/Layout/NeiLayout.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.cs;$(NeiSourceDir)Bookmarks/BookmarkChainDrag.cs;$(NeiSourceDir)UI/Styling/NeiAssets.cs;$(NeiSourceDir)UI/Styling/ModernityFrames.cs;$(NeiSourceDir)Input/DragInputPolicy.cs;$(NeiSourceDir)Integrations/CheatPermission.cs;$(NeiSourceDir)Input/TabFocusPolicy.cs;$(NeiSourceDir)Input/TextFocusHandoff.cs;$(NeiSourceDir)Input/CloseLayerPolicy.cs" />
     <Compile Include="ButtonVisualTests.cs;$(NeiSourceDir)UI/Styling/ButtonVisual.cs;$(NeiSourceDir)UI/Styling/ButtonSlicePixels.cs" />
     <Compile Include="$(NeiSourceDir)UI/Layout/SlotConditionLayout.cs" />
-    <Compile Include="$(NeiSourceDir)UI/Layout/OrderTerminalLayout.cs;$(NeiSourceDir)UI/Layout/TerminalScrollGeometry.cs;PlanScrollTests.cs" />
+    <Compile Include="$(NeiSourceDir)UI/Layout/OrderTerminalLayout.cs;$(NeiSourceDir)UI/Layout/TerminalScrollGeometry.cs;$(NeiSourceDir)UI/Layout/PlanMaterialLayout.cs;PlanScrollTests.cs" />
     <Compile Include="OrderShortageBookmarkTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Shortages.cs" />
     <Compile Include="MissingBookmarkTests.cs" />
     <Compile Include="$(NeiSourceDir)Bookmarks/BookmarkItemData.cs" />

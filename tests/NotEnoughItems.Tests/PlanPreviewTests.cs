@@ -16,6 +16,7 @@ internal static class PlanPreviewTests
     private static string Role(object row) => Prop<object>(row, "Role").ToString()!;
     private static int Parent(object node) => Prop<int>(node, "Parent");
     private static double Units(object node) => Prop<double>(node, "Quantity");
+    private static string OrderCount(object row) => Prop<string>(Prop<object>(row, "OrderQuantity"), "FullText");
     private static double Count(object row, string field) => (double)row.GetType().GetField(field, Instance)!.GetValue(row)!;
     private static Array Of(string type, params object[] values)
     {
@@ -69,6 +70,7 @@ internal static class PlanPreviewTests
         var materials = Rows(partial, "Materials");
         ingot = materials.Single(row => Id(row) == "item:ingot");
         Check(Count(ingot, "Stored") == 1 && Count(ingot, "Craft") == 3, "One carried ingot and one three-ingot batch share a single cell.");
+        Check(OrderCount(ingot) == "4", "An unblocked order slot shows its combined stock and production.");
         Check(Id(materials[0]) == "item:ore" && Count(materials[0], "Missing") == 2, "Missing ore is shown first.");
         var nodes = Rows(partial, "Nodes");
         var linked = nodes.Single(n => Prop<int>(n, "Step") == 1);
@@ -89,6 +91,15 @@ internal static class PlanPreviewTests
         Check(Count(Rows(preview, "Materials").Single(), "Missing") == 5 && missingNodes.Length == 2 &&
             Prop<object>(missingNodes[0], "Alert").ToString() == "Missing" && Role(missingNodes[1]) == "Missing" && Units(missingNodes[1]) == 5,
             "A missing target with no recipe still has an explicit missing operation.");
+
+        var water = New("BookmarkChainBalanceAmount", "liquid:water", 500d, 500d, 300d, true, false, null, -1, 0d);
+        var liquid = New("PlanPreviewModel+Material", water);
+        void Set(string field, double count) => liquid.GetType().GetField(field, Instance)!.SetValue(liquid, count);
+        Set("Stored", 300);
+        Set("Startup", 50);
+        Check(OrderCount(liquid) == "50mL", "A startup warning shows the starting supply, with liquid units.");
+        Set("Missing", 150);
+        Check(OrderCount(liquid) == "150mL", "An external shortage takes precedence over startup and stock in a single slot.");
 
         var producedPart = Amount("item:part", 1);
         var partRaw = Amount("item:raw", 2);

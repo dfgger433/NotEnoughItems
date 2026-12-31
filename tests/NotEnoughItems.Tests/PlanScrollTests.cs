@@ -29,7 +29,27 @@ internal static class PlanScrollTests
             var nextRow = RecipeListLayout.VisibleHit(new Rect(0, 66 - offset, cards.width, 64), cards, cards.position);
             if (oldRow != default || !nextRow.Contains(cards.position + new Vector2(2, 2)) || nextRow.Overlaps(bar.Hit))
                 throw new InvalidOperationException("After a scroll, only the new visible card should receive the middle-click, never the scrollbar.");
+
+            var grid = new PlanMaterialLayout(cards.width, scale, bookmark: false);
+            var first = grid.Cell(0, 0);
+            var last = grid.Cell(grid.Columns - 1, 0);
+            if (grid.Columns <= 3 || first.width != first.height || last.xMax > cards.width ||
+                first.Overlaps(grid.Cell(1, 0)) || grid.Cell(grid.Columns, grid.Pitch) != first)
+                throw new InvalidOperationException("Order icons must form a compact square grid and wrap after the last full slot.");
+            Near(grid.Height(grid.Columns + 1), 2 * grid.Pitch);
+            var clipped = RecipeListLayout.VisibleHit(grid.Cell(grid.Columns - 1, 5), cards, cards.position);
+            Near(clipped.y, cards.y);
+            Near(clipped.height, first.height - 5);
+            if (clipped.Overlaps(bar.Hit) || RecipeListLayout.VisibleHit(grid.Cell(0, grid.Pitch), cards, cards.position) != default)
+                throw new InvalidOperationException("Order hover targets must exclude the scrollbar and scrolled-out rows.");
         }
+
+        var bookmarks = new PlanMaterialLayout(320, 1, bookmark: true);
+        if (bookmarks.Columns != 2 || bookmarks.Cell(0, 0) != new Rect(0, 0, 158, 64))
+            throw new InvalidOperationException("Saved plans keep the wide material cards.");
+        var narrow = new PlanMaterialLayout(20, 2, bookmark: false);
+        if (narrow.Columns != 1 || narrow.Cell(0, 0) != new Rect(0, 0, 20, 20))
+            throw new InvalidOperationException("A narrow order viewport must still fit one complete icon.");
 
         var recipe = new RecipePanelLayout(new Rect(20f, 30f, 114f, 160f));
         var recipeClip = RecipePanelLayout.ScrollClip(recipe.Content);

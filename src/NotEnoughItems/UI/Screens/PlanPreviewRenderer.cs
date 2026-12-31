@@ -191,10 +191,9 @@ internal sealed partial class NeiWindow
 
         // The plan uses its own panel scale; leave space for the terminal thumb, not a Unity skin scrollbar.
         float unit = Mathf.Min(2f, viewport.width / 40f, viewport.height / 22f);
-        float width = viewport.width - TerminalScrollGeometry.LaneWidth * unit, slot = Mathf.Clamp(29 * IconScale, 23, 44);
-        int cols = Math.Max(1, Math.Min(3, (int)(width / (107 + slot))));
-        float cellWidth = width / cols, pitch = Math.Max(66, slot + 9);
-        var scroll = new TerminalScrollGeometry(viewport, ((state.VisibleMaterials.Length + cols - 1) / cols) * pitch, unit);
+        float width = viewport.width - TerminalScrollGeometry.LaneWidth * unit;
+        var layout = new PlanMaterialLayout(width, IconScale, bookmark);
+        var scroll = new TerminalScrollGeometry(viewport, layout.Height(state.VisibleMaterials.Length), unit);
         var visible = new Rect(viewport.x, viewport.y, width, viewport.height);
         var e = Event.current;
         if (e.type == EventType.MouseDown && e.button == 2 && visible.Contains(e.mousePosition))
@@ -205,43 +204,29 @@ internal sealed partial class NeiWindow
             else if (e.type == EventType.MouseUp && e.button == 2) { state.Panning = false; e.Use(); }
             else if (e.type == EventType.Repaint && !Input.GetMouseButton(2)) state.Panning = false;
         }
-        DrawPlanScrollbar(viewport, scroll, pitch, state);
+        DrawPlanScrollbar(viewport, scroll, layout.Pitch, state);
         GUI.BeginGroup(visible);
         string? lookup = null;
         bool usage = false;
         try
         {
-            int start = Math.Max(0, (int)(state.Scroll.y / pitch) * cols);
-            int end = Math.Min(state.VisibleMaterials.Length, Mathf.CeilToInt((state.Scroll.y + visible.height) / pitch) * cols);
+            int start = Math.Max(0, (int)(state.Scroll.y / layout.Pitch) * layout.Columns);
+            int end = Math.Min(state.VisibleMaterials.Length, Mathf.CeilToInt((state.Scroll.y + visible.height) / layout.Pitch) * layout.Columns);
             for (int i = start; i < end; i++)
             {
-                var card = state.Materials[state.VisibleMaterials[i]];
-                var rect = new Rect((i % cols) * cellWidth, (i / cols) * pitch - state.Scroll.y, cellWidth - 2, pitch - 2);
-                NeiSkin.RecipeBar(rect);
-                if (card.Alert is BookmarkSlotAlert.Missing or BookmarkSlotAlert.BlockedUpstream)
-                    NeiSkin.BookmarkTint(rect, card.Alert == BookmarkSlotAlert.Missing ? BookmarkShortageTint : BookmarkUpstreamTint);
-                var icon = new Rect(rect.xMax - slot - 3, rect.center.y - slot / 2, slot, slot);
-                float textWidth = icon.x - rect.x - 6;
-                if (card.Condition is { } condition)
-                {
-                    (icon, var caption) = SlotConditionLayout.PlanMaterial(rect, slot);
-                    textWidth = Mathf.Min(caption.x, icon.x) - rect.x - 6;
-                    NeiSkin.PlanCondition(caption, condition, TextAnchor.LowerCenter);
-                }
+                int index = state.VisibleMaterials[i];
+                var card = state.Materials[index];
+                var rect = layout.Cell(i, state.Scroll.y);
+                var icon = bookmark ? DrawBookmarkMaterialCard(rect, layout.Slot, card) : rect;
                 var amount = card.Amount;
                 NeiSkin.RecipeSlot(icon);
                 if (ChainSlotTint(card.Alert) is { } tint) NeiSkin.BookmarkTint(icon, tint);
                 NeiSkin.SlotAlert(icon, card.Alert);
                 bool concrete = _catalog.TryGetItem(amount.ItemId, out var item);
-                DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, card.Title,
+                DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, bookmark ? card.Title : "?",
                     amount.Ingredient, liquid: amount.IsLiquid);
-                if (!string.IsNullOrEmpty(card.Badge)) NeiSkin.SlotLabels(icon, null, alert: card.Alert, corner: card.Badge);
-                float y = rect.center.y - (card.Lines.Length + 1) * 7.5f;
-                NeiSkin.Label(new Rect(rect.x + 4, y, textWidth, 16), card.Title);
-                for (int line = 0; line < card.Lines.Length; line++)
-                    NeiSkin.Label(new Rect(rect.x + 4, y + (line + 1) * 15, textWidth, 16), card.Lines[line],
-                        color: line == 0 && card.Alert == BookmarkSlotAlert.Missing ? ShortageAccentInk :
-                            line == 0 && card.Alert == BookmarkSlotAlert.BlockedUpstream ? UpstreamAccentInk : null);
+                if (!bookmark || !string.IsNullOrEmpty(card.Badge))
+                    NeiSkin.SlotLabels(icon, null, bookmark ? null : state.Model.Materials[index].OrderQuantity, card.Alert, card.Badge);
                 var hit = RecipeListLayout.VisibleHit(rect, visible, visible.position);
                 if (e.type == EventType.Repaint)
                     RegisterPlanItemTarget(hit, item?.BrowseId, PropertyQuery(amount.Ingredient), bookmark, amount.IsRequirement ? null : amount.ItemId);
@@ -254,6 +239,28 @@ internal sealed partial class NeiWindow
         }
         finally { GUI.EndGroup(); }
         if (lookup != null) Lookup(lookup, usage);
+    }
+
+    private static Rect DrawBookmarkMaterialCard(Rect rect, float slot, PlanCard card)
+    {
+        NeiSkin.RecipeBar(rect);
+        if (card.Alert is BookmarkSlotAlert.Missing or BookmarkSlotAlert.BlockedUpstream)
+            NeiSkin.BookmarkTint(rect, card.Alert == BookmarkSlotAlert.Missing ? BookmarkShortageTint : BookmarkUpstreamTint);
+        var icon = new Rect(rect.xMax - slot - 3, rect.center.y - slot / 2, slot, slot);
+        float textWidth = icon.x - rect.x - 6;
+        if (card.Condition is { } condition)
+        {
+            (icon, var caption) = SlotConditionLayout.PlanMaterial(rect, slot);
+            textWidth = Mathf.Min(caption.x, icon.x) - rect.x - 6;
+            NeiSkin.PlanCondition(caption, condition, TextAnchor.LowerCenter);
+        }
+        float y = rect.center.y - (card.Lines.Length + 1) * 7.5f;
+        NeiSkin.Label(new Rect(rect.x + 4, y, textWidth, 16), card.Title);
+        for (int line = 0; line < card.Lines.Length; line++)
+            NeiSkin.Label(new Rect(rect.x + 4, y + (line + 1) * 15, textWidth, 16), card.Lines[line],
+                color: line == 0 && card.Alert == BookmarkSlotAlert.Missing ? ShortageAccentInk :
+                    line == 0 && card.Alert == BookmarkSlotAlert.BlockedUpstream ? UpstreamAccentInk : null);
+        return icon;
     }
 
     private void HoverPlanItem(Rect hit, PlanCard card, CatalogItem? item)
