@@ -967,6 +967,22 @@ internal static class NeiSkin
             copyIdEnabled, copyCategoryEnabled, copyModEnabled, scrollOffset);
     }
 
+    internal static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow, float MaxScroll) PlanTooltip(
+        Vector2 anchor, Rect hit, Vector2 guiSize, string title, NativeTooltip.Content content, bool interactive, float scrollOffset)
+    {
+        var name = TooltipText.Format(string.IsNullOrWhiteSpace(title) ? content.Name : title, "FFFFFF");
+        // Keep the plan quantities/conditions above the (potentially long) native description.
+        // Format the sections separately so a dangling game color cannot bleed into the plan.
+        var note = TooltipText.Format(content.Note ?? string.Empty, "B8B8B8");
+        var description = TooltipText.Format(content.Description, "B8B8B8");
+        string gap = note.Plain.Length > 0 && description.Plain.Length > 0 ? "\n" : string.Empty;
+        string body = note.Rich + gap + description.Rich;
+        return DrawTooltip(anchor, guiSize, "<color=#FFFFFFFF>" + name.Rich + "</color>",
+            body.Length == 0 ? null : "<color=#B8B8B8FF>" + body + "</color>",
+            name.Shadow, note.Shadow + gap + description.Shadow, content, interactive, interactive, interactive,
+            scrollOffset, hit);
+    }
+
     internal static float ItemDescription(Rect viewport, string rich, string shadow, float textHeight, float scrollOffset, bool interactive)
     {
         float maxScroll = TooltipPlacement.TextScrollLimit(textHeight, viewport.height);
@@ -1000,14 +1016,14 @@ internal static class NeiSkin
     private static (Rect Box, Rect IdRow, Rect CategoryRow, Rect ModRow, float MaxScroll) DrawTooltip(
         Vector2 mousePosition, Vector2 guiSize, string text, string? subtitle, string? titleShadow, string? bodyShadow,
         NativeTooltip.Content? item, bool copyIdEnabled = false, bool copyCategoryEnabled = false,
-        bool copyModEnabled = false, float scrollOffset = 0f)
+        bool copyModEnabled = false, float scrollOffset = 0f, Rect? planHit = null)
     {
         if (Event.current.type != EventType.Repaint || string.IsNullOrEmpty(text))
             return default;
 
         const float margin = 4f;
-        const float pad = 7f;
-        const float gap = 3f;
+        float pad = planHit.HasValue ? 6f : 7f;
+        float gap = planHit.HasValue ? 2f : 3f;
         // The caller owns the GUI scale and logical screen size. Do not use
         // ScreenToGUIPoint: desktop/window offsets do not describe this viewport.
         var viewport = new Rect(margin, margin, guiSize.x - 2 * margin, guiSize.y - 2 * margin);
@@ -1028,7 +1044,18 @@ internal static class NeiSkin
         wanted = Mathf.Max(Mathf.Max(wanted, FooterWidth(item?.CategoryText)),
             Mathf.Max(FooterWidth(item?.IdText), FooterWidth(item?.ModText)));
 
-        float width = Mathf.Min(Mathf.Clamp(Mathf.Ceil(wanted) + 2 * pad, 58f, 380f), viewport.width);
+        float width = Mathf.Ceil(wanted) + 2 * pad;
+        if (planHit is { } hit)
+        {
+            // Wrap before placement: even a full-height, scrollable popup must leave the cursor clear.
+            float besideSlot = Mathf.Max(viewport.xMax - Mathf.Max(hit.xMax + 3f, mousePosition.x + 12f),
+                Mathf.Min(hit.xMin - 3f, mousePosition.x - 12f) - viewport.xMin);
+            float besideMouse = Mathf.Max(viewport.xMax - mousePosition.x, mousePosition.x - viewport.xMin) - 12f;
+            width = Mathf.Min(Mathf.Clamp(width, 32f, 336f),
+                Mathf.Floor(besideSlot >= 160f ? besideSlot : besideMouse));
+            if (width <= 2 * pad) return default;
+        }
+        else width = Mathf.Min(Mathf.Clamp(width, 58f, 380f), viewport.width);
         float textWidth = width - 2 * pad;
         float titleHeight, detailHeight;
         if (titleShadow != null && bodyShadow != null)
@@ -1042,13 +1069,16 @@ internal static class NeiSkin
             detailHeight = hasDetail ? Mathf.Ceil(detailStyle.CalcHeight(detail, textWidth)) : 0f;
         }
         var (idHeight, categoryHeight, modHeight) = ItemFooterHeights(item, textWidth);
-        const float footerGap = 6f;
+        float footerGap = planHit.HasValue ? 3f : 6f;
         categoryHeight = Mathf.Min(categoryHeight, Mathf.Max(0f, viewport.height - 2 * pad - footerGap - titleHeight - idHeight - modHeight));
         float footerHeight = idHeight + categoryHeight + modHeight;
         float footerSpace = footerHeight > 0f ? footerHeight + footerGap : 0f;
         float height = titleHeight + (hasDetail ? gap + detailHeight : 0f) + 2 * pad + footerSpace;
-        var box = TooltipPlacement.AtPointer(mousePosition, new Vector2(width, height), viewport);
-        TooltipBox(box);
+        var size = new Vector2(width, height);
+        var box = planHit is { } source ? PlanTooltipBounds(mousePosition, source, size, viewport) :
+            TooltipPlacement.AtPointer(mousePosition, size, viewport);
+        if (planHit.HasValue) PlanTooltipBox(box);
+        else TooltipBox(box);
 
         float titleY = box.y + pad;
         float textBottom = box.yMax - pad - footerSpace;
@@ -1086,6 +1116,43 @@ internal static class NeiSkin
             styles.TooltipFooterContent.text = value;
             return styles.TooltipFooter.CalcSize(styles.TooltipFooterContent).x;
         }
+    }
+
+    private static Rect PlanTooltipBounds(Vector2 mouse, Rect source, Vector2 size, Rect viewport)
+    {
+        float width = size.x, height = Mathf.Min(size.y, viewport.height);
+        float right = Mathf.Max(source.xMax + 3f, mouse.x + 12f);
+        float left = Mathf.Min(source.xMin - 3f, mouse.x - 12f);
+        float x = right + width <= viewport.xMax ? right : left - width;
+        float y = mouse.y - 12f;
+        // Wide list rows can be closer above/below the cursor than at either end.
+        if (x < viewport.xMin || x > viewport.xMax - width || x > mouse.x + 48f || x + width < mouse.x - 48f)
+        {
+            x = mouse.x + 12f + width <= viewport.xMax ? mouse.x + 12f : mouse.x - 12f - width;
+            if (source.yMax + 3f + height <= viewport.yMax) y = source.yMax + 3f;
+            else if (source.yMin - 3f - height >= viewport.yMin) y = source.yMin - 3f - height;
+            else if (right + width <= viewport.xMax) x = right;
+            else if (left - width >= viewport.xMin) x = left - width;
+        }
+        return new Rect(Mathf.Clamp(Mathf.Round(x), viewport.xMin, viewport.xMax - width),
+            Mathf.Clamp(Mathf.Round(y), viewport.yMin, viewport.yMax - height), width, height);
+    }
+
+    private static void PlanTooltipBox(Rect box)
+    {
+        // Square, stepped corners and an inset violet keyline, independent of the regular resource pack.
+        float pixel = Mathf.Max(1f, Mathf.Round(GUI.matrix.m00)) / Mathf.Max(.01f, GUI.matrix.m00);
+        var ink = new Color32(16, 0, 23, 246);
+        Fill(new Rect(box.x, box.y + pixel, box.width, box.height - 2 * pixel), ink);
+        Fill(new Rect(box.x + pixel, box.y, box.width - 2 * pixel, pixel), ink);
+        Fill(new Rect(box.x + pixel, box.yMax - pixel, box.width - 2 * pixel, pixel), ink);
+        float middle = box.height - 4 * pixel;
+        var light = Rgb(0x5420A2);
+        var dark = Rgb(0x2C1056);
+        Fill(new Rect(box.x + pixel, box.y + pixel, box.width - 2 * pixel, pixel), light);
+        Fill(new Rect(box.x + pixel, box.yMax - 2 * pixel, box.width - 2 * pixel, pixel), dark);
+        Fill(new Rect(box.x + pixel, box.y + 2 * pixel, pixel, middle), light);
+        Fill(new Rect(box.xMax - 2 * pixel, box.y + 2 * pixel, pixel, middle), dark);
     }
 
     internal static (float Id, float Category, float Mod) ItemFooterHeights(NativeTooltip.Content? item, float width) =>
