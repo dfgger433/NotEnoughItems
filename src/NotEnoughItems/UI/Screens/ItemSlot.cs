@@ -130,7 +130,8 @@ internal sealed partial class NeiWindow
         }
         details = ConditionDetails(details, input);
         return PlanTooltip.Customize(title, details ?? string.Empty, null, 0, id, recipe.Id,
-            input.IsCatalyst ? "tool" : "input", amount ?? input.Amount, 0, 0, 0, 0, input.IsLiquid, index);
+            input.IsCatalyst ? "tool" : "input", amount ?? input.Amount, 0, 0, 0, 0, input.IsLiquid, index,
+            isCatalyst: input.IsCatalyst, isRequirement: input.MatchesAny);
     }
 
     private readonly Dictionary<RecipeIngredient, IReadOnlyList<CatalogItem>> _requirementPreviews = new();

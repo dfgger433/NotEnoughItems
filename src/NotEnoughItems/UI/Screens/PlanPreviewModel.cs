@@ -70,7 +70,7 @@ internal sealed class PlanPreviewModel
         Nodes = BuildForest(plan, Status);
     }
 
-    private static IReadOnlyList<Material> Summarize(BookmarkChainBalanceResult plan)
+    internal static IReadOnlyList<Material> Summarize(BookmarkChainBalanceResult plan)
     {
         var buckets = new Dictionary<(string Id, bool Liquid, bool Requirement, bool Catalyst), Material>();
         var assignedTools = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

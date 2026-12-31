@@ -4,6 +4,18 @@
 
 ---
 
+## 0.18.0
+
+### English
+
+- Mods can now open the recipe chooser before quantity selection. The suggested quantity survives pattern encoding, and manual-only patterns stay restricted.
+- Order previews now expose rejection reasons, the terminal material list, allocations and diagnostics. Tooltip callbacks identify tools, requirements, batches and related steps.
+
+### 中文
+
+- 其他模组可在下单时让玩家先选配方，编码样板后保留建议数量。「仅手动」样板仍不可下单。
+- 下单预览可读取失败原因、终端物料清单、材料流向和诊断详情。悬停提示可识别工具、通用需求、批数和关联步骤。
+
 ## 0.17.2
 
 ### English

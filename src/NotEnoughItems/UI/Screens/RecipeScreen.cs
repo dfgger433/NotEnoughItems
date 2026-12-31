@@ -29,6 +29,11 @@ internal sealed partial class NeiWindow
     private void DrawInspector(RecipePanelLayout panel)
     {
         if (panel.TabsPerPage == 0) return;
+        if (_showOrderChoiceHint && SameId(_awaitingOrderPattern, _item) && _item != null && !_usage)
+        {
+            _showOrderChoiceHint = false;
+            Status(L("order.choose_pattern", Display(_item), KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)));
+        }
         var e = Event.current;
         if (e.type == EventType.MouseDown && e.button is 1 or 3 && panel.MethodTitle.Contains(e.mousePosition))
         {

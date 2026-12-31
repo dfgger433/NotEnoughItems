@@ -16,7 +16,7 @@ internal static class PlanTooltipApiTests
         (string Title, string Details) Hover(string? id = target) =>
             ((string, string))customize.Invoke(null, ["Water", "Base", id, id == null ? 0 : 3,
                 "liquid:water", id == null ? null : "wash", id == null ? "material" : "missing",
-                15.5, 2.5, 3d, 10d, 1d, true, -1])!;
+                15.5, 2.5, 3d, 10d, 1d, true, -1, id == null ? -1 : 4, 7L, false, true])!;
 
         var calls = new List<string>();
         PlanTooltipContext? recipe = null, order = null;
@@ -57,14 +57,15 @@ internal static class PlanTooltipApiTests
                 "Bookmark plans run recipe providers only, in stable order despite replacement, null or exception.");
             calls.Clear();
             var slot = ((string, string))customize.Invoke(null, ["Saw", "-5%", null, 0, "item:saw", "cut", "tool",
-                1d, 0d, 0d, 0d, 0d, false, 2])!;
+                1d, 0d, 0d, 0d, 0d, false, 2, -1, 0L, true, false])!;
             Check(slot == ("Saw (mL)", "-5%\nExtra") && order == null &&
-                recipe is { SlotIndex: 2, Role: "tool", RecipeId: "cut", Details: "-5%" },
+                recipe is { SlotIndex: 2, Role: "tool", RecipeId: "cut", Details: "-5%", IsCatalyst: true, EntryIndex: -1 },
                 "Recipe tools expose the exact input slot and durability only to recipe providers.");
             calls.Clear();
             Check(Hover() == ("Order", "Check stock") && calls.SequenceEqual(["recipe", "broken", "other", "order"]) &&
                 order is { TargetId: target, TargetQuantity: 3, ItemId: "liquid:water", RecipeId: "wash", Role: "missing",
                     Quantity: 15.5, Stored: 2.5, Craft: 3, Missing: 10, Startup: 1, IsLiquid: true,
+                    EntryIndex: 4, Batches: 7, IsCatalyst: false, IsRequirement: true,
                     Title: "Water (mL)", Details: "Base\nExtra" } && recipe is { Title: "Water", Details: "Base" } &&
                 typeof(PlanTooltipContext).GetProperties().All(property => !property.CanWrite),
                 "Order providers receive the composed text and immutable quantities, without changing prior snapshots.");

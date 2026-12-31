@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace NotEnoughItems;
 
+internal enum OrderRequestPage { Review, Quantity, Interactive }
+
 /// <summary>Order terminal integration for other mods. Call on Unity's main thread.</summary>
 public static class OrderApi
 {
@@ -43,7 +45,23 @@ public static class OrderApi
     /// <param name="quantity">Requested new units, or mL for liquids.</param>
     /// <returns>Null for unavailable service, invalid input, unresolved or manual-only pattern. Incomplete plans include shortages.</returns>
     public static OrderPlan? PreviewOrder(string? outputId, int quantity) =>
-        Validate(outputId, quantity, out var id) == null ? Window?.PreviewOrder(id, quantity) : null;
+        TryPreviewOrder(outputId, quantity, out var plan, out _) ? plan : null;
+
+    /// <summary>Previews an encoded order without changing the UI, even while another draft is open.</summary>
+    /// <param name="outputId">Typed output browse ID.</param>
+    /// <param name="quantity">New units or mL requested.</param>
+    /// <param name="plan">A detached review on success, otherwise null.</param>
+    /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
+    /// <returns>True if a plan could be calculated. Check its StartBlock separately.</returns>
+    public static bool TryPreviewOrder(string? outputId, int quantity, out OrderPlan? plan, out string? reason)
+    {
+        plan = null;
+        reason = Validate(outputId, quantity, out var id);
+        if (reason != null) return false;
+        if (Window is not { } window) { reason = "unavailable"; return false; }
+        plan = window.PreviewOrder(id, quantity, out reason);
+        return plan != null;
+    }
 
     /// <summary>Registers or replaces a tooltip provider for order plans only, after recipe providers.</summary>
     /// <param name="source">Stable provider ID, compared case-insensitively and independent of RecipeApi.</param>
@@ -56,6 +74,20 @@ public static class OrderApi
     /// <param name="source">Provider ID passed to <see cref="RegisterPlanTooltip"/>.</param>
     /// <returns>True if a provider was removed.</returns>
     public static bool RemovePlanTooltip(string source) => PlanTooltip.Orders.Remove(source);
+
+    /// <summary>Opens interactive ordering with one unit, allowing the player to encode a pattern first.</summary>
+    /// <param name="outputId">Typed output browse ID.</param>
+    /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
+    /// <returns>True if the quantity editor or recipe chooser opened.</returns>
+    public static bool TryOpenOrder(string? outputId, out string? reason) => TryOpenOrder(outputId, 1, out reason);
+
+    /// <summary>Opens the quantity editor or, for missing or stale patterns, the player's recipe chooser.</summary>
+    /// <param name="outputId">Typed output browse ID, not a recipe or requirement ID.</param>
+    /// <param name="initialQuantity">Suggested units or mL, retained when the player encodes the selected product.</param>
+    /// <param name="reason">Null on success; otherwise a rejection code such as manual_only or no_producer.</param>
+    /// <returns>True if the UI opened. Does not save a pattern, preview a plan or start crafting.</returns>
+    public static bool TryOpenOrder(string? outputId, int initialQuantity, out string? reason) =>
+        Open(outputId, initialQuantity, OrderRequestPage.Interactive, out reason);
 
     /// <summary>Opens the quantity selector with one output unit selected.</summary>
     /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
@@ -70,7 +102,7 @@ public static class OrderApi
     /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
     /// <returns>True if the selector opened, not an authorization to craft.</returns>
     public static bool TryOpenOrderQuantity(string? outputId, int initialQuantity, out string? reason) =>
-        TryOpenOrder(outputId, initialQuantity, chooseQuantity: true, out reason);
+        Open(outputId, initialQuantity, OrderRequestPage.Quantity, out reason);
 
     /// <summary>Opens the normal plan page for player review. Does not start crafting.</summary>
     /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
@@ -78,9 +110,9 @@ public static class OrderApi
     /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
     /// <returns>True if the review page opened, even when materials are missing.</returns>
     public static bool TryRequestOrder(string? outputId, int quantity, out string? reason) =>
-        TryOpenOrder(outputId, quantity, chooseQuantity: false, out reason);
+        Open(outputId, quantity, OrderRequestPage.Review, out reason);
 
-    private static bool TryOpenOrder(string? outputId, int quantity, bool chooseQuantity, out string? reason)
+    private static bool Open(string? outputId, int quantity, OrderRequestPage page, out string? reason)
     {
         reason = Validate(outputId, quantity, out var id);
         if (reason != null) return false;
@@ -89,7 +121,7 @@ public static class OrderApi
         _requesting = true;
         try
         {
-            reason = _requestBlock!() ?? window.RequestOrder(id, quantity, chooseQuantity);
+            reason = _requestBlock!() ?? window.RequestOrder(id, quantity, page);
             return reason == null;
         }
         finally { _requesting = false; }
@@ -111,10 +143,10 @@ public static class OrderApi
     /// <summary>A pattern execution ended, including partial, stopped and failed jobs.</summary>
     public static event Action<OrderExecution>? OrderFinished;
 
-    internal static void Previewed(string id, int quantity, BookmarkChainBalanceResult plan, string? block, bool autoMaterials)
+    internal static void Previewed(string id, int quantity, BookmarkChainBalanceResult plan, string? block, bool autoMaterials, int blockedEntry)
     {
         if (OrderPreviewed is not { } handlers) return;
-        var snapshot = new OrderPlan(id, quantity, plan, block, autoMaterials);
+        var snapshot = new OrderPlan(id, quantity, plan, block, autoMaterials, blockedEntry);
         Notify(handlers, handler => handler(snapshot));
     }
 

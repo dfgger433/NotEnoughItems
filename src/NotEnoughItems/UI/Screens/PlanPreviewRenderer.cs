@@ -324,7 +324,8 @@ internal sealed partial class NeiWindow
     {
         var tip = PlanTooltip.Customize(card.Title, PlanDetails(card), bookmark ? null : _orderProduct,
             bookmark ? 0 : _orderQuantity, card.Amount.ItemId, row.RecipeId, "material", row.Stored + row.Craft + row.Missing,
-            row.Stored, row.Craft, row.Missing, row.Startup, card.Amount.IsLiquid);
+            row.Stored, row.Craft, row.Missing, row.Startup, card.Amount.IsLiquid, batches: row.Batches,
+            isCatalyst: card.Amount.IsCatalyst, isRequirement: card.Amount.IsRequirement);
         PlanHover(hit, tip.Title, tip.Details, item, card.Amount.Ingredient, null);
     }
 
@@ -338,8 +339,8 @@ internal sealed partial class NeiWindow
         var node = nodes[index];
         var request = node.Role == PlanPreviewModel.Kind.Request ? node : nodes[node.Parent];
         var step = node.Step >= 0 ? node.Step : request.Parent >= 0 ? nodes[request.Parent].Step : -1;
-        string? recipe = step >= 0 ? state.Model.Status.ForEntry(step)?.Step.Recipe.Id :
-            bookmark ? null : _orderPatterns.Find(card.Amount.ItemId)?.RecipeId;
+        var related = step >= 0 ? state.Model.Status.ForEntry(step)?.Step : null;
+        string? recipe = related?.Recipe.Id ?? (bookmark ? null : OrderResultRecipeId(card.Amount.ItemId));
         string role = node.Role switch
         {
             PlanPreviewModel.Kind.Craft => "craft",
@@ -351,7 +352,8 @@ internal sealed partial class NeiWindow
         if (node == request && node.HasChildren)
             details += "\n" + L(state.Canvas.Folded.Contains(index) ? "plan.view.expand" : "plan.view.collapse");
         var tip = PlanTooltip.Customize(card.Title, details, bookmark ? null : _orderProduct, bookmark ? 0 : _orderQuantity,
-            card.Amount.ItemId, recipe, role, node.Quantity, request.Stored, request.Craft, request.Missing, 0, card.Amount.IsLiquid);
+            card.Amount.ItemId, recipe, role, node.Quantity, request.Stored, request.Craft, request.Missing, 0, card.Amount.IsLiquid,
+            entryIndex: step, batches: related?.Batches ?? 0, isCatalyst: card.Amount.IsCatalyst, isRequirement: card.Amount.IsRequirement);
         _catalog.TryGetItem(card.Amount.ItemId, out var item);
         PlanHover(hit, tip.Title, tip.Details, node == request ? item : null, node == request ? card.Amount.Ingredient : null, null);
     }

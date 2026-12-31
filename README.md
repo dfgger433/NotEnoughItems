@@ -171,7 +171,7 @@ Together 联机**刷取物品和液体**需要房主和使用该功能的客户�
 
 ## 下单模式 API
 
-从 0.10.0 起，其他 BepInEx Mod 可通过 `NotEnoughItems.OrderApi` 查询已编码样板、预览步骤和缺料、请求打开订单确认页，或订阅预览、取消和制作结果事件。从 0.11.0 起，还可用 `TryOpenOrderQuantity` 打开「选择数量」页，预填数量让玩家修改。**下单请求不会自动开工**，玩家点击「开始」后仍会重新核对库存与配方。见[调用示例及可选依赖接入](<docs/ORDER_API.md>)。
+其他 BepInEx Mod 可通过 `NotEnoughItems.OrderApi` 查询样板、预览计划或订阅订单事件。0.18.0 起，`TryOpenOrder` 可让玩家先选配方、编码样板，再修改建议数量；`TryPreviewOrder` 可读取终端物料清单、步骤间的材料流向或预览失败原因。两者都遵守「仅手动」限制。只接受已编码样板时，仍用 `TryOpenOrderQuantity` 打开数量页，或用 `TryRequestOrder` 查看计划。**下单请求不会自动开工**，玩家点击「开始」后仍会重新核对库存与配方。见[调用示例及可选依赖接入](<docs/ORDER_API.md>)。
 
 ## R 键配方展示 API
 

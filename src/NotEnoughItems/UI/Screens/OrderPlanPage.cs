@@ -29,30 +29,42 @@ internal sealed partial class NeiWindow
     internal IReadOnlyList<OrderPattern> GetOrderPatterns() => Array.AsReadOnly(
         QueryPatterns.Patterns.Select(pattern => new OrderPattern(pattern, _catalog)).ToArray());
 
-    internal OrderPlan? PreviewOrder(string id, int quantity)
+    private string? PatternBlock(RecipePattern? pattern) => pattern == null ? "missing_pattern" :
+        pattern.ManualOnly ? "manual_only" : pattern.Resolve(_catalog) == null ? "unresolved_pattern" : null;
+
+    internal OrderPlan? PreviewOrder(string id, int quantity, out string? reason)
     {
         var library = QueryPatterns;
-        if (library.FindAutomatic(id) is not { } pattern || pattern.Resolve(_catalog) == null) return null;
+        var pattern = library.Find(id);
+        reason = PatternBlock(pattern);
+        if (reason != null || pattern == null) return null;
         var review = BuildOrderPlan(library, pattern.OutputId, quantity);
-        return new OrderPlan(pattern.OutputId, quantity, review.Plan, review.Block, review.AutoMaterials);
+        return new OrderPlan(pattern.OutputId, quantity, review.Plan, review.Block, review.AutoMaterials, review.BlockedEntry);
     }
 
-    internal string? RequestOrder(string id, int quantity, bool chooseQuantity)
+    internal string? RequestOrder(string id, int quantity, OrderRequestPage page)
     {
         if (!AcceptsMiddleOrder || SearchFocused || ModalOpen && !(OrderTerminalVisible && OrderTerminalAtHome)) return "busy";
         // Match normal mode entry's reload, but do not replace an existing view on rejection.
         var library = _orderMode ? _orderPatterns : RecipePatternLibrary.ReadSnapshot(
             _orderPatterns?.DirectoryPath ?? RecipePatternLibrary.LocalDirectory);
-        if (library.Find(id) is not { } pattern) return "missing_pattern";
-        if (pattern.ManualOnly) return "manual_only";
-        if (pattern.Resolve(_catalog) == null) return "unresolved_pattern";
-        var review = chooseQuantity ? null : BuildOrderPlan(library, pattern.OutputId, quantity);
+        var pattern = library.Find(id);
+        var block = PatternBlock(pattern);
+        if (block != null)
+        {
+            if (page != OrderRequestPage.Interactive || block == "manual_only") return block;
+            if (!CanChooseOrderRecipe(id)) return "no_producer";
+        }
+        var review = page == OrderRequestPage.Review ? BuildOrderPlan(library, pattern!.OutputId, quantity) : null;
+        bool returnToTerminal = _orderMode && page == OrderRequestPage.Interactive;
         if (!_orderMode)
         {
             _orderPatterns = library;
             SwitchOrderMode("api", reloadPatterns: false);
         }
-        OpenResolvedOrder(pattern, quantity, "api", review);
+        if (block != null) OpenOrderChoice(id, "api", pattern, choose: true, quantity);
+        else OpenResolvedOrder(pattern!, quantity, "api", review);
+        if (returnToTerminal) _returnToOrderTerminal = true;
         return null;
     }
 
@@ -63,7 +75,7 @@ internal sealed partial class NeiWindow
         _orderPage = OrderPage.Plan;
         _orderTextRect = default;
         _skipFocusFrame = true;
-        OrderApi.Previewed(id, quantity, _orderPlan!, _orderStartBlock, _orderAutoMaterials);
+        OrderApi.Previewed(id, quantity, _orderPlan!, _orderStartBlock, _orderAutoMaterials, _orderStartBlockEntry);
     }
 
     private sealed class OrderReview(BookmarkChainBalanceResult plan, IReadOnlyList<BookmarkChainBalanceEntry> route,
@@ -198,6 +210,9 @@ internal sealed partial class NeiWindow
         return result;
     }
 
+    private string? OrderResultRecipeId(string id) => _orderPlan?.Steps.FirstOrDefault(step =>
+        step.IsResult && step.Outputs.Any(output => SameId(output.ItemId, id)))?.Recipe.Id;
+
     private void DrawOrderPlanPage(Rect header, Rect body)
     {
         if (_orderPlan is not { } plan || _orderProduct is not { } id) { ResetOrderTerminal(); return; }
@@ -215,7 +230,7 @@ internal sealed partial class NeiWindow
             if (slot.Contains(Event.current.mousePosition))
             {
                 var tip = PlanTooltip.Customize(Display(id), L(liquid ? "item.volume" : "chain.tip.quantity", target.FullText),
-                    id, _orderQuantity, id, _orderPatterns.Find(id)?.RecipeId, "target", _orderQuantity, 0, 0, 0, 0, liquid);
+                    id, _orderQuantity, id, OrderResultRecipeId(id), "target", _orderQuantity, 0, 0, 0, 0, liquid);
                 PlanHover(slot, tip.Title, tip.Details, item, null, null);
             }
         }

@@ -28,7 +28,7 @@ internal sealed partial class NeiWindow
     private bool _returnToOrderTerminal;
     private RecipePatternLibrary _orderPatterns = null!;
     private string? _orderProduct, _awaitingOrderPattern, _selectedPattern, _replacePatternKey;
-    private bool _confirmPatternDelete, _focusOrderAmount;
+    private bool _confirmPatternDelete, _focusOrderAmount, _showOrderChoiceHint;
     private Rect _orderTextRect;
     private string _orderAmount = "1";
     private readonly PlanPreviewState _orderPreview = new();
@@ -60,7 +60,7 @@ internal sealed partial class NeiWindow
         _orderPatternView = OrderPatternView.Terminal;
         _orderProduct = _awaitingOrderPattern = _replacePatternKey = _managedPattern = null;
         _orderAmount = "1";
-        _confirmPatternDelete = _focusOrderAmount = _dragPatternScroll = false;
+        _confirmPatternDelete = _focusOrderAmount = _dragPatternScroll = _showOrderChoiceHint = false;
         _sizePressButton = -1;
         _orderTextRect = default;
         ClearOrderPlan();
@@ -165,9 +165,6 @@ internal sealed partial class NeiWindow
         _returnToOrderTerminal = returnToTerminal;
         switch (draft)
         {
-            case OrderDraftResult.ChoosePattern:
-                Status(L("order.choose_pattern", Display(id), KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)));
-                break;
             case OrderDraftResult.NoProducer:
                 NoOrderProducer(id);
                 break;
@@ -188,17 +185,22 @@ internal sealed partial class NeiWindow
             return OrderDraftResult.ManualOnly;
         }
         if (pattern?.Resolve(_catalog) == null)
-        {
-            ResetOrderTerminal();
-            _selectedPattern = _awaitingOrderPattern = id;
-            Lookup(id, false);
-            bool choose = CanChooseOrderRecipe(id);
-            if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
-                $"phase=open source={source} product={NeiDiagnostics.Value(id)} result={(choose ? "choose_pattern" : "no_producer")} pattern={(pattern == null ? "missing" : "unresolved")}");
-            return choose ? OrderDraftResult.ChoosePattern : OrderDraftResult.NoProducer;
-        }
-        OpenResolvedOrder(pattern, 1, source);
+            return OpenOrderChoice(id, source, pattern, CanChooseOrderRecipe(id), 1);
+        int quantity = SameId(_awaitingOrderPattern, id) && TryOrderQuantity(_orderAmount, out int suggested) ? suggested : 1;
+        OpenResolvedOrder(pattern, quantity, source);
         return OrderDraftResult.Amount;
+    }
+
+    private OrderDraftResult OpenOrderChoice(string id, string source, RecipePattern? pattern, bool choose, int quantity)
+    {
+        ResetOrderTerminal();
+        _selectedPattern = _awaitingOrderPattern = id;
+        _orderAmount = quantity.ToString(CultureInfo.InvariantCulture);
+        _showOrderChoiceHint = choose;
+        Lookup(id, false);
+        if (NeiDiagnostics.Enabled) NeiDiagnostics.CaptureAction("order.draft", () =>
+            $"phase=open source={source} product={NeiDiagnostics.Value(id)} result={(choose ? "choose_pattern" : "no_producer")} pattern={(pattern == null ? "missing" : "unresolved")}");
+        return choose ? OrderDraftResult.ChoosePattern : OrderDraftResult.NoProducer;
     }
 
     private void OpenResolvedOrder(RecipePattern pattern, int quantity, string source, OrderReview? review = null)

@@ -8,7 +8,8 @@ public sealed class PlanTooltipContext
 {
     internal PlanTooltipContext(string title, string details, string? targetId, int targetQuantity,
         string itemId, string? recipeId, string role, double quantity, double stored, double craft,
-        double missing, double startup, bool isLiquid, int slotIndex = -1)
+        double missing, double startup, bool isLiquid, int slotIndex, int entryIndex, long batches,
+        bool isCatalyst, bool isRequirement)
     {
         Title = title;
         Details = details;
@@ -24,6 +25,10 @@ public sealed class PlanTooltipContext
         Startup = startup;
         IsLiquid = isLiquid;
         SlotIndex = slotIndex;
+        EntryIndex = entryIndex;
+        Batches = batches;
+        IsCatalyst = isCatalyst;
+        IsRequirement = isRequirement;
     }
 
     /// <summary>Current title, including changes from previous providers.</summary>
@@ -42,6 +47,14 @@ public sealed class PlanTooltipContext
     public string Role { get; }
     /// <summary>Zero-based recipe input or output index, or -1 for a non-slot hover.</summary>
     public int SlotIndex { get; }
+    /// <summary>Route key of the associated tree step, or -1 when not associated with a step.</summary>
+    public int EntryIndex { get; }
+    /// <summary>Producer batches for a material, associated step batches for a tree node, otherwise zero.</summary>
+    public long Batches { get; }
+    /// <summary>Whether the hovered input or plan row represents a retained tool.</summary>
+    public bool IsCatalyst { get; }
+    /// <summary>Whether this is a generic recipe input or unresolved plan requirement.</summary>
+    public bool IsRequirement { get; }
     /// <summary>Quantity represented by this card or node.</summary>
     public double Quantity { get; }
     /// <summary>Amount supplied from storage.</summary>
@@ -124,7 +137,8 @@ internal static class PlanTooltip
 
     internal static (string Title, string Details) Customize(string title, string details, string? targetId,
         int targetQuantity, string itemId, string? recipeId, string role, double quantity, double stored,
-        double craft, double missing, double startup, bool isLiquid, int slotIndex = -1)
+        double craft, double missing, double startup, bool isLiquid, int slotIndex = -1,
+        int entryIndex = -1, long batches = 0, bool isCatalyst = false, bool isRequirement = false)
     {
         var recipes = Catalog.Shared.PlanTooltips.Snapshot;
         var orders = Orders.Snapshot;
@@ -146,7 +160,8 @@ internal static class PlanTooltip
                 try
                 {
                     var overlay = provider(new PlanTooltipContext(title, details, targetId, targetQuantity, itemId,
-                        recipeId, role, quantity, stored, craft, missing, startup, isLiquid, slotIndex));
+                        recipeId, role, quantity, stored, craft, missing, startup, isLiquid, slotIndex,
+                        entryIndex, batches, isCatalyst, isRequirement));
                     if (overlay != null) (title, details) = overlay.Apply(title, details);
                 }
                 catch (Exception error)
