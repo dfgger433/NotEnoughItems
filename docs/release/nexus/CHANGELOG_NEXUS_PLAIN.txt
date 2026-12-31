@@ -1,2 +1,2 @@
-Right-click a pattern and check Manual to reserve it for hand crafting. Orders and bookmark automation cannot craft it. Orders can still use existing stock and list any shortfall as an external material.
-右键样板可勾选「仅手动」。下单和书签自动制作不能执行该样板，其他订单仍可使用已有库存，缺口列为外部材料。
+The AE2FC-style pattern viewer now shows inputs on the left and outputs on the right. Scroll each grid independently. Hover an icon for quantities and conditions, or the first output for expanded raw material totals.
+查看样板改用 AE2FC 增广样板终端风格，左侧材料、右侧产物可分别滚动。格子默认只显示图标，悬停可查看数量和条件，悬停首个产物可查看展开后的原料总量。

@@ -152,7 +152,7 @@ internal sealed partial class NeiWindow
     }
 
     private void DrawItemSprite(Rect rect, string id, CatalogItem? item, string? fallback,
-        RecipeIngredient? ingredient = null, Sprite? overrideIcon = null, bool liquid = false)
+        RecipeIngredient? ingredient = null, Sprite? overrideIcon = null, bool liquid = false, string? missingFrame = null)
     {
         if (Event.current.type != EventType.Repaint) return;
         var icon = overrideIcon ? overrideIcon : item?.Icon;
@@ -164,7 +164,8 @@ internal sealed partial class NeiWindow
         }
         if (!icon && (liquid || ingredient?.IsLiquid == true || item?.IsLiquid == true || id.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase)))
             icon = Catalog.LoadDroplet();
-        DrawSprite(rect, icon, tint, fallback);
+        if (missingFrame == null) DrawSprite(rect, icon, tint, fallback);
+        else if (!TryDrawSprite(rect, icon, tint)) NeiSkin.OrderTerminalFrame(rect, missingFrame);
     }
 
     private static bool IsRequirementBrowseId(string id, RecipeIngredient ingredient) =>

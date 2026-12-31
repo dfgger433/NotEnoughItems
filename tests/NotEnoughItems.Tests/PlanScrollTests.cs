@@ -5,6 +5,7 @@ internal static class PlanScrollTests
 {
     internal static void Run()
     {
+        PatternGrids();
         Rect viewport = new(40, 60, 320, 150);
         foreach (float scale in new[] { .5f, 1f, 2f })
         {
@@ -67,6 +68,31 @@ internal static class PlanScrollTests
         Near(recipeBar.ScrollAt(bottom.y), 100f);
         if (recipeClip.Overlaps(recipeBar.Hit) || diagram.xMax > recipeClip.width)
             throw new InvalidOperationException("A narrow recipe page must keep diagram hits out of the terminal scrollbar lane.");
+    }
+
+    private static void PatternGrids()
+    {
+        foreach (var size in Enum.GetValues<OrderTerminalSize>())
+        foreach (var (width, height, scale) in new[] { (160, 96, 1f), (1280, 720, 2f), (1920, 1080, 1.25f) })
+        {
+            var face = new OrderTerminalLayout(width, height, scale, size);
+            var layout = new PatternTerminalLayout(face);
+            int capacity = layout.Rows * PatternTerminalLayout.Columns;
+            var left = layout.Scrollbar(false, capacity + 1);
+            var right = layout.Scrollbar(true, capacity + 8);
+            if (layout.Rows < 3 || layout.Inputs.yMin < face.Grid.yMin || layout.Actions.yMax > face.Grid.yMax ||
+                left.Hit.xMin < face.Board.xMin || left.Hit.xMax > layout.Inputs.xMin ||
+                right.Hit.xMin < layout.Outputs.xMax || right.Hit.xMax > face.Board.xMax ||
+                layout.Inputs.yMax >= layout.Actions.yMin || layout.Scrollbar(false, 0).Enabled || layout.Scrollbar(true, capacity).Enabled)
+                throw new InvalidOperationException("Both banks must fit the terminal with separate tracks and unobstructed actions.");
+            Near(layout.Arrow.x, layout.Inputs.xMax); Near(layout.Arrow.xMax, layout.Outputs.x);
+            Near(layout.Cell(layout.Inputs, 0).x, face.Board.x + 17 * face.Unit);
+            Near(layout.Cell(layout.Outputs, capacity - 1).xMax, face.Board.x + 124 * face.Unit);
+            Near(layout.Cell(layout.Inputs, capacity - 1).yMax, layout.Band(layout.Rows - 1).yMax);
+            Near(left.MaxScroll, layout.Pitch); Near(right.MaxScroll, layout.Pitch * 3);
+            Near(left.Wheel(0, 1, layout.Pitch), layout.Pitch);
+            Near(right.ScrollAt(right.Thumb(right.MaxScroll).y), layout.Pitch * 3);
+        }
     }
 
     private static void Near(float actual, float expected)

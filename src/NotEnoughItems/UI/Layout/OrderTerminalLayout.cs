@@ -75,3 +75,38 @@ internal readonly struct OrderTerminalLayout
     internal Rect Cell(int visibleIndex) => new(Grid.x + visibleIndex % Columns * Pitch,
         Grid.y + visibleIndex / Columns * Pitch, Pitch, Pitch);
 }
+
+/// <summary>Two three-column banks in the 141-texel pattern terminal. The last band holds the actions.</summary>
+internal readonly struct PatternTerminalLayout
+{
+    internal const int Columns = 3;
+    internal readonly int Rows;
+    internal readonly float Unit, Pitch;
+    internal readonly Rect Body, Inputs, Outputs, Arrow, Actions;
+
+    internal PatternTerminalLayout(OrderTerminalLayout face)
+    {
+        Unit = face.Unit;
+        Pitch = 16 * Unit;
+        Body = new Rect(face.Board.x, face.Grid.y, face.Board.width, face.Grid.height);
+        int height = face.Rows * 18;
+        Rows = Math.Max(0, (height - 20) / 16);
+        float top = Body.y + ((height - Rows * 16 - 16) / 2) * Unit;
+        Inputs = new Rect(Body.x + 17 * Unit, top, Columns * Pitch, Rows * Pitch);
+        Outputs = new Rect(Body.x + 76 * Unit, top, Inputs.width, Inputs.height);
+        Arrow = new Rect(Inputs.xMax, Inputs.center.y - 5.5f * Unit, 11 * Unit, 11 * Unit);
+        Actions = new Rect(Inputs.x, Body.yMax - 14 * Unit, Outputs.xMax - Inputs.x, 12 * Unit);
+    }
+
+    internal Rect Band(int row) => new(Body.x, Inputs.y + row * Pitch, Body.width, Pitch);
+    internal Rect Cell(Rect grid, int index) => new(grid.x + index % Columns * Pitch,
+        grid.y + index / Columns * Pitch, Pitch, Pitch);
+
+    internal TerminalScrollGeometry Scrollbar(bool products, int count)
+    {
+        var lane = new Rect(products ? Body.xMax - 19 * Unit : Body.x + Unit, Inputs.y,
+            TerminalScrollGeometry.LaneWidth * Unit, Inputs.height);
+        int totalRows = count == 0 ? 0 : 1 + (count - 1) / Columns;
+        return new TerminalScrollGeometry(lane, totalRows * Pitch, Unit);
+    }
+}

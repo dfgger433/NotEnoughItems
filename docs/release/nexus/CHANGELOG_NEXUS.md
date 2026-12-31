@@ -4,6 +4,16 @@
 
 ---
 
+## 0.16.1
+
+### English
+
+- The AE2FC-style pattern viewer now shows inputs on the left and outputs on the right. Scroll each grid independently. Hover an icon for quantities and conditions, or the first output for expanded raw material totals.
+
+### 中文
+
+- 查看样板改用 AE2FC 增广样板终端风格，左侧材料、右侧产物可分别滚动。格子默认只显示图标，悬停可查看数量和条件，悬停首个产物可查看展开后的原料总量。
+
 ## 0.16.0
 
 ### English

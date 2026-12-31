@@ -18,10 +18,10 @@ internal sealed class PatternMaterials
     private readonly IReadOnlyList<RecipePattern> _patterns;
     private readonly Recipe _recipe;
     private readonly string _output;
-    internal int OutputIndex { get; }
     internal double Yield { get; }
-    // Null rows are section headings, not ingredient placeholders.
-    internal PatternMaterial?[] Rows { get; }
+    internal PatternMaterial[] Inputs { get; }
+    internal PatternMaterial[] Raw { get; } = Array.Empty<PatternMaterial>();
+    internal int[] OutputIndices { get; }
 
     internal bool Matches(Catalog catalog, RecipePatternLibrary library, Recipe recipe, string output) =>
         _revision == catalog.Revision && ReferenceEquals(_patterns, library.Patterns) &&
@@ -33,25 +33,25 @@ internal sealed class PatternMaterials
         _output = output;
         _revision = catalog.Revision;
         _patterns = library.Patterns;
-        var products = recipe.Outputs.Select((item, index) => (item, index))
-            .Where(p => p.item.Amount > 0 && Catalog.SameId(p.item.BrowseId, output));
-        OutputIndex = products.First().index;
-        Yield = products.Sum(p => (double)p.item.Amount);
-        var rows = new List<PatternMaterial?> { null };
-        rows.AddRange(Direct(recipe));
+        Inputs = Direct(recipe);
+        // Keep the encoded product first, but preserve individual provider slots and their original indices.
+        bool Target(int i) => Catalog.SameId(recipe.Outputs[i].BrowseId, output);
+        OutputIndices = Enumerable.Range(0, recipe.Outputs.Count).Where(i => recipe.Outputs[i].Amount > 0)
+            .OrderByDescending(Target).ToArray();
+        Yield = OutputIndices.Where(Target).Sum(i => (double)recipe.Outputs[i].Amount);
         if (Yield >= 1 && !recipe.IsRepair)
         {
             // Any positive integer target up to the yield plans exactly one batch.
             var plan = PatternOrderPlanner.Plan(catalog, library, output, 1);
             if (plan.Steps.Count > 1)
             {
-                rows.Add(null);
+                var rawInputs = new List<PatternMaterial>();
                 foreach (var raw in plan.Inputs)
                     if (raw.Ingredient is { } input && raw.Quantity > raw.PlannedSupply)
-                        rows.Add(new PatternMaterial(input, raw.Quantity - raw.PlannedSupply, -1));
+                        rawInputs.Add(new PatternMaterial(input, raw.Quantity - raw.PlannedSupply, -1));
+                Raw = rawInputs.ToArray();
             }
         }
-        Rows = rows.ToArray();
     }
 
     internal static PatternMaterial[] Direct(Recipe recipe) => recipe.Inputs

@@ -131,23 +131,27 @@ internal static class PatternOrderTests
         var encoded = Call(lib, "Find", "ITEM:INGOT")!;
         Check(ReferenceEquals(Call(encoded, "Resolve", catalog), smelt), "Provider and recipe ID both participate in route identity.");
 
-        object?[] Materials(Formula recipe, string output)
-        {
-            var bill = Activator.CreateInstance(PluginType("PatternMaterials"), Members, null, [catalog, lib, recipe, output], null)!;
-            return Prop<object?[]>(bill, "Rows");
-        }
+        object Materials(Formula recipe, string output) =>
+            Activator.CreateInstance(PluginType("PatternMaterials"), Members, null, [catalog, lib, recipe, output], null)!;
         string Name(object row) => Prop<RecipeIngredient>(row, "Input").BrowseId;
         string Amount(object row) => Prop<string>(Prop<object>(row, "Count"), "FullText");
         var details = Materials(gear, "item:gear");
-        Check(details.Length == 6 && details[0] == null && details[3] == null &&
-            details.OfType<object>().Select(r => (Name(r), Amount(r))).SequenceEqual(
-                [("item:ingot", "2"), ("item:tool", "1"), ("item:ore", "2"), ("item:tool", "1")]),
-            "One gear batch lists direct inputs and full raw costs with one shared tool and rounded smelting yield.");
+        Check(Rows(details, "Inputs").Select(r => (Name(r), Amount(r))).SequenceEqual([("item:ingot", "2"), ("item:tool", "1")]) &&
+            Rows(details, "Raw").Select(r => (Name(r), Amount(r))).SequenceEqual([("item:ore", "2"), ("item:tool", "1")]),
+            "The input grid and expanded tooltip totals are separate, including one shared tool and rounded smelting yield.");
+        var liquid = Materials(smelt, "liquid:sludge");
+        Check(Prop<int[]>(liquid, "OutputIndices").SequenceEqual([1, 0]) && Prop<double>(liquid, "Yield") == 1,
+            "The encoded liquid goes first without losing the solid coproduct or the original recipe slot indices.");
+        var many = Recipe("many-outputs", [], [.. Enumerable.Range(0, 15).Select(i => new RecipeOutput("part" + i)), new("part9", 2)]);
+        var outputs = Materials(many, "item:part9");
+        Check(Rows(outputs, "Inputs").Length == 0 && Prop<double>(outputs, "Yield") == 3 &&
+            Prop<int[]>(outputs, "OutputIndices").SequenceEqual([9, 15, .. Enumerable.Range(0, 15).Where(i => i != 9)]),
+            "Keep repeated target slots and the entire output tail beyond the first page, even with no materials.");
         var longRecipe = Recipe("many-inputs", [new("ore", 2), new("ore"), new("water", 200, isLiquid: true),
             new("water", 50, isLiquid: true), new("", .5f, qualityId: "fiber"), new("", .5f, qualityId: "fiber"),
             new("thread", minimumCondition: .75f), new("thread"), new("last")], [new("canvas")]);
         Check(Save(longRecipe, "item:canvas"), "Encode a pattern with more inputs than fit the old strip.");
-        var direct = Materials(longRecipe, "item:canvas").OfType<object>().ToArray();
+        var direct = Rows(Materials(longRecipe, "item:canvas"), "Inputs");
         Check(direct.Select(Amount).SequenceEqual(["3", "250mL", "2", "1", "1", "1"]) && Name(direct[^1]) == "item:last",
             "All material totals include singles, liquid volume and repeated quality slots, keeping distinct condition gates.");
 

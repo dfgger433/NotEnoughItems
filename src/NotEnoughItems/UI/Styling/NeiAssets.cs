@@ -20,6 +20,7 @@ internal static class NeiAssets
     private const string RetiredDarkAtlas = SpritesDirectory + "dark_interface_states.png";
     internal const string CraftingTree = SpritesDirectory + "crafting_tree.png"; // Legacy overrides only.
     internal const string OrderTerminal = PanelsDirectory + "order_terminal.png";
+    internal const string PatternTerminal = PanelsDirectory + "pattern_terminal.png";
     internal const string OrderRail = SpritesDirectory + "order_terminal_rail.png";
     internal const string OrderViewList = SpritesDirectory + "order_view_list.png";
     internal const string WidgetsAtlas = SpritesDirectory + "button_backgrounds.png";

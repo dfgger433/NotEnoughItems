@@ -135,7 +135,7 @@ internal sealed partial class NeiWindow
         float u = face.Unit;
         var skin = TerminalSkin;
         var e = Event.current;
-        skin.Library(face);
+        skin.Library(face, _managedPattern != null);
         bool management = _orderPatternView == OrderPatternView.Management;
         string title = L(management ? "order.manage" : "order.library");
         skin.Caption(face.Title, title, 8 * u, bold: true);
@@ -203,6 +203,7 @@ internal sealed partial class NeiWindow
             if (managed != null) { DrawPatternActions(face, managed); return; }
             _managedPattern = null;
             _confirmPatternDelete = false;
+            return;
         }
         DrawPatternScroll(face, rows.Count);
         int first = _patternScrollRow * OrderTerminalLayout.Columns;
@@ -225,8 +226,7 @@ internal sealed partial class NeiWindow
                 if (manage)
                 {
                     _managedPattern = row.OutputId;
-                    _materialScroll = 0;
-                    _dragMaterials = false;
+                    _inputGrid = _outputGrid = default;
                 }
                 else OpenOrderAmount(row.OutputId, "library");
                 return;
@@ -287,8 +287,7 @@ internal sealed partial class NeiWindow
     private Recipe? _materialRecipe;
     private PatternMaterial[] _directMaterials = Array.Empty<PatternMaterial>();
     private PatternMaterials? _patternMaterials;
-    private float _materialScroll, _materialGrab;
-    private bool _dragMaterials;
+    private PatternGridScroll _inputGrid, _outputGrid;
 
     private PatternMaterial[] DirectMaterials(Recipe recipe)
     {
@@ -379,10 +378,9 @@ internal sealed partial class NeiWindow
     private void DrawPatternActions(OrderTerminalLayout face, OrderPatternRow row)
     {
         float u = face.Unit;
-        var box = face.Grid;
-        NeiSkin.RecipePanel(box);
-        Rect area = OrderTerminalSkin.Pad(box, 3 * u);
-        var actions = new Rect(area.x, area.yMax - 12 * u, area.width, 12 * u);
+        var layout = new PatternTerminalLayout(face);
+        var actions = layout.Actions;
+        var area = Rect.MinMaxRect(actions.x, layout.Body.y + 3 * u, actions.xMax, layout.Body.yMax);
         var body = Rect.MinMaxRect(area.x, area.y, area.xMax, actions.y - 2 * u);
         float gap = 2 * u, half = (actions.width - gap) / 2;
         string id = row.OutputId;
@@ -404,11 +402,11 @@ internal sealed partial class NeiWindow
             }
             return;
         }
-        var title = new Rect(body.x, body.y, body.width, 11 * u);
-        var diagram = Rect.MinMaxRect(body.x, title.yMax + u, body.xMax, body.yMax);
-        if (row.Recipe != null) DrawPatternMaterials(title, diagram, row, u);
+        if (row.Recipe != null) DrawPatternMaterials(layout, row);
         else
         {
+            var title = new Rect(body.x, body.y, body.width, 11 * u);
+            var diagram = Rect.MinMaxRect(body.x, title.yMax + u, body.xMax, body.yMax);
             TerminalSkin.Caption(title, row.DisplayName, 7 * u, centered: true, bold: true);
             string details = PatternUnavailableDetails(row);
             TerminalSkin.Caption(diagram, details, 6 * u, centered: true, wrap: true);
@@ -439,63 +437,79 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private void DrawPatternMaterials(Rect title, Rect area, OrderPatternRow row, float u)
+    private void DrawPatternMaterials(PatternTerminalLayout layout, OrderPatternRow row)
     {
         var recipe = row.Recipe!;
         if (_patternMaterials == null || !_patternMaterials.Matches(_catalog, _orderPatterns, recipe, row.OutputId))
         {
             _patternMaterials = new PatternMaterials(_catalog, _orderPatterns, recipe, row.OutputId);
-            _materialScroll = 0;
-            _dragMaterials = false;
+            _inputGrid = _outputGrid = default;
         }
         var bill = _patternMaterials;
-        var output = recipe.Outputs[bill.OutputIndex];
-        var product = new Rect(title.x, title.y, title.height, title.height);
-        var yield = new SlotQuantity(bill.Yield, output.IsLiquid);
-        ItemSlot(product, row.OutputId, diagram: true, interactive: false, output: output, recipeSlot: (recipe, bill.OutputIndex));
-        title.xMin = product.xMax + u;
-        TerminalSkin.Caption(title, row.DisplayName + "  ×" + yield.FullText, 6 * u, centered: true, bold: true);
+        OrderTerminalSkin.PatternGrid(layout);
+        if (layout.Arrow.Contains(Event.current.mousePosition)) Tip(recipe.Name, L("order.pattern_flow"));
+        DrawPatternBank(layout, recipe, bill, false, ref _inputGrid);
+        DrawPatternBank(layout, recipe, bill, true, ref _outputGrid);
+    }
 
-        float pitch = 12 * u;
-        var bar = new TerminalScrollGeometry(area, bill.Rows.Length * pitch, u * .65f);
+    private struct PatternGridScroll
+    {
+        internal int Row;
+        internal float Grab;
+        internal bool Dragging;
+    }
+
+    private void DrawPatternBank(PatternTerminalLayout layout, Recipe recipe, PatternMaterials bill, bool products,
+        ref PatternGridScroll state)
+    {
+        var grid = products ? layout.Outputs : layout.Inputs;
+        int count = products ? bill.OutputIndices.Length : bill.Inputs.Length;
+        var bar = layout.Scrollbar(products, count);
         var e = Event.current;
-        if (bar.Enabled && GUI.enabled && GUIUtility.hotControl == 0 && e.type == EventType.ScrollWheel && area.Contains(e.mousePosition))
+        float scroll = state.Row * layout.Pitch;
+        if (bar.Enabled && GUI.enabled && GUIUtility.hotControl == 0 && e.type == EventType.ScrollWheel &&
+            e.delta.y != 0 && (grid.Contains(e.mousePosition) || bar.Hit.Contains(e.mousePosition)))
         {
-            _materialScroll = bar.Wheel(_materialScroll, e.delta.y, pitch);
+            scroll = bar.Wheel(scroll, e.delta.y, layout.Pitch);
             e.Use();
         }
-        if (bar.Enabled)
+        scroll = DrawTerminalScrollbar(bar, scroll, ref state.Dragging, ref state.Grab);
+        state.Row = Mathf.RoundToInt(scroll / layout.Pitch);
+        if (e.type != EventType.Repaint) return;
+        int first = state.Row * PatternTerminalLayout.Columns;
+        int visible = Math.Min(count - first, layout.Rows * PatternTerminalLayout.Columns);
+        for (int n = 0; n < visible; n++)
         {
-            _materialScroll = DrawTerminalScrollbar(bar, _materialScroll, ref _dragMaterials, ref _materialGrab);
-            area.width -= TerminalScrollGeometry.LaneWidth * bar.Scale;
-        }
-        else _materialScroll = 0;
-        GUI.BeginGroup(area);
-        try
-        {
-            for (int i = (int)(_materialScroll / pitch); i < bill.Rows.Length; i++)
+            int i = first + n;
+            var cell = layout.Cell(grid, n);
+            var material = products ? null : bill.Inputs[i];
+            var input = material?.Input;
+            int index = material?.Index ?? bill.OutputIndices[i];
+            var output = products ? recipe.Outputs[index] : null;
+            string id = input?.BrowseId ?? output!.BrowseId;
+            _catalog.TryGetItem(id, out var item);
+            bool hover = cell.Contains(e.mousePosition);
+            OrderTerminalSkin.Cell(cell, layout.Unit, selected: false, hover);
+            DrawItemSprite(OrderTerminalSkin.Pad(cell, 2 * layout.Unit), id, item, null, input,
+                liquid: output?.IsLiquid == true, missingFrame: "order_pattern");
+            RegisterItemTarget(cell, id, PropertyQuery(input));
+            if (!hover) continue;
+
+            var quantity = material?.Count ?? new SlotQuantity(output!.Amount, output.IsLiquid);
+            string title = input?.MatchesAny == true ? RequirementTitle(input) : input?.DisplayName ?? output?.DisplayName ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(title)) title = Display(id);
+            string details = L(products ? "order.pattern_outputs" : "order.pattern_inputs") + "  ×" + quantity.FullText;
+            if (input is { MatchesAny: true, IsLiquid: false } && input.QualityId.Length > 0) details += $"  ≥ {input.Amount:G}";
+            if (input?.IsCatalyst == true) details += "\n" + L("recipe.tool_not_consumed");
+            if (products && i == 0)
             {
-                var line = new Rect(0, i * pitch - _materialScroll, area.width, pitch);
-                if (line.y >= area.height) break;
-                if (bill.Rows[i] is not { } material)
-                {
-                    TerminalSkin.Caption(line, L(i == 0 ? "order.pattern_inputs" : "order.pattern_raw"), 5 * u, bold: true);
-                    continue;
-                }
-                var input = material.Input;
-                var icon = new Rect(0, line.y, 11 * u, 11 * u);
-                string name = MaterialName(material);
-                ItemSlot(icon, input.BrowseId, interactive: false, diagram: true, fallback: name, requirementIngredient: input,
-                    clipping: area, globalOffset: area.position, amount: material.Count, details: MaterialDetails(material),
-                    recipeSlot: material.Index >= 0 ? (recipe, material.Index) : null);
-                var count = new Rect(line.xMax - 29 * u, line.y, 29 * u, pitch);
-                var label = Rect.MinMaxRect(icon.xMax + u, line.y, count.x - u, line.yMax);
-                TerminalSkin.Caption(label, name, 5 * u);
-                TerminalSkin.Caption(count, "×" + material.Count.FullText, 5 * u, centered: true, bold: true);
-                if (line.Contains(e.mousePosition) && !icon.Contains(e.mousePosition) && area.Contains(e.mousePosition + area.position))
-                    Tip(name, MaterialDetails(material));
+                if (bill.Yield != quantity.Value) details += "\n" + L("order.pattern_target", new SlotQuantity(bill.Yield, output!.IsLiquid).FullText);
+                if (bill.Raw.Length > 0) details += "\n" + L("order.pattern_raw") + "\n" + string.Join("\n", bill.Raw.Select(MaterialDetails));
             }
+            bool preview = input?.MatchesAny == true;
+            (title, details) = RecipeSlotTooltip(recipe, index, products, id, title, details, quantity.Value, preview);
+            ItemHover(cell, title, item, details, ingredient: input, liquidVolume: quantity.LiquidVolume,
+                previewOnly: preview, recipeSlot: (recipe, index));
         }
-        finally { GUI.EndGroup(); }
     }
 }

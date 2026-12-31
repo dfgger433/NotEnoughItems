@@ -16,19 +16,29 @@ internal readonly struct OrderTerminalSkin(bool dark)
         if (Event.current.type == EventType.Repaint) NeiSkin.RecipePanel(box);
     }
 
-    internal void Library(OrderTerminalLayout face)
+    internal void Library(OrderTerminalLayout face, bool viewingPattern)
     {
         if (Event.current.type != EventType.Repaint) return;
         var band = new Rect(face.Board.x, face.Board.y, face.Board.width, 17 * face.Unit);
         NeiSkin.OrderTerminalFrame(band, "order_header");
         band.height = face.Pitch;
-        for (int row = 0; row < face.Rows; row++)
+        if (viewingPattern) NeiSkin.OrderTerminalFrame(new PatternTerminalLayout(face).Body, "pattern_fill");
+        else for (int row = 0; row < face.Rows; row++)
         {
             band.y = face.Grid.y + row * face.Pitch;
             NeiSkin.OrderTerminalFrame(band, row == 0 ? "order_row_first" : row == face.Rows - 1 ? "order_row_last" : "order_row");
         }
         NeiSkin.OrderTerminalFrame(new Rect(band.x, face.Grid.yMax, band.width, 5 * face.Unit), "order_bottom_edge");
         NeiSkin.OrderTerminalFrame(face.Rail, "order_tool_rail_four");
+    }
+
+    internal static void PatternGrid(PatternTerminalLayout layout)
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        for (int row = 0; row < layout.Rows; row++)
+            NeiSkin.OrderTerminalFrame(layout.Band(row), row == 0 ? "pattern_row_first" :
+                row == layout.Rows - 1 ? "pattern_row_last" : "pattern_row");
+        NeiSkin.OrderTerminalFrame(layout.Arrow, "recipe_arrow");
     }
 
     internal static bool Tool(Rect hit, float u, string icon, string tip, int iconSize = 16)
