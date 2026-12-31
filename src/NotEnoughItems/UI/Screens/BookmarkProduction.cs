@@ -120,10 +120,17 @@ internal sealed partial class NeiWindow
             }
             var result = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp, NativeCraftStock.Quantities(body),
                 favorites, NativeCraftStock.Quantities(body, nearby: true));
+            if (CraftThrottleNotice(result.Steps.Sum(step => (long)step.Batches)) is { } notice) Status(notice);
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.Write("craft.plan", $"phase=return offline={offline} steps={result.Steps.Count} missing={result.Missing.Count} diagnostics={result.Diagnostics.Count}");
             return result;
         }
+    }
+
+    private string? CraftThrottleNotice(long batches)
+    {
+        var policy = CraftBatchPolicy.FromSettings();
+        return policy.Throttled(batches) ? L("bookmark.craft.throttled", batches, policy.Rate) : null;
     }
 
     // Return the first failed gate, without calling any game or recipe predicate a second time for logs.
@@ -140,7 +147,6 @@ internal sealed partial class NeiWindow
         if (plan.Missing.Count != 0) return "missing_materials";
         if (plan.Diagnostics.Count != 0) return "plan_diagnostics";
         if (plan.Steps.Count == 0) return "no_steps";
-        if (plan.Steps.Sum(step => (long)step.Batches) > BookmarkCrafting.OrderLimit) return "batch_limit";
         foreach (var step in plan.Steps)
         {
             entry = step.EntryIndex;

@@ -7,10 +7,12 @@ namespace NotEnoughItems;
 
 internal sealed partial class NeiWindow
 {
-    private enum OptionsTab { Display, Layout, Items, Keys, Debug }
+    private enum OptionsTab { Display, Layout, Items, Craft, Keys, Debug }
     private OptionsTab _optionsTab;
     private const string SlotOutlineControl = "NEI.SlotOutlinePixels";
+    private const string CraftThresholdControl = "NEI.CraftThrottleThreshold", CraftRateControl = "NEI.CraftBatchesPerSecond";
     private string? _slotOutlineDraft;
+    private string? _craftThresholdDraft, _craftRateDraft;
     private NeiLayout.OptionsDropdown _openOptionMenu;
     private int _optionScroll;
     private Vector2 _itemNotesScroll;
@@ -79,10 +81,12 @@ internal sealed partial class NeiWindow
 
         NeiSkin.RecipePanel(p);
         Header(p, L("options.title"), "NEI");
-        float x = p.x + 12, w = p.width - 24, tabWidth = (w - 8) / 5;
+        const int tabCount = (int)OptionsTab.Debug + 1;
+        float x = p.x + 12, w = p.width - 24, tabWidth = (w - 2 * (tabCount - 1)) / tabCount;
         DrawTab(OptionsTab.Display, L("options.tab.display"));
         DrawTab(OptionsTab.Layout, L("options.tab.layout"));
         DrawTab(OptionsTab.Items, L("options.tab.items"));
+        DrawTab(OptionsTab.Craft, L("options.tab.craft"));
         DrawTab(OptionsTab.Keys, L("options.tab.keys"));
         DrawTab(OptionsTab.Debug, L("options.tab.debug"));
 
@@ -100,6 +104,7 @@ internal sealed partial class NeiWindow
                 break;
             case OptionsTab.Layout: DrawLayoutOptions(row); break;
             case OptionsTab.Items: DrawItemOptions(row, doneRect.y - 6f); break;
+            case OptionsTab.Craft: DrawCraftOptions(row); break;
             case OptionsTab.Keys: DrawKeyOptions(row); break;
             case OptionsTab.Debug: DrawDebugOptions(row); break;
         }
@@ -110,7 +115,9 @@ internal sealed partial class NeiWindow
         void DrawTab(OptionsTab tab, string title)
         {
             var rect = new Rect(x + (int)tab * (tabWidth + 2), p.y + 30, tabWidth, 24);
-            if (!NeiSkin.Tab(rect, title, _optionsTab == tab) || _optionsTab == tab) return;
+            bool selected = _optionsTab == tab;
+            bool clicked = tabWidth < 54f ? NeiSkin.FittedButton(rect, title, 13f, 1f, selected) : NeiSkin.Tab(rect, title, selected);
+            if (!clicked || selected) return;
             _optionsTab = tab;
             CloseOptionMenus();
             _pendingBinding = null;
@@ -140,27 +147,33 @@ internal sealed partial class NeiWindow
             _plugin.Scale = Mathf.Round((scale + .05f) * 100f) / 100f;
     }
 
-    private void DrawSlotOutline(Rect row, Rect field)
+    private string OptionInput(Rect field, string control, string text)
     {
         var e = Event.current;
-        float pixels = NeiSkin.SlotOutlinePixels;
-        bool focused = FocusedEditor() == SlotOutlineControl;
+        bool focused = FocusedEditor() == control;
         bool select = !focused && e.type == EventType.MouseDown && e.button == 0 && field.Contains(e.mousePosition);
-        if (!focused) _slotOutlineDraft = null;
         if (focused && e.type == EventType.KeyDown && e.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
         {
             BlurTextEditor();
             e.Use();
         }
+        string input = NeiSkin.TextField(field, text, control, maxLength: -1);
+        if (select && GUI.GetNameOfFocusedControl() == control &&
+            GUIUtility.QueryStateObject(typeof(TextEditor), GUIUtility.keyboardControl) is TextEditor editor)
+            editor.SelectAll();
+        return input;
+    }
 
+    private void DrawSlotOutline(Rect row, Rect field)
+    {
+        float pixels = NeiSkin.SlotOutlinePixels;
+        bool focused = FocusedEditor() == SlotOutlineControl;
+        if (!focused) _slotOutlineDraft = null;
         string title = L("options.display.slot_outline");
         NeiSkin.Label(new Rect(row.x + 28, row.y, field.x - row.x - 33, row.height), title, TextAnchor.MiddleRight);
         NeiSkin.Label(new Rect(field.xMax + 3, row.y, 20, row.height), "px");
         string text = _slotOutlineDraft ?? pixels.ToString("0.##", CultureInfo.InvariantCulture);
-        string input = NeiSkin.TextField(field, text, SlotOutlineControl, maxLength: -1);
-        if (select && GUI.GetNameOfFocusedControl() == SlotOutlineControl &&
-            GUIUtility.QueryStateObject(typeof(TextEditor), GUIUtility.keyboardControl) is TextEditor editor)
-            editor.SelectAll();
+        string input = OptionInput(field, SlotOutlineControl, text);
         if (input != text)
         {
             // Preserve unfinished decimal input without writing an empty field to the config.
@@ -171,7 +184,7 @@ internal sealed partial class NeiWindow
                 if (value != pixels) _slotOutlinePixels.Value = pixels = value;
             }
         }
-        if (!focused && field.Contains(e.mousePosition)) Tip(title, L("options.display.slot_outline_help"));
+        if (!focused && field.Contains(Event.current.mousePosition)) Tip(title, L("options.display.slot_outline_help"));
 
         if (NeiSkin.IconButton(new Rect(row.x, row.y, 26, row.height), "remove",
             L("options.display.thinner_outline"), pixels > 0f))
@@ -447,6 +460,44 @@ internal sealed partial class NeiWindow
         }
     }
 
+    private static Rect CraftOptionField(Rect row, int index) =>
+        new(row.x + 30f, row.y + 26f + index * 68f, row.width - 60f, row.height);
+
+    private void DrawCraftOptions(Rect row)
+    {
+        int threshold = DrawAmount(CraftOptionField(row, 0), L("options.craft.threshold"), CraftThresholdControl,
+            _plugin.CraftThrottleThreshold, 0, int.MaxValue, ref _craftThresholdDraft);
+        if (threshold != _plugin.CraftThrottleThreshold) _plugin.CraftThrottleThreshold = threshold;
+        int rate = DrawAmount(CraftOptionField(row, 1), L("options.craft.rate"), CraftRateControl,
+            _plugin.CraftBatchesPerSecond, 1, 60, ref _craftRateDraft);
+        if (rate != _plugin.CraftBatchesPerSecond) _plugin.CraftBatchesPerSecond = rate;
+
+        string note = L("options.craft.throttle_help");
+        row.y = CraftOptionField(row, 1).yMax + 12f;
+        row.height = NeiSkin.OptionsNoteHeight(note, row.width);
+        NeiSkin.OptionsNote(row, note);
+
+        int DrawAmount(Rect field, string title, string control, int value, int min, int max, ref string? draft)
+        {
+            NeiSkin.Label(new Rect(row.x, field.y - 26f, row.width, 24f), title, TextAnchor.MiddleCenter);
+            if (FocusedEditor() != control) draft = null;
+            string text = draft ?? value.ToString(CultureInfo.InvariantCulture);
+            string input = OptionInput(field, control, text);
+            if (input != text)
+            {
+                if (input.Length == 0) draft = input;
+                else if (int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) && parsed >= min && parsed <= max)
+                {
+                    draft = input;
+                    value = parsed;
+                }
+            }
+            if (NeiSkin.IconButton(new Rect(row.x, field.y, 26f, field.height), "remove", title, value > min)) value--;
+            if (NeiSkin.IconButton(new Rect(row.xMax - 26f, field.y, 26f, field.height), "add", title, value < max)) value++;
+            return value;
+        }
+    }
+
     private void DrawDebugOptions(Rect row)
     {
         NeiSkin.OptionsHeading(new Rect(row.x, row.y, row.width, 20), L("options.debug.title"));
@@ -473,6 +524,10 @@ internal sealed partial class NeiWindow
         row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.debug.require_crafting_panel"), _plugin.DebugRequireCraftingPanel))
             _plugin.DebugRequireCraftingPanel = !_plugin.DebugRequireCraftingPanel;
+        row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.debug.fast_craft"), _plugin.FastCraft))
+            _plugin.FastCraft = !_plugin.FastCraft;
+        if (row.Contains(Event.current.mousePosition)) Tip(L("options.debug.fast_craft"), L("options.debug.fast_craft_help"));
         row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.debug.fill_method_tabs"), _previewMethodTabs))
         {

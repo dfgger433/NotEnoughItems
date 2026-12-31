@@ -11,7 +11,8 @@ internal sealed partial class NeiWindow
     private IReadOnlyList<BookmarkChainBalanceEntry> _orderRoute = Array.Empty<BookmarkChainBalanceEntry>();
     private int _orderCatalogRevision, _orderQuantity;
     private bool _shortageBookFull;
-    private bool _orderOverLimit, _orderAutoMaterials;
+    private long _orderBatches;
+    private bool _orderAutoMaterials;
     private string? _orderStartBlock;
     private int _orderStartBlockEntry = -1;
 
@@ -20,6 +21,7 @@ internal sealed partial class NeiWindow
         _orderPlan = null;
         _orderRoute = Array.Empty<BookmarkChainBalanceEntry>();
         _orderQuantity = 0;
+        _orderBatches = 0;
         _shortageBookFull = false;
         _orderPreview.Reset();
     }
@@ -105,7 +107,7 @@ internal sealed partial class NeiWindow
                 (offline || native.index <= ushort.MaxValue) && body.skills.INT >= native.INT && _plugin.CanOpenCrafting(native) : null);
         long batches = plan.Steps.Sum(step => (long)step.Batches);
         int entry = -1;
-        string? block = batches > BookmarkCrafting.OrderLimit ? "batch_limit" : plan.Missing.Count != 0 ? "missing_materials" :
+        string? block = plan.Missing.Count != 0 ? "missing_materials" :
             plan.Diagnostics.Count != 0 ? "plan_diagnostics" : plan.Steps.Count == 0 ? "no_steps" :
             PatternOrderStartBlock(plan, out entry);
         bool autoMaterials = body && body is not null && route.Any(row => row.PreferredIngredients?.Count > 0) &&
@@ -120,7 +122,7 @@ internal sealed partial class NeiWindow
     {
         _orderPlan = review.Plan;
         _orderRoute = review.Route;
-        _orderOverLimit = review.Batches > BookmarkCrafting.OrderLimit;
+        _orderBatches = review.Batches;
         _orderStartBlockEntry = review.BlockedEntry;
         _orderStartBlock = review.Block;
         _orderAutoMaterials = review.AutoMaterials;
@@ -131,7 +133,7 @@ internal sealed partial class NeiWindow
 
         var plan = _orderPlan;
         if (NeiDiagnostics.Enabled && NeiDiagnostics.CaptureAction("order.plan", () =>
-            FormattableString.Invariant($"phase={phase} {OrderIdentity(id, quantity)} revision={_orderCatalogRevision} carried_kinds={review.CarriedKinds} nearby_kinds={review.NearbyKinds} route={_orderRoute.Count} steps={plan.Steps.Count} batches={review.Batches} batch_limit={BookmarkCrafting.OrderLimit} inputs={plan.Inputs.Count} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} external_missing={plan.ExternalShortages.Count} startup_missing={plan.StartupShortages.Count} can_start={_orderStartBlock == null} reason={_orderStartBlock ?? "ready"} blocked_entry={_orderStartBlockEntry} auto_materials={_orderAutoMaterials}")))
+            FormattableString.Invariant($"phase={phase} {OrderIdentity(id, quantity)} revision={_orderCatalogRevision} carried_kinds={review.CarriedKinds} nearby_kinds={review.NearbyKinds} route={_orderRoute.Count} steps={plan.Steps.Count} batches={review.Batches} throttled={CraftBatchPolicy.FromSettings().Throttled(review.Batches)} inputs={plan.Inputs.Count} missing={plan.Missing.Count} diagnostics={plan.Diagnostics.Count} external_missing={plan.ExternalShortages.Count} startup_missing={plan.StartupShortages.Count} can_start={_orderStartBlock == null} reason={_orderStartBlock ?? "ready"} blocked_entry={_orderStartBlockEntry} auto_materials={_orderAutoMaterials}")))
             NeiDiagnostics.Dump("order.plan", OrderPlanRows(id, quantity, phase, plan), rowLimit: 6 * OrderDetailLimit);
     }
 
@@ -239,8 +241,10 @@ internal sealed partial class NeiWindow
         bool complete = plan.Missing.Count == 0 && plan.Diagnostics.Count == 0 && plan.Steps.Count != 0;
         bool current = _orderCatalogRevision == _catalog.Revision;
         bool canStart = current && _orderStartBlock == null;
-        string? reason = !current ? L("order.catalog_changed") : _orderOverLimit ? L("order.batch_limit", BookmarkCrafting.OrderLimit) :
+        string? reason = !current ? L("order.catalog_changed") :
             !complete ? L("order.plan_incomplete") : !canStart ? L("order.preview_only") : _orderAutoMaterials ? L("order.auto_materials") : null;
+        if (current && CraftThrottleNotice(_orderBatches) is { } notice)
+            reason = reason == null ? notice : reason + "\n" + notice;
         if (_shortageBookFull) reason = L("order.shortage.no_capacity") + (reason == null ? "" : "\n" + reason);
         float noteHeight = reason == null ? 0f : Mathf.Min(Mathf.Max(44f, body.height * .33f), NeiSkin.OptionsNoteHeight(reason, body.width) + 4f);
         var preview = Rect.MinMaxRect(body.x, body.y, body.xMax, actions.yMin - noteHeight - 4f);

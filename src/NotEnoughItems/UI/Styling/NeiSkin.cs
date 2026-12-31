@@ -302,15 +302,17 @@ internal static class NeiSkin
             selected ? styles.ButtonSelected : styles.Button, styles.ButtonDisabled);
     }
 
-    internal static bool TerminalButton(Rect rect, string text, float unit)
+    internal static bool TerminalButton(Rect rect, string text, float unit) => FittedButton(rect, text, 7 * unit, unit);
+
+    internal static bool FittedButton(Rect rect, string text, float fontSize, float inset, bool selected = false)
     {
         bool clicked = HandleButtonEvent(rect, enabled: true, out var state);
         var face = state.Face(rect);
         if (!CanPaint(face)) return clicked;
-        var style = state.Enabled ? Styles.Button : Styles.ButtonDisabled;
+        var style = !state.Enabled ? Styles.ButtonDisabled : selected ? Styles.ButtonSelected : Styles.Button;
         DrawButtonFrame(face, style, hovered: state.Hovered);
         var ink = state.Hovered ? style.hover.textColor : style.normal.textColor;
-        OrderTerminalSkin.FittedCaption(OrderTerminalSkin.Pad(face, unit), text, 7 * unit, ink);
+        OrderTerminalSkin.FittedCaption(OrderTerminalSkin.Pad(face, inset), text, fontSize, ink);
         return clicked;
     }
 
