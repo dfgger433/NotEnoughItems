@@ -44,8 +44,13 @@ internal readonly struct OrderTerminalSkin(bool dark)
         bool over = hit.Contains(Event.current.mousePosition);
         string frame = !GUI.enabled ? "order_tool_disabled" : over && pressed ? "order_tool_down" : over ? "order_tool_hover" : "order_tool_idle";
         NeiSkin.OrderTerminalFrame(hit, frame);
-        float size = iconSize * u;
-        NeiSkin.OrderTerminalFrame(new Rect(hit.center.x - size / 2, hit.y + (18 - iconSize) * u / 2 + (over ? u : 0), size, size), icon);
+        if (ModernityFrames.IsPlanViewIcon(icon))
+            NeiSkin.PlanViewIcon(hit, icon);
+        else
+        {
+            float size = iconSize * u;
+            NeiSkin.OrderTerminalFrame(new Rect(hit.center.x - size / 2, hit.y + (18 - iconSize) * u / 2 + (over ? u : 0), size, size), icon);
+        }
         if (over) GUI.tooltip = tip;
     }
 

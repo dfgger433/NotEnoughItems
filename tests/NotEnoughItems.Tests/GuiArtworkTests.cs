@@ -229,10 +229,10 @@ internal static class GuiArtworkTests
             "Both plan modes have distinct artwork and follow the terminal theme.");
         var target = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!
             .GetMethod("PlanViewTarget", BindingFlags.Static | BindingFlags.NonPublic)!
-            .CreateDelegate<Func<bool, (bool, string, int, string)>>();
-        Check(target(false) == (true, "order_view_tree", treeView.Width, "plan.view.tree") &&
-            target(true) == (false, "order_view_list", listView.Width, "plan.view.list"),
-            "The switch icon, size and tooltip must describe the destination, not the active plan view.");
+            .CreateDelegate<Func<bool, (bool, string, string)>>();
+        Check(target(false) == (true, "order_view_tree", "plan.view.tree") &&
+            target(true) == (false, "order_view_list", "plan.view.list"),
+            "The switch icon and tooltip must describe the destination, not the active plan view.");
         var rail = ReadRgba(NeiAssets.OrderRail);
         foreach (var (key, x) in new[] { ("order_size_small", 0), ("order_size_medium", 16), ("order_size_tall", 32), ("order_size_full", 48) })
         {
@@ -260,6 +260,46 @@ internal static class GuiArtworkTests
             Check(Enumerable.Range(frame.Y, frame.Height).Any(y => Enumerable.Range(frame.X, frame.Width)
                 .Any(x => (terminal(x, y) & 255) > 0)), $"Empty embedded texture frame {key}.");
         }
+    }
+
+    internal static void PlanViewIconCentering()
+    {
+        var hit = new Rect(67.5f, 23.25f, 22, 22);
+        var terminal = ReadRgba(NeiAssets.OrderTerminal);
+        foreach (var (name, expectedInk) in new[] { ("order_view_list", (1, 1, 14, 14)), ("order_view_tree", (1, 0, 12, 13)) })
+        {
+            var frame = ModernityFrames.Find(name)!.Value;
+            var pixel = ReadRgba(frame.ResourcePath);
+            var pixels = new Color[frame.Width * frame.Height];
+            for (int y = 0; y < frame.Height; y++)
+                for (int x = 0; x < frame.Width; x++)
+                {
+                    uint rgba = pixel(frame.X + x, frame.Y + frame.Height - 1 - y);
+                    pixels[y * frame.Width + x] = new Color32((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba);
+                }
+            foreach (bool dark in new[] { false, true })
+            {
+                if (dark) ModernityFrames.ApplyDarkPalette(name, pixels);
+                var ink = ModernityFrames.InkBounds(frame.Width, frame.Height, pixels);
+                Check(ModernityFrames.IsPlanViewIcon(name) && ink == expectedInk, $"Trim the transparent gutter of {name} in both themes.");
+                var icon = ModernityFrames.PlanViewIconRect(hit, ink.Width, ink.Height);
+                Check(icon.center == hit.center && icon.width == ink.Width && icon.height == ink.Height,
+                    $"Center the visible {name} pixels without stretching them or shifting them on hover.");
+                foreach (string state in new[] { "order_tool_idle", "order_tool_hover", "order_tool_down", "order_tool_disabled" })
+                {
+                    var plate = ModernityFrames.Find(state)!.Value;
+                    uint fill = terminal(plate.X + plate.Width / 2, plate.Y + plate.Height / 2);
+                    for (int y = 0; y < hit.height; y++)
+                        for (int x = 0; x < hit.width; x++)
+                        {
+                            if (!icon.Contains(new Vector2(hit.x + x + .5f, hit.y + y + .5f))) continue;
+                            int sx = (int)((x + .5f) * plate.Width / hit.width), sy = (int)((y + .5f) * plate.Height / hit.height);
+                            Check(terminal(plate.X + sx, plate.Y + sy) == fill, $"Keep {name} clear of the {state} bevel.");
+                        }
+                }
+            }
+        }
+        Check(!ModernityFrames.IsPlanViewIcon("order_sort_rules"), "The rail uses the same tree crop but retains its own alignment.");
     }
 
     internal static void TooltipBackground()

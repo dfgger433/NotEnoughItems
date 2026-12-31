@@ -650,6 +650,13 @@ internal static class NeiSkin
 
     internal static void OrderTerminalFrame(Rect rect, string name) => TreeFrame(rect, name, Color.white);
 
+    internal static void PlanViewIcon(Rect hit, string name)
+    {
+        if (CropFrame(name) is not { } texture) return;
+        var rect = ModernityFrames.PlanViewIconRect(hit, texture.width, texture.height);
+        if (CanPaint(rect)) DrawTexture(rect, texture, ScaleMode.ScaleToFit, Color.white);
+    }
+
     internal static void TreeFrame(Rect rect, string name, Color tint)
     {
         if (CanPaint(rect) && CropFrame(name) is { } texture)
@@ -1235,10 +1242,7 @@ internal static class NeiSkin
                 skipLegacy = source.Legacy;
                 continue;
             }
-            if (source.ApplyDarkPalette)
-                ModernityFrames.ApplyDarkPalette(name, pixels);
-            bool dark = source.Dark && IsDarkFace(pixels, width, height);
-            if (name is "back" or "favorite" or "favorite_selected")
+            if (name is "back" or "favorite" or "favorite_selected" || ModernityFrames.IsPlanViewIcon(name))
             {
                 // Fit and center the actual artwork, not the transparent atlas padding.
                 var ink = ModernityFrames.InkBounds(width, height, pixels);
@@ -1246,6 +1250,9 @@ internal static class NeiSkin
                 height = ink.Height;
                 pixels = atlas.GetPixels(x + ink.X, bottom + ink.Y, width, height);
             }
+            if (source.ApplyDarkPalette)
+                ModernityFrames.ApplyDarkPalette(name, pixels);
+            bool dark = source.Dark && IsDarkFace(pixels, width, height);
             var texture = NewTexture(width, height, "NEI: " + name);
             texture.SetPixels(pixels);
             texture.Apply(false, true);

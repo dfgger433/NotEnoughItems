@@ -4,6 +4,16 @@
 
 ---
 
+## 0.15.4
+
+### English
+
+- Centered the list and tree icons in the order plan's view switch. Both icons stay centered when the button is hovered, pressed or disabled in either theme.
+
+### 中文
+
+- 修复下单计划中列表和树状图图标在切换按钮内偏移的问题。两种主题下，图标在悬停、按下和禁用时都保持居中。
+
 ## 0.15.3
 
 ### English

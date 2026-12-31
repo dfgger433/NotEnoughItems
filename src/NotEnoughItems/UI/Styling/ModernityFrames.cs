@@ -21,6 +21,13 @@ internal static class ModernityFrames
 
     internal static bool HasWidgetBackplate(string name) => name is "previous" or "next" or "back" or "close";
 
+    internal static bool IsPlanViewIcon(string name) => name is "order_view_list" or "order_view_tree";
+
+    // The 18×20 terminal plate has a 14×14 well. Keep the trimmed artwork at native
+    // size on the 22×22 switch, independent of the rail's pointer-dependent offset.
+    internal static Rect PlanViewIconRect(Rect hit, int width, int height) =>
+        FitButtonSprite(hit, width, height, 14f, enlarge: false);
+
     // Bookmark color reflects visibility; wrench color reflects mode, not pointer state.
     internal static string IconGraphic(string name, bool selected) => name switch
     {

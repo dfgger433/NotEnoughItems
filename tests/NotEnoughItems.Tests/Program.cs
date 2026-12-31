@@ -207,6 +207,7 @@ static int RunTests()
         ("catalog tooltip previews start dry without using a live item", TooltipSmoke.DryPreview),
         ("the built assembly contains all namespaced fallback GUI textures", EmbeddedGuiTextures),
         ("terminal and crafting tree frames reference visible pixels at their original dimensions", GuiArtworkTests.TerminalAndTreeFrames),
+        ("plan view switch centers list and tree artwork in both themes", GuiArtworkTests.PlanViewIconCentering),
         ("all four sprite atlases preserve every control crop and source pixels", GuiArtworkTests.SpriteAtlasFrames),
         ("full atlases preserve the Back icon, tab seam and dark palette", GuiArtworkTests.BackAndRectangularTabs),
         ("the embedded tooltip backplate is opaque across its entire frame", GuiArtworkTests.TooltipBackground),

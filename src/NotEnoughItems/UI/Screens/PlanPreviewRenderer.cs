@@ -66,9 +66,9 @@ internal sealed partial class NeiWindow
         return false;
     }
 
-    internal static (bool Tree, string Icon, int Size, string Label) PlanViewTarget(bool currentTree) => currentTree
-        ? (false, "order_view_list", 16, "plan.view.list")
-        : (true, "order_view_tree", 14, "plan.view.tree");
+    internal static (bool Tree, string Icon, string Label) PlanViewTarget(bool currentTree) => currentTree
+        ? (false, "order_view_list", "plan.view.list")
+        : (true, "order_view_tree", "plan.view.tree");
 
     private void DrawPlanPreview(Rect bounds, PlanPreviewState state, BookmarkChainBalanceResult plan)
     {
@@ -76,7 +76,7 @@ internal sealed partial class NeiWindow
         var bar = new Rect(bounds.x, bounds.y, bounds.width, 22);
         var toggle = new Rect(bar.xMax - bar.height, bar.y, bar.height, bar.height);
         var target = PlanViewTarget(state.Tree);
-        if (OrderTerminalSkin.Tool(toggle, bar.height / 18, target.Icon, L("plan.view.switch", L(target.Label)), target.Size))
+        if (OrderTerminalSkin.Tool(toggle, bar.height / 18, target.Icon, L("plan.view.switch", L(target.Label))))
         {
             state.Select(target.Tree);
             if (NeiDiagnostics.Enabled)
