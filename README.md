@@ -45,9 +45,9 @@ pwsh -File ./scripts/Release.ps1
 
 ### GitHub Actions 自动发布
 
-除非用户明确要求暂缓，每次升版通过本地发布检查并提交后，执行者立即运行 `pwsh -File ./scripts/Push-NextRelease.ps1`，无需等待用户确认或实机验收。脚本从远端 `master` 开始找最早待推的升版提交，检查当前版本的公开 Release 和两个附件，再校验目标版本的本地 ZIP 并单独推送。若有积压，先加 `-Preview` 核对目标，再逐版执行，避免一次推送多个升版提交。
+用户未明确要求暂缓时，**执行者必须直接推送授权范围内的仓库改动（含纯文档），不得要求用户确认推送或发布**。每次升版通过本地发布检查并提交后，立即运行 `pwsh -File ./scripts/Push-NextRelease.ps1`，无需等待实机验收。脚本从远端 `master` 开始找最早待推的升版提交，检查当前版本的公开 Release 和两个附件，再校验目标版本的本地 ZIP 并单独推送。若有积压，先加 `-Preview` 核对目标，再逐版执行。
 
-脚本返回 `Pushed` 后，执行者按提交 SHA 跟进 `Release` 工作流。确认运行成功、`v<版本>` 标签指向该提交、正式发布页公开且 ZIP 和 `.zip.sha256` 均上传成功后，本版任务才完成，随即处理下一版。中断后从已推送提交的运行记录继续核验，详见[推送与发布规则](<AGENTS.md#提交后直接推送与发布>)。
+仅完成本地提交或打包，交付仍未完成。每次升版推送后，执行者必须按提交 SHA 跟进 `Release` 工作流。确认运行成功、`v<版本>` 标签指向该提交、正式发布页公开且 ZIP 和 `.zip.sha256` 均已上传、大小非零后，本版才算交付。核验通过后自动继续推送后续提交。中断或失败时，先自行排查，按原提交恢复核验或重跑工作流。只有必须由用户亲自解决的阻塞才请用户处理。详见[推送与发布规则](<AGENTS.md#提交后直接推送与发布>)。
 
 [发布工作流](<.github/workflows/release.yml>)会在推送升版提交到 `master` 后（以及手动运行工作流时）执行 [Release.ps1](<scripts/Release.ps1>)，再通过 [Publish-GitHubRelease.ps1](<scripts/Publish-GitHubRelease.ps1>)创建或更新公开的 GitHub Release。发布直接对外可见，标记为 latest，不设预发布：标签为 `v<版本>`，标题为 `Not Enough Items <版本>`，正文取自 [项目更新记录](<docs/CHANGELOG.md>) 中对应版本的条目，附件为 `dist/NotEnoughItems-<版本>.zip` 与 `.zip.sha256`。同一提交重跑会更新原 Release 和附件；已发布的标签指向其他提交时，工作流会拒绝移动标签，此时应先升版。
 
@@ -65,7 +65,7 @@ pwsh -File ./scripts/Release.ps1
 
 1. 在 [项目更新记录](<docs/CHANGELOG.md>) 顶部的 `## 未发布` 下写本批变更的中文条目，可按「新增 / 修复 / 打包与文档」分节。
 2. 在 [Nexus 更新记录](<docs/release/nexus/CHANGELOG_NEXUS.md>) 顶部的 `## 未发布` 下分别写 `### English` 和 `### 中文` 条目，并将 [CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 更新为对应的英、中两行纯文本。
-3. 提交前按变更级别运行 `pwsh -File ./scripts/Release.ps1 -Bump <patch|minor|major>`（贴图、Bug 修复与功能小改用 `patch`，新增功能或功能大改用 `minor`，仅用户明确要求时用 `major`），将同步后的版本配置、更新记录和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>) 与本批改动一并提交，完成推送前准备并在远端可用时自动推送。
+3. 提交前按变更级别运行 `pwsh -File ./scripts/Release.ps1 -Bump <patch|minor|major>`（贴图、Bug 修复与功能小改用 `patch`，新增功能或功能大改用 `minor`，仅用户明确要求时用 `major`），将同步后的版本配置、更新记录和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>) 与本批改动一并提交，按[自动发布流程](<#github-actions-自动发布>)直接推送并核验发布。
 
 `-Bump` 会把两份 `## 未发布` 标题改为新版本号，并同步版本配置和 Nexus 页面字段。发布脚本会在构建前拦截版本倒退、日志缺失或版本不一致，并校验 [CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 只有英文和中文两行纯文本，不含 Markdown、BBCode、列表符号或引用前缀。
 
