@@ -75,6 +75,34 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
 
 用 `OrderId` 关联同一次执行的开始和结束。`Outcome` 从 `started` 变为 `complete`、`partial`、`stopped`、`disposed` 或 `exception`。`StopReason` 为中止原因，正常完成时为 `null`。`AcceptedBatches` 包括中间步骤，不能当作已交付的成品数量。
 
+## 自定义计划与依赖树的悬停提示
+
+`RecipeApi.RegisterPlanTooltip` 适用于书签和订单；`OrderApi.RegisterPlanTooltip` 只适用于订单，且始终在配方回调之后执行。以下示例放在插件类中，若已有同名生命周期方法，请合并方法体。
+
+```csharp
+const string Source = "example.stock-hints"; // 换成你的插件 GUID
+void OnEnable()
+{
+    RecipeApi.RegisterPlanTooltip(Source, c => c.Missing > 0 && c.IsLiquid
+        ? new PlanTooltipOverlay(appendTitle: "[缺料]", appendDetails: $"请备齐 {c.Missing} mL")
+        : null);
+    OrderApi.RegisterPlanTooltip(Source, c => c.Role == "target"
+        ? new PlanTooltipOverlay(title: $"本单目标：{c.Title}")
+        : null);
+}
+void OnDisable()
+{
+    RecipeApi.RemovePlanTooltip(Source);
+    OrderApi.RemovePlanTooltip(Source);
+}
+```
+
+`PlanTooltipContext` 是只读快照。`TargetId` 为订单产物 ID（书签为 `null`），`TargetQuantity` 为下单量。悬停项提供 `ItemId`、可空的 `RecipeId`、`Role`（`material`、`request`、`craft`、`stored`、`missing`、`target`）以及 `Quantity`、`Stored`、`Craft`、`Missing`、`Startup`；`IsLiquid` 为真时该项按 mL 计。
+
+每个回调看到上一个回调处理后的 `Title`、`Details`。`title`、`details` 分别替换标题和正文，`appendTitle`、`appendDetails` 再用空格、换行追加。未指定的字段保持不变，`details: ""` 清空正文。返回 `null` 或抛错会跳过本次修改，不影响其他回调或实际计划。
+
+同一接口按注册顺序执行，同一来源（忽略首尾空白及大小写）重复注册会原位替换。`RecipeApi.ClearSource` 和 `ReplaceSource` 也会移除该来源的配方回调，不影响订单回调。请在 Unity 主线程注册和注销；悬停重绘时只生成文字，不要重入下单或扫描库存。回调内的注册变更从下次重绘生效。
+
 ## 可选依赖：未安装 NEI 时仍能加载
 
 插件类使用 `[BepInDependency("casualtiesunknown.notenoughitems", BepInDependency.DependencyFlags.SoftDependency)]`。仅声明软依赖不能避免 CLR 解析缺失的类型。下面的调用无需引用 NEI 程序集，也不在字段或方法签名中使用 NEI 类型。

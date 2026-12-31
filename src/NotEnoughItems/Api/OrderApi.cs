@@ -45,6 +45,18 @@ public static class OrderApi
     public static OrderPlan? PreviewOrder(string? outputId, int quantity) =>
         Validate(outputId, quantity, out var id) == null ? Window?.PreviewOrder(id, quantity) : null;
 
+    /// <summary>Registers or replaces a tooltip provider for order plans only, after recipe providers.</summary>
+    /// <param name="source">Stable provider ID, compared case-insensitively and independent of RecipeApi.</param>
+    /// <param name="provider">Called during hover repaint. Return null to keep the current text.</param>
+    /// <exception cref="ArgumentException">The source is blank or the provider is null.</exception>
+    public static void RegisterPlanTooltip(string source, Func<PlanTooltipContext, PlanTooltipOverlay?> provider) =>
+        PlanTooltip.Orders.Register(source, provider);
+
+    /// <summary>Unregisters only this source's order plan tooltip provider.</summary>
+    /// <param name="source">Provider ID passed to <see cref="RegisterPlanTooltip"/>.</param>
+    /// <returns>True if a provider was removed.</returns>
+    public static bool RemovePlanTooltip(string source) => PlanTooltip.Orders.Remove(source);
+
     /// <summary>Opens the quantity selector with one output unit selected.</summary>
     /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
     /// <param name="reason">Null on success; otherwise a non-localized rejection code.</param>
@@ -73,7 +85,7 @@ public static class OrderApi
         reason = Validate(outputId, quantity, out var id);
         if (reason != null) return false;
         if (Window is not { } window) { reason = "unavailable"; return false; }
-        if (_requesting || _notifying) { reason = "busy"; return false; }
+        if (_requesting || _notifying || PlanTooltip.IsCustomizing) { reason = "busy"; return false; }
         _requesting = true;
         try
         {

@@ -708,6 +708,7 @@ namespace NotEnoughItems
         /// <summary>The process-wide catalog used by <see cref="RecipeApi"/>.</summary>
         public static Catalog Shared { get; } = new Catalog();
         internal RecipeDisplayRegistry Displays { get; } = new();
+        internal PlanTooltipRegistry PlanTooltips { get; } = new();
 
         /// <summary>Creates an independent catalog instance.</summary>
         public Catalog()
@@ -891,7 +892,7 @@ namespace NotEnoughItems
             Invalidate();
         }
 
-        /// <summary>Replaces all category and recipe registrations and clears overlays owned by a source.</summary>
+        /// <summary>Replaces a source's categories and recipes and clears its overlays and plan tooltip provider.</summary>
         public void ReplaceSource(string source, IEnumerable<RecipeCategory> categories, IEnumerable<Recipe> recipes)
         {
             ClearSource(source, false);
@@ -921,7 +922,7 @@ namespace NotEnoughItems
             Refresh();
         }
 
-        /// <summary>Clears all provider categories, recipes and overlays owned by a source.</summary>
+        /// <summary>Clears a source's categories, recipes, overlays and plan tooltip provider.</summary>
         public void ClearSource(string source)
         {
             ClearSource(source, true);
@@ -1299,6 +1300,7 @@ namespace NotEnoughItems
                 _providerCategories.Remove(categoryId);
             _providerRecipes.Remove(owner);
             _overlays.Clear(owner);
+            PlanTooltips.Remove(owner);
             if (refresh)
                 Refresh();
         }
@@ -1477,6 +1479,18 @@ namespace NotEnoughItems
         /// <inheritdoc cref="NotEnoughItems.Catalog.SetRecipeOverlay"/>
         public static void SetRecipeOverlay(string source, global::Recipe recipe, RecipeSlotOverlay? output = null,
             IReadOnlyDictionary<int, RecipeSlotOverlay>? inputs = null) => Catalog.SetRecipeOverlay(source, recipe, output, inputs);
+
+        /// <summary>Registers or replaces a tooltip provider for bookmark and order plans, before order-only providers.</summary>
+        /// <param name="source">Stable provider ID, compared case-insensitively. Cleared by ClearSource and ReplaceSource.</param>
+        /// <param name="provider">Called on Unity's main thread during hover repaint. Return null to keep the current text.</param>
+        /// <exception cref="ArgumentException">The source is blank or the provider is null.</exception>
+        public static void RegisterPlanTooltip(string source, Func<PlanTooltipContext, PlanTooltipOverlay?> provider) =>
+            Catalog.PlanTooltips.Register(source, provider);
+
+        /// <summary>Unregisters only this source's recipe plan tooltip provider, without refreshing the catalog.</summary>
+        /// <param name="source">Provider ID passed to <see cref="RegisterPlanTooltip"/>.</param>
+        /// <returns>True if a provider was removed.</returns>
+        public static bool RemovePlanTooltip(string source) => Catalog.PlanTooltips.Remove(source);
 
         /// <summary>Replaces all registrations from one provider source.</summary>
         public static void ReplaceSource(string source, IEnumerable<RecipeCategory> categories, IEnumerable<Recipe> recipes)
