@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using NotEnoughItems;
 using UnityEngine;
@@ -221,6 +222,12 @@ internal static class GuiArtworkTests
             Enumerable.Range(0, 16).Any(y => Enumerable.Range(0, 16).Any(x => (listPixel(x, y) & 255) != 0)) &&
             NeiAssets.NeedsDarkPalette("order_view_list") && NeiAssets.NeedsDarkPalette("order_view_tree"),
             "Both plan modes have distinct artwork and follow the terminal theme.");
+        var target = typeof(CatalogItem).Assembly.GetType("NotEnoughItems.NeiWindow", true)!
+            .GetMethod("PlanViewTarget", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<bool, (bool, string, int, string)>>();
+        Check(target(false) == (true, "order_view_tree", treeView.Width, "plan.view.tree") &&
+            target(true) == (false, "order_view_list", listView.Width, "plan.view.list"),
+            "The switch icon, size and tooltip must describe the destination, not the active plan view.");
         var rail = ReadRgba(NeiAssets.OrderRail);
         foreach (var (key, x) in new[] { ("order_size_small", 0), ("order_size_medium", 16), ("order_size_tall", 32), ("order_size_full", 48) })
         {

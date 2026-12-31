@@ -10,11 +10,13 @@ namespace NotEnoughItems;
 internal static class NativeTooltip
 {
     internal readonly struct Content(string name, string description, string? note, string? category, string? categoryText,
-        string? id, string? idText, string? modText, BookmarkItemData? snapshot, bool expanded, bool hasNativeDescription)
+        string? id, string? idText, string? modText, BookmarkItemData? snapshot, bool expanded, bool hasNativeDescription,
+        bool noteFirst = false)
     {
         internal string Name { get; } = name;
         internal string Description { get; } = description;
         internal string? Note { get; } = note;
+        internal bool NoteFirst { get; } = noteFirst;
         internal string? Category { get; } = category;
         internal string? CategoryText { get; } = categoryText;
         internal string? Id { get; } = id;
@@ -31,7 +33,7 @@ internal static class NativeTooltip
             if (Snapshot == null || !ReferenceEquals(Snapshot, current.Snapshot) || Expanded != current.Expanded ||
                 !HasNativeDescription || current.HasNativeDescription) return current;
             return new Content(Name, Description, current.Note, current.Category, current.CategoryText,
-                current.Id, current.IdText, current.ModText, Snapshot, Expanded, true);
+                current.Id, current.IdText, current.ModText, Snapshot, Expanded, true, current.NoteFirst);
         }
     }
 
@@ -41,7 +43,7 @@ internal static class NativeTooltip
         ForSlot(title, entry, details, expanded, chinese, liquidVolume, showId, showCategory, null);
 
     internal static Content ForSlot(string title, CatalogItem? entry, string? details, bool expanded, bool chinese,
-        float? liquidVolume, bool showId, bool showCategory, BookmarkItemData? data)
+        float? liquidVolume, bool showId, bool showCategory, BookmarkItemData? data, bool forPlan = false)
     {
         string name = title;
         string description = entry?.Description ?? string.Empty;
@@ -76,8 +78,10 @@ internal static class NativeTooltip
         string? id = showId ? entry?.Id : null;
         string? idText = id == null ? null : IdLabel(entry!, chinese, id);
         string? modText = entry == null ? null : SourceName(entry.Source);
+        // Keep the provider's title and put plan quantities before long native descriptions.
+        if (forPlan && !string.IsNullOrWhiteSpace(title)) name = title;
         return new Content(name, description.Trim(), note, category, categoryText, id, idText, modText,
-            data, expanded, hasNativeDescription);
+            data, expanded, hasNativeDescription, noteFirst: forPlan);
     }
 
     internal static (string Name, string Description) WithInventoryCategory((string Name, string Description) tooltip,

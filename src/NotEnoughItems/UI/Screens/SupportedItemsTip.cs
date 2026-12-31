@@ -100,10 +100,7 @@ internal sealed partial class NeiWindow
         return NativeTooltip.ForItem(PropertyTitle(property, chinese, showRequirement: true), null, details);
     }
 
-    private string? _planHoverTitle, _drawnPlanTitle;
-
-    // Called inside a clipped list/tree. Keep the window-space hit and the provider's
-    // title; the overlay supplies the ungrouped mouse position after all panels paint.
+    // List/tree hits are already in window coordinates for the shared item overlay.
     private void PlanHover(Rect hit, string title, string details, CatalogItem? item, RecipeIngredient? ingredient,
         string? conditionSummary)
     {
@@ -116,35 +113,9 @@ internal sealed partial class NeiWindow
             if (item is { IsVirtual: true }) item = null;
             details = SlotDecoration.Append(details, L("recipe.candidates.property_hint", _plugin.RecipeKey))!;
         }
-        _itemTip = NativeTooltip.ForItem(title, item, details, ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions,
-            _plugin.Chinese, showId: _showTooltipId.Value, showCategory: _showTooltipCategory.Value);
+        _itemTip = NativeTooltip.ForSlot(title, item, details, ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions,
+            _plugin.Chinese, null, _showTooltipId.Value, _showTooltipCategory.Value, null, forPlan: true);
         _itemTipSource = hit;
-        _planHoverTitle = title;
-    }
-
-    private bool DrawPlanHover(Vector2 pointer, Vector2 guiSize)
-    {
-        if (_planHoverTitle == null && _drawnPlanTitle == null) return false;
-        bool interactive = CanCopyTooltip;
-        var content = _itemTip;
-        var source = _itemTipSource;
-        string? title = _planHoverTitle;
-        if (interactive && _drawnItemTip is { } pinned)
-        {
-            if (_drawnPlanTitle == null) return false; // Keep an ordinary pinned item in front.
-            pointer = pinned.Anchor;
-            if (title == null || content == null || !source.Equals(pinned.Source))
-                (source, title, content) = (pinned.Source, _drawnPlanTitle, pinned.Content);
-        }
-        if (title == null || content is not { } tip) return false;
-
-        var (box, id, category, mod, scroll) = NeiSkin.PlanTooltip(pointer, source, guiSize, title, tip,
-            interactive, interactive ? _itemTipScroll : 0f);
-        if (box.width <= 0f) return false;
-        _drawnPlanTitle = title;
-        _itemTipScroll = interactive ? Math.Min(_itemTipScroll, scroll) : 0f;
-        _drawnItemTip = (tip, pointer, source, box, id, category, mod, scroll);
-        return true;
     }
 
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
@@ -175,7 +146,6 @@ internal sealed partial class NeiWindow
         var settings = (ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions, _showTooltipId.Value, _showTooltipCategory.Value);
         var tooltip = ReadTip(settings);
         if (string.IsNullOrWhiteSpace(tooltip.Name)) return;
-        _planHoverTitle = null;
         _itemTip = tooltip;
         _itemTipSource = source;
         if (offerCandidates && (propertyTip == null || pin))

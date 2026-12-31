@@ -66,15 +66,19 @@ internal sealed partial class NeiWindow
         return false;
     }
 
+    internal static (bool Tree, string Icon, int Size, string Label) PlanViewTarget(bool currentTree) => currentTree
+        ? (false, "order_view_list", 16, "plan.view.list")
+        : (true, "order_view_tree", 14, "plan.view.tree");
+
     private void DrawPlanPreview(Rect bounds, PlanPreviewState state, BookmarkChainBalanceResult plan)
     {
         PreparePlanPreview(state, plan);
         var bar = new Rect(bounds.x, bounds.y, bounds.width, 22);
         var toggle = new Rect(bar.xMax - bar.height, bar.y, bar.height, bar.height);
-        if (OrderTerminalSkin.Tool(toggle, bar.height / 18, state.Tree ? "order_view_tree" : "order_view_list",
-            L("plan.view.switch", L(state.Tree ? "plan.view.list" : "plan.view.tree")), state.Tree ? 14 : 16))
+        var target = PlanViewTarget(state.Tree);
+        if (OrderTerminalSkin.Tool(toggle, bar.height / 18, target.Icon, L("plan.view.switch", L(target.Label)), target.Size))
         {
-            state.Select(!state.Tree);
+            state.Select(target.Tree);
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("order.view", () => $"phase=switch target={NeiDiagnostics.Value(_orderProduct)} quantity={_orderQuantity} view={(state.Tree ? "tree" : "list")}");
         }

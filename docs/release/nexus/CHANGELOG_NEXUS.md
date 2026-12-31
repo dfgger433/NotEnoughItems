@@ -4,6 +4,18 @@
 
 ---
 
+## 0.15.2
+
+### English
+
+- Materials, dependency tree nodes and order targets now use NEI's standard item tooltips. Quantities and conditions still appear before the item description.
+- The view switch now shows the tree icon in list view and the list icon in tree view, matching its tooltip.
+
+### 中文
+
+- 合成计划的物料、依赖树节点和下单目标改用 NEI 物品悬浮框，数量和条件仍显示在物品说明之前。
+- 修正视图切换按钮的图标：列表页显示树状图，树状图页显示列表，与按钮提示一致。
+
 ## 0.15.1
 
 ### English

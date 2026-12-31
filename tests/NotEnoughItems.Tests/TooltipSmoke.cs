@@ -139,6 +139,22 @@ internal static class TooltipSmoke
         if (Read(item, "Quantity: 3") != ("Rope", "<color=green>A coiled rope.", "Quantity: 3", "rope", "Item ID: rope", "Casualties: Unknown") ||
             Read(item, "Quantity: 3", showId: false) != ("Rope", "<color=green>A coiled rope.", "Quantity: 3", null, null, "Casualties: Unknown"))
             throw new InvalidOperationException("The setting must hide the ID without affecting native markup, notes or the plain mod name.");
+        var forSlot = native.GetMethod("ForSlot", NonPublic)!;
+        var skin = native.Assembly.GetType("NotEnoughItems.NeiSkin", true)!;
+        var formatBody = skin.GetMethod("FormatItemBody", NonPublic)!;
+        (string Rich, string Shadow, string Plain) Body(bool plan, string? note)
+        {
+            var tip = forSlot.Invoke(null, ["Order: Rope", item, note, false, false, null, true, false, null, plan]);
+            return ((string, string, string))formatBody.Invoke(null, [tip])!;
+        }
+        const string quantity = "<alpha=#88>Quantity: 3";
+        var planBody = Body(true, quantity);
+        var itemBody = Body(false, quantity);
+        if (planBody.Plain != "Quantity: 3\n\nA coiled rope." || itemBody.Plain != "A coiled rope.\n\nQuantity: 3" ||
+            !planBody.Rich.Split("\n\n").SequenceEqual(itemBody.Rich.Split("\n\n").Reverse()) ||
+            !planBody.Shadow.Split("\n\n").SequenceEqual(itemBody.Shadow.Split("\n\n").Reverse()) ||
+            Body(true, "") != Body(false, null))
+            throw new InvalidOperationException("Plan details come first, with the same isolated colors and shadows as item notes.");
         var displayOnly = new CatalogItem("example:pliers", "Pliers", "Tool.", kind: CatalogItemKind.Virtual,
             source: "example.tools", qualities: [new CraftingQuality("grip", 2)]);
         if (Read(displayOnly, expanded: true, chinese: true) != ("Pliers", "Tool.", null, "example:pliers", "条目 ID：example:pliers", "example.tools"))

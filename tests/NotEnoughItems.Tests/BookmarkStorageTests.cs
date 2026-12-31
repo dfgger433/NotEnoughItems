@@ -328,7 +328,7 @@ internal static class BookmarkStorageTests
         var type = Window.Assembly.GetType("NotEnoughItems.NativeTooltip+Content", true)!;
         var refresh = type.GetMethod("RefreshPinned", Instance)!;
         object Tip(object? data, string description, bool native, bool expanded = true, string? note = null) =>
-            Activator.CreateInstance(type, ["Flask", description, note, null, null, null, null, null, data, expanded, native])!;
+            Activator.CreateInstance(type, ["Flask", description, note, null, null, null, null, null, data, expanded, native, false])!;
         object Repaint(object previous, object current) => refresh.Invoke(previous, [current])!;
         string? Read(object tip, string name) => (string?)type.GetProperty(name, Instance)!.GetValue(tip);
 
