@@ -112,7 +112,7 @@ public sealed class OrderPlan
     public int Quantity { get; }
     /// <summary>First terminal start restriction, or null when ready at calculation time.</summary>
     public string? StartBlock { get; }
-    /// <summary>Whether the game may select materials instead of using offline ingredient pins.</summary>
+    /// <summary>Whether planned choices need multiplayer matching against synchronized items and host validation.</summary>
     public bool AutoMaterials { get; }
     /// <summary>Planned recipe executions, in order.</summary>
     public IReadOnlyList<OrderStep> Steps { get; }

@@ -16,10 +16,14 @@ internal static class NativeCraftSelection
         !Catalog.SameId(slot.specificId, repairInput.ItemId) || repairInput.AcceptsCondition(condition);
 
     internal static List<Item>? Find(global::Recipe recipe, Body body, IReadOnlyDictionary<int, string>? pins,
+        IReadOnlyCollection<string> favorites, RecipeIngredient? repairInput) =>
+        FindInPool(recipe, NativeCraftStock.Items(body, carried: true, nearby: true), pins, favorites, repairInput);
+
+    internal static List<Item>? FindInPool(global::Recipe recipe, IEnumerable<Item> pool, IReadOnlyDictionary<int, string>? pins,
         IReadOnlyCollection<string> favorites, RecipeIngredient? repairInput)
     {
         if (recipe.items.Count > SlotLimit || pins?.Keys.Any(slot => slot < 0 || slot >= recipe.items.Count) == true) return null;
-        var stock = NativeCraftStock.Items(body, carried: true, nearby: true).Where(item => !item.favourited).ToArray();
+        var stock = pool.Where(item => item && !item.favourited).ToArray();
         var claims = new CraftSlotClaims<Item>();
         var amountsUsed = new Dictionary<(Item Vessel, string Id), float>();
         var assigned = new Item[recipe.items.Count];

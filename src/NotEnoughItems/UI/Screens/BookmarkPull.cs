@@ -97,7 +97,7 @@ internal sealed partial class NeiWindow
                 int units = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(actual, planned)));
                 if (units > 0) route.Add(new BookmarkChainBalanceEntry(id, units));
             }
-            var plan = BookmarkChainBalance.Calculate(_catalog, route);
+            var plan = BookmarkChainBalance.Calculate(_catalog, route, favoriteMaterials: PreferredMaterials);
             // Unbacked initial bookmarks come first in GTNH's math; they are NOT real items
             // we can pull. Retain them separately in the bill, so they never look like inventory.
             foreach (var material in plan.Inputs)

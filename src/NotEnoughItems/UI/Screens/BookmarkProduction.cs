@@ -84,8 +84,11 @@ internal sealed partial class NeiWindow
             {
                 var consumer = cell.Ingredient >= 0 ? BookmarkedRecipe(cell.Entry.Id) : null;
                 var input = consumer?.Inputs[cell.Ingredient];
-                target = Array.FindIndex(route, entry => entry.Recipe?.Outputs.Any(output =>
-                    SameId(output.BrowseId, cell.Id) && (input == null || OutputMatches(input, output))) == true);
+                bool Produces(BookmarkChainBalanceEntry entry) => entry.Recipe?.Outputs.Any(output =>
+                    SameId(output.BrowseId, cell.Id) && (input == null || OutputMatches(input, output))) == true;
+                var preferred = FavoriteForProduct(cell.Id);
+                target = preferred == null ? -1 : Array.FindIndex(route, entry => ReferenceEquals(entry.Recipe, preferred) && Produces(entry));
+                if (target < 0) target = Array.FindIndex(route, Produces);
             }
             if (target < 0 || route[target.Value].Recipe == null)
             {
@@ -115,9 +118,8 @@ internal sealed partial class NeiWindow
                 NeiDiagnostics.Write("craft.plan", $"phase=invoke offline={offline} target={(target.HasValue ? target.Value : -1)} top_up={topUp} route_count={route.Length}");
                 NeiDiagnostics.Dump("craft.plan.inventory", NeiDiagnostics.Inventory(camera));
             }
-            var result = BookmarkChainBalance.PlanCraft(_catalog,
-                BookmarkCrafting.RouteForSession(route, offline), target, topUp, NativeCraftStock.Quantities(body),
-                offline ? favorites : null, NativeCraftStock.Quantities(body, nearby: true));
+            var result = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp, NativeCraftStock.Quantities(body),
+                favorites, NativeCraftStock.Quantities(body, nearby: true));
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.Write("craft.plan", $"phase=return offline={offline} steps={result.Steps.Count} missing={result.Missing.Count} diagnostics={result.Diagnostics.Count}");
             return result;

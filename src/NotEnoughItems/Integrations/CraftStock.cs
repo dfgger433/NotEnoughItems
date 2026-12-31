@@ -80,6 +80,9 @@ internal sealed class CraftConditions
 
     internal bool HasConditions(string key) => _copies.ContainsKey(key);
 
+    internal double Uses(string key, double total, Func<double, double> capacity) =>
+        _copies.TryGetValue(key, out var copies) ? copies.Sum(value => capacity(value)) : total * capacity(1);
+
     internal double Take(string key, double requested, RecipeIngredient input, out float? condition, List<Action>? undo = null)
     {
         condition = null;

@@ -20,27 +20,52 @@ internal static class NativeCraftBatchSmoke
 
         VerifySlotClaims();
         var craft = Plugin.GetType("NotEnoughItems.BookmarkCrafting", throwOnError: true)!;
-        var selectRoute = craft.GetMethod("RouteForSession", Static)!;
-        var entryType = selectRoute.GetParameters()[0].ParameterType.GenericTypeArguments[0];
-        var route = Array.CreateInstance(entryType, 2);
+        var batchPins = craft.GetMethod("BatchPins", Static)!;
+        var entryType = batchPins.GetParameters()[1].ParameterType;
+        var stepType = batchPins.GetParameters()[0].ParameterType;
+        var amountType = Plugin.GetType("NotEnoughItems.BookmarkChainBalanceAmount", true)!;
+        var inputs = Array.CreateInstance(amountType, 3);
+        var ingredient = new RecipeIngredient("", requiredTag: "fabric");
+        for (int index = 0; index < 3; index++)
+            inputs.SetValue(Activator.CreateInstance(amountType, ["item:canvas", 3d, 3d, index == 2 ? 1d : 3d,
+                false, false, ingredient, index, 0d]), index);
+        var step = Activator.CreateInstance(stepType, [0, null, 3, inputs, Array.CreateInstance(amountType, 0), true]);
         var pins = new Dictionary<int, string> { [0] = "item:fabric" };
-        var unpinned = Activator.CreateInstance(entryType, ["item:rope", 1, null, false, null]);
         var pinned = Activator.CreateInstance(entryType, ["item:cloth", 3, null, true, pins, true]);
-        route.SetValue(unpinned, 0);
-        route.SetValue(pinned, 1);
+        var resolved = (IReadOnlyDictionary<int, string>)batchPins.Invoke(null, [step, pinned])!;
+        Check(resolved.Count == 2 && resolved[0] == "item:fabric" && resolved[1] == "item:canvas" && pins.Count == 1,
+            "Explicit pins win; funded slots keep planned choices and partial slots may mix materials, without editing bookmarks.");
+        VerifyTogetherSelection();
+    }
 
-        Check(ReferenceEquals(selectRoute.Invoke(null, [route, true]), route), "Offline planning uses the saved route and pins.");
-        var online = (Array)selectRoute.Invoke(null, [route, false])!;
-        object? Read(object? entry, string name) => entryType.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(entry);
-        Check(ReferenceEquals(online.GetValue(0), unpinned) && Read(online.GetValue(1), "PreferredIngredients") == null &&
-            Equals(Read(online.GetValue(1), "Quantity"), 3) && Equals(Read(online.GetValue(1), "ShowRecipe"), true) &&
-            Equals(Read(online.GetValue(1), "PreferredRecipe"), true) && ReferenceEquals(Read(route.GetValue(1), "PreferredIngredients"), pins),
-            "Together planning clears pins only in the execution snapshot and preserves order metadata.");
-        var allowed = craft.GetMethod("AllowedOrderSelection", Static)!.CreateDelegate<Func<string, string, HashSet<string>, bool>>();
-        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "item:bandage", "item:roll", "liquid:glue" };
-        Check(allowed("item:roll", "ITEM:ROLL", reserved) && allowed("item:roll", "item:fabric", reserved) &&
-            !allowed("item:roll", "item:bandage", reserved) && !allowed("liquid:water", "LIQUID:GLUE", reserved),
-            "Do not submit an automatic replacement that spends another order slot's material or the result.");
+    private static void VerifyTogetherSelection()
+    {
+        var bridge = Plugin.GetType("NotEnoughItems.TogetherCrafting", true)!;
+        var match = typeof(RecipeItem).GetMethod(nameof(RecipeItem.GetMatchingItem))!;
+        var wrap = bridge.GetMethod("WrapMatch", Static)!.CreateDelegate<Func<IEnumerable<CodeInstruction>, IEnumerable<CodeInstruction>>>();
+        var code = wrap([new CodeInstruction(OpCodes.Callvirt, match)]).ToArray();
+        var hook = bridge.GetMethod("MatchInput", Static)!;
+        Check(code.Length == 2 && code[0].opcode == OpCodes.Ldarg_0 && code[1].opcode == OpCodes.Call && Equals(code[1].operand, hook) &&
+            hook.ReturnType == match.ReturnType && hook.GetParameters().Select(p => p.ParameterType).SequenceEqual(
+                match.GetParameters().Select(p => p.ParameterType).Prepend(typeof(RecipeItem)).Append(typeof(global::Recipe))),
+            "Together's matcher keeps its filtered candidates and exclusions and receives the current recipe.");
+        foreach (int count in new[] { 0, 2 })
+        {
+            try { wrap(Enumerable.Range(0, count).Select(_ => new CodeInstruction(OpCodes.Callvirt, match))).ToArray(); }
+            catch (InvalidOperationException) { continue; }
+            throw new InvalidOperationException("An unrecognized Together evaluator must not be patched.");
+        }
+        var selection = bridge.GetNestedType("Selection", BindingFlags.NonPublic)!;
+        var recipe = new global::Recipe { items = [new RecipeItem()] };
+        var scope = Activator.CreateInstance(selection, [recipe, null, Array.Empty<string>(), null]);
+        var active = bridge.GetField("_selection", Static)!;
+        var run = selection.GetMethod("Run", BindingFlags.Instance | BindingFlags.NonPublic)!.MakeGenericMethod(typeof(bool))
+            .CreateDelegate<Func<Func<bool>, bool>>(scope);
+        Check(run(() => ReferenceEquals(active.GetValue(null), scope)) && active.GetValue(null) == null,
+            "Apply choices only during the local preview or request.");
+        try { run(() => throw new InvalidOperationException("test")); }
+        catch (InvalidOperationException e) when (e.Message == "test") { }
+        Check(active.GetValue(null) == null, "A failed request must not affect manual crafts.");
     }
 
     private static void VerifySlotClaims()

@@ -1467,6 +1467,17 @@ internal static class BookmarkParityTests
         object rawPreference = PlanCraft(catalog, Entries(BalanceEntry("item:fire", 1, target)), 0, false, carried,
             favoriteMaterials: ["item:parity-plank"]);
         Amount(Rows(rawPreference, "Steps").Single(), "Inputs", "item:parity-plank", 1);
+
+        var bulk = Recipe("bulk-planks", [], [new RecipeOutput("parity-plank", 9)]);
+        var fixedTarget = Recipe("fixed-fire", [new RecipeIngredient("parity-plank")], [new RecipeOutput("fire")]);
+        foreach (var goal in new[] { fixedTarget, target })
+        {
+            var choices = Entries(BalanceEntry("item:fire", 1, goal), BalanceEntry("item:parity-plank", 1, bulk),
+                BalanceEntry("item:parity-log", 1, alternative), PreferredBalanceEntry("item:parity-plank", 1, favorite));
+            var plan = PlanCraft(catalog, choices, 0, false, new Dictionary<string, int>());
+            Check(Rows(plan, "Steps").Select(s => Property<int>(s, "EntryIndex")).SequenceEqual([3, 0]),
+                "Use the saved favorite producer before a higher-yield or earlier recipe for fixed and generic inputs.");
+        }
     }
 
     private static void ProductionKeepsVariantsOfDuplicateRecipes()

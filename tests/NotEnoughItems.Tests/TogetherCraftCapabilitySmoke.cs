@@ -132,6 +132,18 @@ internal static class TogetherCraftCapabilitySmoke
         AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(dir, "LiteNetLib.dll"));
         var together = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         Bind(Api(together));
+        var evaluate = together.GetType("Together.CraftCommit", true)!.GetMethod("Evaluate", statics)!;
+        Check(evaluate.ReturnType == typeof(List<Item>) && evaluate.GetParameters()[0].ParameterType == typeof(global::Recipe) &&
+            evaluate.GetParameters()[1].ParameterType == typeof(List<Item>), "Together's evaluator must still operate on the requested recipe and pool.");
+        var il = evaluate.GetMethodBody()!.GetILAsByteArray()!;
+        var match = typeof(RecipeItem).GetMethod(nameof(RecipeItem.GetMatchingItem))!;
+        int calls = 0;
+        for (int i = 0; i + 4 < il.Length; i++)
+        {
+            if (il[i] != 0x6f && il[i] != 0x28 || il[i + 4] != 0x0a) continue;
+            if (Equals(evaluate.Module.ResolveMethod(BitConverter.ToInt32(il, i + 1)), match)) calls++;
+        }
+        Check(calls == 1, "Exactly one filtered local ingredient match site is required for Together orders.");
     }
 }
 

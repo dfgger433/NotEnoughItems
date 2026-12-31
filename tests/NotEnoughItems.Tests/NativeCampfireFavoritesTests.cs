@@ -54,7 +54,6 @@ internal static class NativeCampfireFavoritesTests
             fire.Inputs.Skip(1).All(i => i.Matches(board) && i.Matches(stick)) && boards.Outputs.Single().Amount == 5,
             "Both real wood types must match all three fuel slots; a native panel batch yields five.");
         var methods = Plugin("PatternOrderPlanner").GetMethods(Static).Where(m => m.Name == "Plan").ToArray();
-        var routeForSession = Plugin("BookmarkCrafting").GetMethod("RouteForSession", Static)!;
         object[] Plan(int quantity, Dictionary<string, int> stock, bool favorite, out object plan)
         {
             object?[] args = favorite ? [catalog, library, Fire, quantity, stock, null, null, new[] { Board }] :
@@ -66,10 +65,14 @@ internal static class NativeCampfireFavoritesTests
                 $"The {quantity}-fire order has an eligible allocation. Missing: {string.Join(", ", missing.Select(s => $"{Prop<string>(s, "ItemId")} × {Prop<double>(s, "Quantity")}"))}; " +
                 $"diagnostics: {string.Join(", ", diagnostics.Select(d => $"{Prop<object>(d, "Code")}: {Prop<string>(d, "ItemId")}"))}.");
             var route = args[5]!;
-            Check(ReferenceEquals(routeForSession.Invoke(null, [route, true]), route), "Offline execution must receive the approved route.");
-            var online = ((IEnumerable)routeForSession.Invoke(null, [route, false])!).Cast<object>();
-            Check(online.All(e => Prop<IReadOnlyDictionary<int, string>?>(e, "PreferredIngredients") == null),
-                "Together must not inherit any of the approved offline slot pins.");
+            foreach (var step in Rows(plan, "Steps"))
+            {
+                var approved = ((IEnumerable)route).Cast<object>().ElementAt(Prop<int>(step, "EntryIndex"));
+                var pins = Prop<IReadOnlyDictionary<int, string>>(approved, "PreferredIngredients");
+                var selected = (IReadOnlyDictionary<int, string>?)Plugin("BookmarkCrafting").GetMethod("BatchPins", Static)!
+                    .Invoke(null, [step, approved]);
+                Check(pins.All(pair => selected![pair.Key] == pair.Value), "Together and offline batches keep the approved slot choices.");
+            }
             return ((IEnumerable)route).Cast<object>().ToArray();
         }
         string[][] Fuels(object plan, object[] route)
@@ -108,5 +111,44 @@ internal static class NativeCampfireFavoritesTests
         Check(mixed.Length == 2 && mixed.SelectMany(batch => batch).Count(id => id == Board) == 5 &&
             mixed.SelectMany(batch => batch).Count(id => id == Stick) == 1,
             "Five panels and one stick must cover two fires; repeating one pin map cannot represent this allocation.");
+        VerifyDressingSupply(catalog, library, Encode("item:rippeddressing"), Encode("item:canvas"));
+    }
+
+    private static void VerifyDressingSupply(Catalog catalog, object library, Formula dressing, Formula canvas)
+    {
+        const string cloth = "item:canvas", bandage = "item:rippeddressing";
+        var pair = new Formula("pair", "test", [new(bandage), new(bandage)], [new("pair")]);
+        catalog.RegisterRecipe(pair);
+        Check((bool)library.GetType().GetMethod("TrySave", Instance)!.Invoke(library, [pair, "item:pair", null])!, "Encode two dressing branches.");
+        var planner = Plugin("PatternOrderPlanner").GetMethods(Static).Single(m => m.Name == "Plan" && m.GetParameters().Length == 8);
+        object Plan(string result, int count, int sheets, int leaves)
+        {
+            var stock = new Dictionary<string, int> { [cloth] = sheets, ["item:foliage"] = leaves };
+            return planner.Invoke(null, [catalog, library, result, count, stock, null, null, new[] { cloth, "item:foliage" }])!;
+        }
+        foreach (var (target, count) in new[] { (bandage, 2), ("item:pair", 1) })
+        {
+            var empty = Plan(target, count, 0, 0);
+            var book = Activator.CreateInstance(Plugin("BookmarkBook"), nonPublic: true)!;
+            Plugin("OrderShortageBookmarks").GetMethod("Sync", Static)!.Invoke(null, [book, "0", target, count, empty]);
+            var entries = ((IEnumerable)book.GetType().GetField("Entries", Instance)!.GetValue(book)!).Cast<object>().ToArray();
+            Check(entries.Length == 2 && Prop<string>(entries[1], "Id") == "item:foliage",
+                "Two tears need six leaves on one shortage bookmark, without a second fabric type.");
+            int leaves = (int)entries[1].GetType().GetField("Quantity", Instance)!.GetValue(entries[1])!;
+            Check(leaves == 6, $"Expected six leaves for two canvas batches, got {leaves}.");
+            var restocked = Plan(target, count, 0, leaves);
+            Check(Rows(restocked, "Missing").Length == 0 && Rows(restocked, "Diagnostics").Length == 0 &&
+                Rows(restocked, "Steps").Where(s => Prop<Formula>(s, "Recipe").Id == canvas.Id).Sum(s => Prop<int>(s, "Batches")) == 2,
+                "Restocking exactly the bookmarked bill funds the favorite route, including both canvas batches.");
+            var shortPlan = Plan(target, count, 1, 0);
+            Check(Rows(shortPlan, "Missing").Length > 0, "A single canvas cannot be torn twice, even across separate suborders.");
+            var ready = Plan(target, count, 1, 3);
+            var steps = Rows(ready, "Steps");
+            Check(Rows(ready, "Missing").Length == 0 && Rows(ready, "Diagnostics").Length == 0 &&
+                steps.Where(s => Prop<Formula>(s, "Recipe").Id == canvas.Id).Sum(s => Prop<int>(s, "Batches")) == 1 &&
+                steps.Where(s => Prop<Formula>(s, "Recipe").Id == dressing.Id).Sum(s => Prop<int>(s, "Batches")) == 2 &&
+                steps.Where(s => Prop<Formula>(s, "Recipe").Id == dressing.Id).All(s => Prop<string>(Rows(s, "Inputs").Single(), "ItemId") == cloth),
+                $"The second tear needs a fresh favorite canvas. Target={target}, steps={string.Join(", ", steps.Select(s => Prop<Formula>(s, "Recipe").Id))}, missing={string.Join(", ", Rows(ready, "Missing").Select(m => Prop<string>(m, "ItemId")))}.");
+        }
     }
 }

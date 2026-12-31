@@ -476,7 +476,7 @@ internal sealed partial class NeiWindow
 
     private string SelectedBookmarkVariant(BookmarkBook.Entry entry, int index, RecipeIngredient ingredient, bool previewCarried)
     {
-        var matches = _catalog.GetMatchingItems(ingredient);
+        var matches = _catalog.GetMatchingItems(ingredient).OrderByDescending(item => PreferredMaterials.Contains(item.BrowseId));
         string? pin = BookmarkVariantId(entry, index, ingredient);
         if (pin != null && matches.FirstOrDefault(item => SameId(item.BrowseId, pin)) is { } pinned) return pinned.BrowseId;
         if (previewCarried && IsLiveBookmarkTool(ingredient))
@@ -495,7 +495,8 @@ internal sealed partial class NeiWindow
     {
         if (requirement is not { MatchesAny: true }) return null;
         string? pin = BookmarkVariantId(entry, 0, requirement);
-        return pin == null ? null : _catalog.GetMatchingItems(requirement).FirstOrDefault(item => SameId(item.BrowseId, pin));
+        return _catalog.GetMatchingItems(requirement).FirstOrDefault(item =>
+            pin != null ? SameId(item.BrowseId, pin) : PreferredMaterials.Contains(item.BrowseId));
     }
 
     private static double RequirementBookmarkAmount(BookmarkBook.Entry entry, RecipeIngredient? requirement, CatalogItem? selected)

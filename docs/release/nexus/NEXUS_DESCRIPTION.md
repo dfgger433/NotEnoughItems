@@ -81,7 +81,7 @@
 ### 可选推荐依赖 (Optional Dependencies)
 - **Unknown Inventory Terminal (0.4.4+)**：扩展物品终端模组；NEI 会自动适配终端侧栏与分类。
 - **Just Unknown Characters (1.0.1)**：为简体中文目录提供拼音和拼音首字母搜索。
-- **Together（已核对 5.5.4 的制作回执接口）**：支持联机批量制作；含手动锁定材料的订单不支持联机自动制作。
+- **Together（已核对 5.5.11 的选料与制作回执接口）**：支持联机批量制作，按计划匹配已同步且可达的材料，手动锁料优先于收藏。
 
 ### 安装步骤 (Installation Guide)
 1. 彻底退出《Casualties: Unknown》游戏；

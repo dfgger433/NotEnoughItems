@@ -58,7 +58,7 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
 - `TryOpenOrderQuantity` 成功时返回 `true` 且 `reason == null`，只选中产物并聚焦数量框，不计算计划、不触发 `OrderPreviewed`。玩家可修改数量，点「下一步」或按回车后才按最终数量计算计划并触发预览；从数量页返回样板库不触发 `OrderCancelled`。缺少或无法解析样板时请求失败，不会自动编码或跳转配方选择页。
 - `PreviewOrder` 不打开窗口、改写草稿或触发事件。服务不可用、参数无效或样板缺失、失效时返回 `null`。缺料仍返回计划。没有玩家时库存按空计算。
 - `Steps` 按执行顺序列出配方、批数、投入和产出。`Inputs` 是外部需求，`Surplus` 是余量。`Missing` 包含所有未满足的分配；查看材料账单用 `ExternalShortages` 和 `StartupShortages`。`IsRequirement` 表示未具体选定的要求，`IsCatalyst` 表示保留工具。
-- `StartBlock` 是本次计算的首个开工阻塞原因，例如 `missing_materials`、`batch_limit`、`non_native_recipe`、`no_player`。为 `null` 也不保证制作成功。`Diagnostics` 是规划诊断码，`AutoMaterials` 提示游戏可能自动选择材料。未知代码应保留为不可用状态。
+- `StartBlock` 是本次计算的首个开工阻塞原因，例如 `missing_materials`、`batch_limit`、`non_native_recipe`、`no_player`。为 `null` 也不保证制作成功。`Diagnostics` 是规划诊断码，`AutoMaterials` 表示联机时还需按计划匹配已同步且可达的物品，并由房主校验。未知代码应保留为不可用状态。
 - `TryRequestOrder` 在 NEI 可用的背包或终端中重算并打开计划页。返回 `true` 且 `reason == null` 仅表示已展示，缺料时也可查看。需要玩家点「开始」，届时再次检查库存、配方、玩家状态及制作权限。没有后台提交或自动刷取。
 - 两种打开页面的请求都要求 NEI 可用的背包或终端，失败时 `reason` 为 `invalid_output`、`invalid_quantity`、`unavailable`、`surface_unavailable`、`player_unavailable`、`busy`、`missing_pattern` 或 `unresolved_pattern`。初始数量越界会被拒绝，不会自动截断。不要在事件回调中重入下单，也不要循环重试。已有草稿、制作中或其他弹窗占用时不会被替换。
 

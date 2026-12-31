@@ -89,7 +89,9 @@ internal sealed partial class NeiWindow
                 if (!input.IsRequirement || input.Ingredient is not { MatchesAny: true } ingredient) continue;
                 int slot = input.IngredientIndex;
                 var eligible = DiagramAlternatives(step.Recipe, slot, ingredient).Eligible;
-                if (CycleCandidate(step.Recipe, slot, eligible) is not { } candidate) continue;
+                var candidate = eligible.FirstOrDefault(item => PreferredMaterials.Contains(item.BrowseId)) ??
+                    CycleCandidate(step.Recipe, slot, eligible);
+                if (candidate == null) continue;
                 choices ??= entry.PreferredIngredients?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? new();
                 choices[slot] = candidate.BrowseId;
             }

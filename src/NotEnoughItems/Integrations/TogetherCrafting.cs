@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
 namespace NotEnoughItems;
 
 // Optional Together integration. Invoke only its public normal-crafting API;
-// Together owns ingredient selection, transport, server validation and all item changes.
+// Together owns the synchronized pool, claims, transport, validation and all item changes.
 internal sealed class TogetherCrafting
 {
     private const BindingFlags PublicStatic = BindingFlags.Public | BindingFlags.Static;
@@ -15,6 +18,8 @@ internal sealed class TogetherCrafting
     private static TogetherCrafting? _current;
     private static Harmony? _refreshGuard;
     [ThreadStatic] private static PlayerCamera? _submittingCamera;
+    [ThreadStatic] private static Selection? _selection;
+    private static MethodInfo? _patchedEvaluator;
 
     private readonly Assembly _assembly;
     private readonly object _transport;
@@ -88,7 +93,81 @@ internal sealed class TogetherCrafting
     private static FieldInfo? Field(Type? type, string name, BindingFlags flags, Type fieldType) =>
         type?.GetField(name, flags) is { } field && field.FieldType == fieldType ? field : null;
 
-    internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe) => _batch.Start(() =>
+    // Only change the match call in Together's local evaluator. Its Filter has already
+    // applied sync/hold exclusions here. Neither the pool nor the recipe is mutated.
+    internal sealed class Selection(global::Recipe recipe, IReadOnlyDictionary<int, string>? pins,
+        IReadOnlyCollection<string> favorites, RecipeIngredient? repair)
+    {
+        private List<Item>? _excluded, _matches;
+        private int _index;
+        internal global::Recipe Recipe => recipe;
+
+        internal T Run<T>(Func<T> action)
+        {
+            var previous = _selection;
+            _selection = this;
+            try { return action(); }
+            finally
+            {
+                _selection = previous;
+                _excluded = _matches = null;
+            }
+        }
+
+        internal Item? Match(RecipeItem slot, List<Item> pool, List<Item> excluded)
+        {
+            // TryClaim may evaluate multiple pools to distinguish a sync delay from a shortage.
+            if (!ReferenceEquals(excluded, _excluded))
+            {
+                _excluded = excluded;
+                _index = 0;
+                _matches = NativeCraftSelection.FindInPool(recipe, pool, pins, favorites, repair);
+            }
+            int index = _index++;
+            return _matches != null && index < _matches.Count && ReferenceEquals(recipe.items[index], slot) &&
+                !excluded.Contains(_matches[index]) ? _matches[index] : null;
+        }
+    }
+
+    internal bool EnsureSelection()
+    {
+        if (_patchedEvaluator?.Module.Assembly == _assembly) return true;
+        if (!EnsureRefreshGuard()) return false;
+        try
+        {
+            var evaluator = _request.DeclaringType?.GetMethod("Evaluate", PrivateStatic);
+            if (evaluator?.ReturnType != typeof(List<Item>) || evaluator.GetParameters() is not
+                [{ ParameterType: var recipe }, { ParameterType: var pool }, ..] ||
+                recipe != typeof(global::Recipe) || pool != typeof(List<Item>)) return false;
+            _refreshGuard!.Patch(evaluator, transpiler: new HarmonyMethod(typeof(TogetherCrafting), nameof(WrapMatch)));
+            _patchedEvaluator = evaluator;
+            return true;
+        }
+        catch (Exception error)
+        {
+            Debug.LogWarning("NEI could not bind Together material selection: " + error.GetBaseException().Message);
+            return false;
+        }
+    }
+
+    private static IEnumerable<CodeInstruction> WrapMatch(IEnumerable<CodeInstruction> source)
+    {
+        var code = source.ToList();
+        var match = typeof(RecipeItem).GetMethod(nameof(RecipeItem.GetMatchingItem), [typeof(List<Item>), typeof(List<Item>)]);
+        var call = code.Single(i => match != null && (i.opcode == OpCodes.Callvirt || i.opcode == OpCodes.Call) && Equals(i.operand, match));
+        // Keep labels and exception blocks on the first instruction of the replacement.
+        call.opcode = OpCodes.Ldarg_0;
+        call.operand = null;
+        code.Insert(code.IndexOf(call) + 1, new CodeInstruction(OpCodes.Call,
+            typeof(TogetherCrafting).GetMethod(nameof(MatchInput), PrivateStatic)!));
+        return code;
+    }
+
+    private static Item? MatchInput(RecipeItem slot, List<Item> pool, List<Item> excluded, global::Recipe recipe) =>
+        _selection is { } selection && ReferenceEquals(selection.Recipe, recipe)
+            ? selection.Match(slot, pool, excluded) : slot.GetMatchingItem(pool, excluded);
+
+    internal TogetherCraftReply Submit(PlayerCamera camera, global::Recipe recipe, Selection? selection) => _batch.Start(() =>
     {
         Log(() => $"phase=submit_enter recipe={recipe.index} selected_before={camera.selectedRecipe}");
         if (!EnsureRefreshGuard())
@@ -100,7 +179,8 @@ internal sealed class TogetherCrafting
         // the host committed or before the client records its receipt slot.
         try
         {
-            var reply = WithoutRecipeRefresh(camera, () => Invoke(camera, recipe));
+            var reply = WithoutRecipeRefresh(camera, () => selection == null ? Invoke(camera, recipe) :
+                selection.Run(() => Invoke(camera, recipe)));
             Log(() => $"phase=submit_exit status={reply.Status} reason={NeiDiagnostics.Value(reply.Reason)} selected_after={camera.selectedRecipe}");
             return reply;
         }
@@ -153,6 +233,8 @@ internal sealed class TogetherCrafting
     internal static void Release()
     {
         _current = null;
+        _selection = null;
+        _patchedEvaluator = null;
         _submittingCamera = null;
         _refreshGuard?.UnpatchSelf();
         _refreshGuard = null;

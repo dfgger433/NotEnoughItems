@@ -34,7 +34,7 @@ internal static class BookmarkCrafting
             summary.PatternRequest = patternRequest;
             OrderApi.Execution(order, patternRequest, "started", 0, null);
         }
-        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary, patternRequest != null);
+        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary);
         return CaptureSummary(core, summary);
     }
 
@@ -94,7 +94,7 @@ internal static class BookmarkCrafting
 
     private static IEnumerator ExecuteCore(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
         Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
-        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, CraftSummary summary, bool patternOrder)
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, CraftSummary summary)
     {
         string L(string key, params object[] args) => NeiText.Get(key, Plugin.Instance?.Chinese == true, args);
         int order = summary.OrderId;
@@ -140,9 +140,7 @@ internal static class BookmarkCrafting
             completed(ContextChanged());
             yield break;
         }
-        // Together selects from synchronized materials; saved pins are offline-only.
-        var executionRoute = RouteForSession(route, session.Offline);
-        Log($"phase=plan_start offline={session.Offline} execution_route={executionRoute.Count}");
+        Log($"phase=plan_start offline={session.Offline} execution_route={route.Count}");
         var plan = planOrder(session.Offline);
         if (NeiDiagnostics.Enabled) summary.SetPlan(plan.Steps.Sum(step => (long)step.Batches));
         Log($"phase=plan_end steps={plan.Steps.Count} diagnostics={plan.Diagnostics.Count} inputs={plan.Inputs.Count} missing={plan.Missing.Count} results={plan.Results.Count}");
@@ -178,17 +176,21 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.recipe_unavailable_or_locked"));
             yield break;
         }
-        if (together != null && plan.Steps.Any(step => route[step.EntryIndex].PreferredIngredients?.Count > 0))
+        if (together != null && plan.Steps.Any(s => s.Inputs.Any(i => i.Ingredient?.MatchesAny == true ||
+            i.Ingredient?.RepairBelow != null)) && !together.EnsureSelection())
+        {
+            summary.StopEarly("together_selection_unavailable");
             completed(L("bookmark.craft.together_auto_materials"));
-        var reserved = together != null && patternOrder ? new HashSet<string>(plan.Steps
-            .SelectMany(s => s.Outputs.Concat(s.Inputs)).Select(a => a.ItemId), StringComparer.OrdinalIgnoreCase) : null;
+            yield break;
+        }
         Log($"phase=execute_start together={together != null} backpack={backpack} steps={plan.Steps.Count} fallback={fallback}");
         int made = 0, attempts = 0;
         string reason = "";
         foreach (var step in plan.Steps)
         {
             var native = step.Recipe.NativeRecipe;
-            Log($"phase=step index={step.EntryIndex} recipe={step.Recipe.Id} native={(native?.index ?? -1)} batches={step.Batches} result={step.IsResult} pins={(executionRoute[step.EntryIndex].PreferredIngredients?.Count ?? 0)}");
+            var pins = BatchPins(step, route[step.EntryIndex]);
+            Log($"phase=step index={step.EntryIndex} recipe={step.Recipe.Id} native={(native?.index ?? -1)} batches={step.Batches} result={step.IsResult} pins={(pins?.Count ?? 0)}");
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.Dump("craft.order.step", StepRows(step));
             if (native == null)
@@ -198,8 +200,9 @@ internal static class BookmarkCrafting
                 Log("phase=stop reason=recipe_unavailable stage=step");
                 break;
             }
-            var pins = executionRoute[step.EntryIndex].PreferredIngredients;
             var repair = step.Inputs.FirstOrDefault(slot => slot.Ingredient?.RepairBelow != null);
+            var selection = together != null && (repair != null || step.Inputs.Any(i => i.Ingredient?.MatchesAny == true))
+                ? new TogetherCrafting.Selection(native, pins, favorites, repair?.Ingredient) : null;
             for (int i = 0; i < step.Batches; i++)
             {
                 Log($"phase=batch_begin step={step.EntryIndex} batch={i + 1}/{step.Batches} made={made} attempts={attempts}");
@@ -221,13 +224,14 @@ internal static class BookmarkCrafting
                 {
                     // Together's patched recipe preview uses synchronized, reachable stock.
                     // A receipt can arrive before the intermediate item or liquid does.
-                    if (made > 0)
+                    if (made > 0 || selection != null)
                     {
                         var syncDeadline = Time.realtimeSinceStartup + IngredientSyncWaitSeconds;
                         float syncStart = Time.realtimeSinceStartup;
                         Log($"phase=sync_wait start=true step={step.EntryIndex} batch={i + 1} timeout={IngredientSyncWaitSeconds:R}");
                         bool available;
-                        while (!(available = native.GetItemsForRecipe() != null) && Time.realtimeSinceStartup < syncDeadline)
+                        while (!(available = (selection == null ? native.GetItemsForRecipe() : selection.Run(() => native.GetItemsForRecipe())) != null)
+                            && made > 0 && Time.realtimeSinceStartup < syncDeadline)
                         {
                             yield return new WaitForSecondsRealtime(TogetherPollInterval);
                             reason = CanCraft(native, out checkFailure);
@@ -243,23 +247,17 @@ internal static class BookmarkCrafting
                             Log($"phase=stop reason=sync_context_failed detail={V(reason)}");
                             break;
                         }
-                    }
-                    // Together owns selection. Check its live preview before submitting, without
-                    // sending pins or changing how the server picks materials for bookmark jobs.
-                    bool checkOrder = reserved != null && route[step.EntryIndex].PreferredIngredients?.Count > 0;
-                    if ((repair != null || checkOrder) && (native.GetItemsForRecipe() is not { } selected ||
-                        (repair != null && (repair.IngredientIndex >= selected.Count || !selected[repair.IngredientIndex] ||
-                            !repair.Ingredient!.AcceptsCondition(selected[repair.IngredientIndex].condition))) ||
-                        (checkOrder && !RespectsOrder(step, native, selected, reserved!))))
-                    {
-                        summary.Stop("missing_inputs");
-                        reason = L("bookmark.craft.missing_inputs", step.Recipe.Name);
-                        break;
+                        if (!available && selection != null)
+                        {
+                            summary.Stop("missing_inputs");
+                            reason = L("bookmark.craft.together_missing_inputs", step.Recipe.Name);
+                            break;
+                        }
                     }
                     attempts++;
                     Log($"phase=request_start step={step.EntryIndex} batch={i + 1} attempt={attempts} recipe={native.index}");
                     summary.RecordAttempt();
-                    var reply = together.Submit(camera, native);
+                    var reply = together.Submit(camera, native, selection);
                     summary.RecordReply(reply);
                     Log($"phase=request_reply status={reply.Status} reason={NeiDiagnostics.Value(reply.Reason)} step={step.EntryIndex} batch={i + 1}");
                     if (reply.Status == TogetherCraftStatus.Pending)
@@ -396,30 +394,20 @@ internal static class BookmarkCrafting
         };
     }
 
-    private static bool RespectsOrder(BookmarkChainBalanceStep step, global::Recipe native, IReadOnlyList<Item> selected, HashSet<string> reserved)
+    // Explicit choices win. A fully allocated flexible bookmark slot should also use
+    // the sample that funded its plan. Leave partial runs free to mix substitutes.
+    private static IReadOnlyDictionary<int, string>? BatchPins(BookmarkChainBalanceStep step, BookmarkChainBalanceEntry entry)
     {
-        var used = new Dictionary<(Item, string), float>();
+        Dictionary<int, string>? combined = null;
         foreach (var slot in step.Inputs)
         {
-            if (!slot.IsLiquid && slot.Ingredient?.MatchesAny != true) continue;
-            int index = slot.IngredientIndex;
-            if ((uint)index >= (uint)selected.Count || index >= native.items.Count || !selected[index]) return false;
-            var item = selected[index];
-            string actual = "item:" + item.id;
-            if (slot.IsLiquid)
-            {
-                if (!NativeCraftSelection.Liquid(native.items[index], item, used, out string liquid, out float amount)) return false;
-                used.TryGetValue((item, liquid), out float prior);
-                used[(item, liquid)] = prior + amount;
-                actual = "liquid:" + liquid;
-            }
-            if (!AllowedOrderSelection(slot.ItemId, actual, reserved)) return false;
+            if (slot.Ingredient?.MatchesAny != true || slot.IsRequirement || BookmarkChainStatus.IsShort(slot) ||
+                entry.PreferredIngredients?.ContainsKey(slot.IngredientIndex) == true) continue;
+            combined ??= entry.PreferredIngredients?.ToDictionary(p => p.Key, p => p.Value) ?? new();
+            combined[slot.IngredientIndex] = slot.ItemId;
         }
-        return true;
+        return combined ?? entry.PreferredIngredients;
     }
-
-    private static bool AllowedOrderSelection(string planned, string actual, HashSet<string> reserved) =>
-        !reserved.Contains(actual) || StringComparer.OrdinalIgnoreCase.Equals(planned, actual);
 
     private sealed class CraftSummary(int orderId, bool backpack)
     {
@@ -515,15 +503,6 @@ internal static class BookmarkCrafting
             yield return $"input id={NeiDiagnostics.Value(input.ItemId)} amount={input.Quantity:R} net={input.NetQuantity:R} available={input.AvailableQuantity:R} liquid={input.IsLiquid} requirement={input.IsRequirement} catalyst={input.IsCatalyst} slot={input.IngredientIndex}";
         foreach (var output in step.Outputs)
             yield return $"output id={NeiDiagnostics.Value(output.ItemId)} amount={output.Quantity:R} net={output.NetQuantity:R} available={output.AvailableQuantity:R} liquid={output.IsLiquid}";
-    }
-
-    internal static IReadOnlyList<BookmarkChainBalanceEntry> RouteForSession(IReadOnlyList<BookmarkChainBalanceEntry> route, bool offline)
-    {
-        if (offline || !route.Any(entry => entry.PreferredIngredients?.Count > 0)) return route;
-        return route.Select(entry => entry.PreferredIngredients?.Count > 0
-            ? new BookmarkChainBalanceEntry(entry.Id, entry.Quantity, entry.Recipe, entry.ShowRecipe, null, entry.PreferredRecipe)
-                { SupplyOnly = entry.SupplyOnly }
-            : entry).ToArray();
     }
 
     internal static void Release() { NativeCraftBatch.Release(); TogetherCrafting.Release(); }

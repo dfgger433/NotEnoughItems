@@ -4,6 +4,16 @@
 
 ---
 
+## 0.15.6
+
+### English
+
+- Fixed offline orders stopping at ripped dressings by counting remaining uses of materials and tools. Together orders, shortage bookmarks and crafting now prefer the same eligible favorites. Bookmark chains prefer favorite recipes in the group and respect manual ingredient pins.
+
+### 中文
+
+- 修复未建房时订单可能停在撕裂绷带的问题，按剩余耐久计算材料和工具的可用次数。联机下单、缺料书签和实际制作统一优先使用合格的收藏材料，书签合成链优先使用组内收藏配方，手动锁料仍优先。
+
 ## 0.15.5
 
 ### English

@@ -88,8 +88,8 @@ internal sealed partial class NeiWindow
         var nearby = NativeCraftStock.Quantities(body, nearby: true);
         bool offline = body && body is not null && NativePlaySession.Detect(body).Offline;
         var plan = PatternOrderPlanner.Plan(_catalog, library, id, quantity, carried, out var route, nearby,
-            offline && _book != null ? PreferredMaterials : null, offline ? r => r.NativeRecipe is { } native &&
-                body!.skills.INT >= native.INT && _plugin.CanOpenCrafting(native) : null);
+            _book != null ? PreferredMaterials : null, body && body is not null ? r => r.NativeRecipe is { } native &&
+                (offline || native.index <= ushort.MaxValue) && body.skills.INT >= native.INT && _plugin.CanOpenCrafting(native) : null);
         long batches = plan.Steps.Sum(step => (long)step.Batches);
         int entry = -1;
         string? block = batches > BookmarkCrafting.OrderLimit ? "batch_limit" : plan.Missing.Count != 0 ? "missing_materials" :

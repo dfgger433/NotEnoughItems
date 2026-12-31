@@ -582,10 +582,11 @@ internal static class BookmarkChainBalance
                                 // when its carried amount covers the slot. A complete carried
                                 // alternative still beats a partial favorite; if every candidate is
                                 // short, prefer carried material before producer yield as a fallback.
-                                .OrderByDescending(candidate => candidate.Carried + Epsilon >= candidate.Cost && candidate.Favorite)
+                                .OrderByDescending(candidate => candidate.Stock + Epsilon >= candidate.Cost && candidate.Favorite)
                                 .ThenByDescending(candidate => candidate.Stock + Epsilon >= candidate.Cost)
                                 .ThenByDescending(candidate => candidate.Carried > Epsilon && candidate.Favorite)
                                 .ThenByDescending(candidate => candidate.Carried > Epsilon)
+                                .ThenByDescending(candidate => candidate.Favorite && candidate.Yield > 0)
                                 .ThenByDescending(candidate => candidate.Yield / candidate.Cost)
                                 .ThenByDescending(candidate => candidate.Stock / candidate.Cost)
                                 .ThenBy(candidate => candidate.Item.BrowseId, Ids).Select(candidate => candidate.Item).FirstOrDefault();
@@ -617,7 +618,9 @@ internal static class BookmarkChainBalance
                     if (_producers.TryGetValue(key, out var outputs))
                     {
                         var matches = outputs.Where(output => output.Owner != node && Allows(input, output)).ToArray();
-                        input.Producers = matches.GroupBy(output => output.Owner).OrderByDescending(group => group.Sum(output => output.Yield))
+                        input.Producers = matches.GroupBy(output => output.Owner)
+                            .OrderByDescending(group => group.Key.Entry.PreferredRecipe)
+                            .ThenByDescending(group => group.Sum(output => output.Yield))
                             .ThenBy(group => group.Key.Index).Select(group => group.Key).ToArray();
                         if (input.Producers.Length > 0)
                             foreach (var output in matches.Where(output => output.Owner == input.Producers[0])) output.IsLinked = true;
