@@ -1,2 +1,2 @@
-Fixed offline orders stopping at ripped dressings by counting remaining uses of materials and tools. Together orders, shortage bookmarks and crafting now prefer the same eligible favorites. Bookmark chains prefer favorite recipes in the group and respect manual ingredient pins.
-修复未建房时订单可能停在撕裂绷带的问题，按剩余耐久计算材料和工具的可用次数。联机下单、缺料书签和实际制作统一优先使用合格的收藏材料，书签合成链优先使用组内收藏配方，手动锁料仍优先。
+Orders now count uses by quality value and share the remaining supply across qualities on the same item. Single-player orders prefer eligible favorites without counting the same item more than once.
+下单按性质数值计算可用次数，同一件物品的多个性质共享剩余用量。单人下单优先使用合格的收藏材料，不再重复计算所需件数。

@@ -4,6 +4,18 @@
 
 ---
 
+## 0.15.7
+
+### English
+
+- Orders now count uses by quality value. Qualities on the same item draw from a shared supply, so reusing it across steps no longer inflates stock or shortage totals.
+- Single-player orders use eligible favorites first and switch to alternatives for the remaining batches.
+
+### 中文
+
+- 修复下单把按性质数值消耗的材料算成每批一件的问题。同一件物品的多个性质共享剩余用量，跨步骤复用时不再重复计入库存和缺料清单。
+- 单人下单优先使用合格的收藏材料，剩余批次再用替代品。
+
 ## 0.15.6
 
 ### English

@@ -15,7 +15,7 @@ internal static class RetainedToolBill
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
 
-        foreach (var family in slots.Where(s => s.IsCatalyst && s.IsRequirement && !s.IsLiquid &&
+        foreach (var family in slots.Where(s => s.IsCatalyst && s.IsRequirement && s.ConditionLots == null && !s.IsLiquid &&
                      s.Ingredient!.QualityId.Length > 0 && BookmarkChainStatus.IsShort(s))
                  .GroupBy(s => (s.Ingredient!.QualityId.ToUpperInvariant(), s.Ingredient.RequiredTag.ToUpperInvariant())))
         {
@@ -63,12 +63,12 @@ internal static class RetainedToolBill
         }
     }
 
-    internal static (double Stored, double Planned, int Missing, BookmarkChainBalanceAmount Representative)
-        Count(IEnumerable<BookmarkChainBalanceAmount> slots)
+    internal static (double Stored, double Planned, double Missing, BookmarkChainBalanceAmount Representative)
+        Count(IEnumerable<BookmarkChainBalanceAmount> slots, HashSet<object?>? counted = null)
     {
         double stored = 0, planned = 0;
-        int replacements = 0;
-        var seen = new HashSet<object?>();
+        double replacements = 0;
+        var seen = counted ?? new HashSet<object?>();
         var anonymous = new HashSet<RecipeIngredient>();
         BookmarkChainBalanceAmount? first = null, missing = null, damaged = null;
         foreach (var slot in slots)
@@ -78,14 +78,21 @@ internal static class RetainedToolBill
             {
                 foreach (var lot in lots.Where(lot => seen.Add(lot)))
                 {
-                    if (!lot.Supplied) replacements += (int)lot.Count;
+                    if (!lot.Supplied) replacements += lot.Count;
                     else if (lot.Planned) planned += lot.Count;
                     else stored += lot.Count;
                 }
                 if (BookmarkChainStatus.IsShort(slot) && (first == null || Stricter(slot, first))) first = slot;
                 continue;
             }
-            if (BookmarkChainStatus.IsShort(slot))
+            if (!slot.IsCatalyst)
+            {
+                // Whole-item slots can share an ID with partial draws, but not a copy.
+                stored += slot.AvailableQuantity - slot.PlannedSupply;
+                planned += slot.PlannedSupply;
+                replacements += BookmarkChainStatus.ShortageOf(slot);
+            }
+            else if (BookmarkChainStatus.IsShort(slot))
             {
                 if (slot.SharedRequirement != null) anonymous.Add(slot.SharedRequirement);
                 if (slot.Ingredient?.NoMaxCondition == true && (damaged == null || Stricter(slot, damaged))) damaged = slot;

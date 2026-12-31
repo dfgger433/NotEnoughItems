@@ -29,6 +29,7 @@ internal sealed class OrderShortageBill
         var outputs = plan.Steps.SelectMany(s => s.Recipe.Outputs.Where(o => o.Amount > 0).Select(o => (Step: s.EntryIndex, Output: o)))
             .ToLookup(p => p.Output.BrowseId, StringComparer.OrdinalIgnoreCase);
         var downstream = new Dictionary<int, HashSet<int>>();
+        var counted = new HashSet<object?>();
 
         foreach (var group in slots.GroupBy(p => (p.Slot.BillItemId.ToUpperInvariant(), p.Slot.IsLiquid, p.Slot.IsCatalyst,
                      p.Slot.IsRequirement, Predicate(p.Slot))))
@@ -41,10 +42,10 @@ internal sealed class OrderShortageBill
                 var list = IsStartup(entry, slot) ? initial : raw;
                 list.Add(slot);
             }
-            double rawUnits = Add(External, raw);
-            // A single retained tool may serve both an ordinary external slot and a cyclic slot.
-            // Only count the extra copies the bootstrap branch actually requires.
-            Add(Startup, initial, group.Key.IsCatalyst ? RetainedToolBill.Count(all).Missing - rawUnits : double.MaxValue);
+            // The same physical copy can serve multiple roles and both ordinary and cyclic slots.
+            double total = RetainedToolBill.Count(all, counted).Missing;
+            double rawUnits = Add(External, raw, total);
+            Add(Startup, initial, total - rawUnits);
         }
 
         bool IsStartup(int consumer, BookmarkChainBalanceAmount slot)
@@ -72,18 +73,12 @@ internal sealed class OrderShortageBill
         (input.IsLiquid || input.AcceptsCondition(output.Condition));
 
     private static double Add(List<BookmarkChainBalanceAmount> rows, List<BookmarkChainBalanceAmount> slots,
-        double limit = double.MaxValue)
+        double limit)
     {
         if (slots.Count == 0 || limit <= Epsilon) return 0;
-        var first = slots[0];
-        double units;
-        if (first.IsCatalyst)
-        {
-            var bill = RetainedToolBill.Count(slots);
-            first = bill.Representative;
-            units = Math.Min(bill.Missing, limit);
-        }
-        else units = slots.Sum(BookmarkChainStatus.ShortageOf);
+        var bill = RetainedToolBill.Count(slots);
+        var first = bill.Representative;
+        double units = Math.Min(bill.Missing, limit);
         rows.Add(new(first.BillItemId, units, units, 0, first.IsLiquid, first.IsRequirement,
             first.SharedRequirement ?? first.Ingredient, first.IngredientIndex));
         return units;

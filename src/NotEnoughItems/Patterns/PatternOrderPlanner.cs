@@ -149,28 +149,21 @@ internal static class PatternOrderPlanner
             else if (library.Find(id) == null) Issue(null, BookmarkChainDiagnosticCode.MissingRecipe, "order.diag.no_pattern", id);
 
             AssignRemainingCoproducts();
+            EstimateMissingDraws();
             var inputs = new List<BookmarkChainBalanceAmount>();
             var missing = new List<BookmarkChainBalanceAmount>();
             var steps = BuildSteps();
             var slots = steps.SelectMany(step => step.Inputs);
             RetainedToolBill.ShareMissingRequirements(catalog, slots);
+            // A single copy can serve both material and tool qualities. Keep the distinction
+            // on the recipe slots, but charge its identity only once across bill rows.
+            var counted = new HashSet<object?>();
             foreach (var group in slots.GroupBy(slot => (slot.BillItemId.ToUpperInvariant(), slot.IsCatalyst, slot.IsLiquid, slot.IsRequirement)))
             {
-                var first = group.First();
-                double supplied, shortfall, toolProduction = 0;
-                if (first.IsCatalyst)
-                {
-                    var bill = RetainedToolBill.Count(group);
-                    first = bill.Representative;
-                    toolProduction = bill.Planned;
-                    supplied = bill.Stored + bill.Planned;
-                    shortfall = bill.Missing;
-                }
-                else
-                {
-                    supplied = group.Sum(a => a.AvailableQuantity - a.PlannedSupply);
-                    shortfall = group.Sum(BookmarkChainStatus.ShortageOf);
-                }
+                var bill = RetainedToolBill.Count(group, counted);
+                var first = bill.Representative;
+                double toolProduction = first.IsCatalyst ? bill.Planned : 0;
+                double supplied = bill.Stored + toolProduction, shortfall = bill.Missing;
                 double quantityNeeded = supplied + shortfall;
                 if (quantityNeeded <= Epsilon) continue;
                 var ingredient = first.SharedRequirement ?? first.Ingredient;
@@ -405,6 +398,11 @@ internal static class PatternOrderPlanner
                     UseStock(partial.Item);
                     return;
                 }
+                if (ingredient.QualityId.Length > 0 && !ingredient.IsLiquid && previewFavorite == null && RawFavorite() is { } preferred)
+                {
+                    UseStock(preferred);
+                    return;
+                }
                 ranked = ranked.Where(c => !favorites.Contains(c.Item.BrowseId) ||
                     (_probeDepth == 0 && c.Item == previewFavorite)).ToArray();
             }
@@ -440,14 +438,19 @@ internal static class PatternOrderPlanner
                 return;
             }
             // An unencoded favorite is still a useful shopping choice, not a producer or stock.
-            if (favorites != null && Candidates(ingredient).FirstOrDefault(c => favorites.Contains(c.BrowseId) &&
-                CanSubstitute(c.BrowseId, ingredient) && library.Find(c.BrowseId) == null &&
-                !WouldLoop(step.Primary, c.BrowseId) && !ActiveOutput(c.BrowseId, ingredient)) is { } raw)
+            if (RawFavorite() is { } raw)
             {
                 UseStock(raw);
                 return;
             }
-            step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true));
+            step.Slots.Add(new(index, ingredient, ingredient.BrowseId, units, requirement: true)
+            {
+                MissingDraws = ingredient.UsesCondition && ingredient.QualityId.Length > 0 ? step.Batches : 0
+            });
+
+            CatalogItem? RawFavorite() => favorites == null ? null : Candidates(ingredient).FirstOrDefault(c =>
+                favorites.Contains(c.BrowseId) && CanSubstitute(c.BrowseId, ingredient) && library.Find(c.BrowseId) == null &&
+                !WouldLoop(step.Primary, c.BrowseId) && !ActiveOutput(c.BrowseId, ingredient));
 
             void UseStock(CatalogItem item)
             {
@@ -464,7 +467,7 @@ internal static class PatternOrderPlanner
             string key = slot.Key;
             var ingredient = slot.Ingredient;
             if (!ingredient.RepairBelow.HasValue) Append(_inputs, step.Primary, key);
-            if (ingredient.IsCatalyst && ingredient.UsesCondition)
+            if (ingredient.UsesCondition && (ingredient.IsCatalyst || ingredient.MatchesAny))
             {
                 catalog.TryGetItem(key, out var candidate);
                 double wear = ingredient.GetConditionCost(candidate);
@@ -538,7 +541,8 @@ internal static class PatternOrderPlanner
                     tool.Condition = (float)Math.Max(0, before - uses * wear);
                     remaining -= uses;
                     lots.Add(tool.Identity ??= new(1, true, tool.Planned > 0));
-                    _links.Add(new(tool.Sources.FirstOrDefault().Lot?.Step.Index, step.Index, key, 1, tool.Stored > 0) { IsCatalyst = true });
+                    if (!step.Slots.Any(s => s.ConditionLots?.Contains(tool.Identity) == true || ReferenceEquals(s.Allocation, tool)))
+                        _links.Add(new(tool.Sources.FirstOrDefault().Lot?.Step.Index, step.Index, key, 1, tool.Stored > 0) { IsCatalyst = input.IsCatalyst });
                 }
             }
             // Real copies can differ in condition. Anonymous stock and produced copies can
@@ -550,7 +554,7 @@ internal static class PatternOrderPlanner
                 if (taken <= 0) break;
                 if (_trialDepth > 0) { double previous = _stock[key]; _undo.Add(() => _stock[key] = previous); }
                 _stock[key] -= taken;
-                _links.Add(new(null, step.Index, key, taken, true) { IsCatalyst = true });
+                _links.Add(new(null, step.Index, key, taken, true) { IsCatalyst = input.IsCatalyst });
                 Spend(taken, condition ?? 1, null);
             }
             if (remaining > 0 && _products.TryGetValue(key, out var products))
@@ -573,6 +577,7 @@ internal static class PatternOrderPlanner
             if (remaining > 0)
             {
                 if (_choiceDepth > 0 && ActiveOutput(key, input)) BlockCycle(null);
+                slot.MissingDraws = remaining;
                 lots.Add(new(Copies(1), false, false));
             }
             slot.Units = lots.Sum(l => l.Count);
@@ -588,17 +593,18 @@ internal static class PatternOrderPlanner
                 double count = Math.Min(lot.Free, Copies(lot.Output.Condition));
                 if (_trialDepth > 0) { double previous = lot.Free; _undo.Add(() => lot.Free = previous); }
                 lot.Free -= count;
-                _links.Add(new(lot.Step.Index, step.Index, key, count, false) { IsCatalyst = true });
+                _links.Add(new(lot.Step.Index, step.Index, key, count, false) { IsCatalyst = input.IsCatalyst });
                 Spend(count, lot.Output.Condition, lot);
             }
             void Spend(double count, double condition, Lot? source)
             {
                 double capacity = Uses(condition);
-                double left = Math.Max(0, count * capacity - remaining);
+                double usedOnLast = Math.Min(capacity, remaining - (count - 1) * capacity);
+                double left = condition - usedOnLast * wear;
                 remaining = Math.Max(0, remaining - count * capacity);
-                if (left > 0)
+                if (left > Epsilon)
                 {
-                    var copy = new Allocation { Condition = (float)(condition - (capacity - left) * wear), Identity = new(1, true, source != null) };
+                    var copy = new Allocation { Condition = (float)left, Identity = new(1, true, source != null) };
                     if (source == null) copy.Stored = 1;
                     else { copy.Planned = 1; copy.Sources.Add((source, 1)); }
                     Retain(key, copy);
@@ -606,6 +612,73 @@ internal static class PatternOrderPlanner
                     count--;
                 }
                 if (count > 0) lots.Add(new(count, true, source != null));
+            }
+        }
+
+        // Shopping copies never participate in ranking, trial supply or execution pins. Round
+        // after sharing the last copy across compatible draws, just as with actual stock.
+        private void EstimateMissingDraws()
+        {
+            var partials = new Dictionary<(string Item, bool Requirement), List<(ConditionLot Lot, double Left, RecipeIngredient Input)>>();
+            foreach (var slot in _steps.SelectMany(s => s.Slots).Where(s => s.MissingDraws > 0)
+                .OrderByDescending(s => s.Ingredient.MinimumCondition).ThenByDescending(s => s.Ingredient.Amount))
+            {
+                var input = slot.Ingredient;
+                // An unresolved predicate remains a predicate. Use the most economical eligible
+                // sample to estimate its minimum cost, without inventing stock or a route.
+                CatalogItem? sample;
+                if (slot.IsRequirement)
+                {
+                    sample = Candidates(input).OrderBy(input.GetConditionCost).FirstOrDefault();
+                    if (sample == null) continue;
+                }
+                else catalog.TryGetItem(slot.Key, out sample);
+                double wear = input.GetConditionCost(sample);
+                if (wear <= 0) continue;
+                var key = ((sample?.BrowseId ?? slot.Key).ToUpperInvariant(), slot.IsRequirement);
+                if (!partials.TryGetValue(key, out var copies)) partials.Add(key, copies = new());
+                var lots = slot.ConditionLots ??= new();
+                lots.RemoveAll(l => !l.Supplied);
+                double remaining = slot.MissingDraws;
+                for (int i = 0; i < copies.Count && remaining > 0; i++)
+                {
+                    var (lot, left, original) = copies[i];
+                    // Both predicates already matched the same sample, even if their excluded
+                    // products differ (e.g. cleaver and climbing rope both take nails).
+                    if (slot.IsRequirement && !CanShareRequirement(original, input)) continue;
+                    double used = Math.Min(remaining, Draws(input, wear, left));
+                    if (used <= 0) continue;
+                    if (slot.IsRequirement) slot.SharedRequirement = original;
+                    lots.Add(lot);
+                    copies[i] = (lot, left - used * wear, original);
+                    remaining -= used;
+                }
+                if (remaining > 0)
+                {
+                    double capacity = Math.Max(1, Draws(input, wear, 1));
+                    double count = Math.Ceiling(remaining / capacity);
+                    double left = 1 - (remaining - (count - 1) * capacity) * wear;
+                    if (left > Epsilon)
+                    {
+                        var last = new ConditionLot(1, false, false);
+                        lots.Add(last);
+                        copies.Add((last, left, slot.SharedRequirement ?? input));
+                        count--;
+                    }
+                    if (count > 0) lots.Add(new(count, false, false));
+                }
+                slot.Units = lots.Sum(l => l.Count);
+            }
+
+            bool CanShareRequirement(RecipeIngredient original, RecipeIngredient input)
+            {
+                if (input.NoMaxCondition != original.NoMaxCondition) return false;
+                // Across different qualities a generic row may stand for both only if
+                // either predicate necessarily leads to this same physical item type.
+                if (!Ids.Equals(input.QualityId, original.QualityId))
+                    return Candidates(original).Count == 1 && Candidates(input).Count == 1;
+                return input.IsCatalyst == original.IsCatalyst && Ids.Equals(input.RequiredTag, original.RequiredTag) &&
+                    original.Amount >= input.Amount;
             }
         }
 
@@ -704,7 +777,7 @@ internal static class PatternOrderPlanner
             return Candidates(ingredient).Where(c => CanSubstitute(c.BrowseId, ingredient) && !WouldLoop(step.Primary, c.BrowseId)).Select(candidate =>
                 {
                     string id = candidate.BrowseId;
-                    double wear = ingredient.IsCatalyst ? ingredient.GetConditionCost(candidate) : 0;
+                    double wear = ingredient.GetConditionCost(candidate);
                     double Capacity(double condition) => wear > 0 ? Draws(ingredient, wear, condition) : 1;
                     double usable = wear > 0 ? _conditions.Uses(id, Physical(id), Capacity) : _conditions.Count(id, Physical(id), ingredient);
                     if (wear > 0 && _tools.TryGetValue(id, out var tools))
@@ -785,6 +858,7 @@ internal static class PatternOrderPlanner
                     step.Pins[slot.Index] = slot.Key = sample.BrowseId;
                     Append(_inputs, step.Primary, slot.Key);
                     slot.IsRequirement = false;
+                    slot.MissingDraws = 0;
                 }
                 if (slot.ConditionLots != null || slot.Units - slot.Allocation.Supplied <= Epsilon) continue;
                 if (slot.Ingredient.IsCatalyst && Reusable(slot.Key, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) is { } tool)
@@ -910,11 +984,14 @@ internal static class PatternOrderPlanner
         internal RecipeIngredient Ingredient { get; } = ingredient;
         internal string Key { get; set; } = key;
         internal double Units { get; set; } = units;
+        internal double MissingDraws;
+        internal RecipeIngredient? SharedRequirement;
         internal List<ConditionLot>? ConditionLots;
         internal bool IsRequirement { get; set; } = requirement;
         internal Allocation Allocation = new();
         internal BookmarkChainBalanceAmount ToAmount() => new(Key, Units, Ingredient.IsCatalyst ? Units - Allocation.Supplied : Units - Allocation.Planned,
             Allocation.Supplied, Ingredient.IsLiquid, IsRequirement, Ingredient, Index, Allocation.Planned)
-            { RetainedCopy = Ingredient.IsCatalyst ? Allocation : null, ConditionLots = ConditionLots };
+            { RetainedCopy = Ingredient.IsCatalyst ? (object?)Allocation.Identity ?? Allocation : null,
+                ConditionLots = ConditionLots, SharedRequirement = SharedRequirement };
     }
 }
