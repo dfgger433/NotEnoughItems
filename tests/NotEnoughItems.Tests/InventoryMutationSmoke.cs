@@ -1,5 +1,7 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Loader;
+using HarmonyLib;
 using NotEnoughItems;
 
 internal static class InventoryMutationSmoke
@@ -15,6 +17,34 @@ internal static class InventoryMutationSmoke
         Check(!match([1, -2], [1, 3]), "Consumption followed by restocking can replace a row without changing the count.");
         Check(!match([1, 2], [1]) && !match([1], [1, 2]), "Drops and new spawns leave old or missing rows.");
         Check(!match([0], []) && !match([1, 1], [1]), "Destroyed and duplicate rows are not current.");
+    }
+
+    internal static void SpawnWeight()
+    {
+        var bag = Nei.GetType("NotEnoughItems.SpawnBag", true)!;
+        var wrap = bag.GetMethod("UseBatchWeight", Static)!
+            .CreateDelegate<Func<IEnumerable<CodeInstruction>, IEnumerable<CodeInstruction>>>();
+        var weight = typeof(Container).GetMethod(nameof(Container.GetHoldingWeight), Type.EmptyTypes)!;
+        var canHold = typeof(Container).GetMethod(nameof(Container.CanHoldItem), [typeof(Item)])!;
+        var load = typeof(Container).GetMethod(nameof(Container.LoadItem), [typeof(Item)])!;
+        Check(Calls(canHold, weight) == 1 && Calls(load, canHold) == 1,
+            "The installed game should use one bag sum for each admission check, including the check inside LoadItem.");
+        var code = wrap([new CodeInstruction(OpCodes.Callvirt, weight), new CodeInstruction(OpCodes.Ret)]).ToArray();
+        Check(code.Length == 3 && code[0].opcode == OpCodes.Ldarg_1 && code[1].opcode == OpCodes.Call &&
+            code[1].operand is MethodInfo hook && hook == bag.GetMethod("HoldingWeight", Static) && hook.ReturnType == typeof(float) &&
+            hook.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(Container), typeof(Item)]) && code[2].opcode == OpCodes.Ret,
+            "The replacement must take the bag and the specific candidate and preserve the original return type.");
+        var ambiguous = wrap([new CodeInstruction(OpCodes.Call, weight), new CodeInstruction(OpCodes.Callvirt, weight)]);
+        Check(ambiguous.Count(i => Equals(i.operand, weight)) == 2 && !wrap([]).Any(), "Do not rewrite unknown native layouts.");
+
+        static int Calls(MethodInfo caller, MethodInfo target)
+        {
+            var il = caller.GetMethodBody()!.GetILAsByteArray()!;
+            int calls = 0;
+            for (int i = 0; i + 4 < il.Length; i++)
+                if ((il[i] == OpCodes.Call.Value || il[i] == OpCodes.Callvirt.Value) && BitConverter.ToInt32(il, i + 1) == target.MetadataToken) calls++;
+            return calls;
+        }
     }
 
     internal static void OfflineSimulation()

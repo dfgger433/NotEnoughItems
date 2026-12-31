@@ -431,7 +431,7 @@
   "options.items.single_player_cheats": "单机作弊",
   "options.items.spawn_mode": "刷取模式",
   "options.items.frame_spawn": "分帧刷取书签物品",
-  "options.items.frame_spawn_hint": "单机或房主本人刷取书签、分组和合成链时，分多帧放入背包。背包放不下时停止。按 Esc 取消剩余部分，已入包的物品保留。",
+  "options.items.frame_spawn_hint": "单机或房主本人刷取书签、分组和合成链时，超过 64 件的入包批次自动分帧。开启后小批量也分帧。放不下时停止，按 Esc 可取消余下部分，已入包的物品保留。",
   "options.items.spawn_nei": "NEI（默认）",
   "options.items.spawn_nei_details": "放入空槽或容器，不替换装备。",
   "options.items.spawn_note": "未拾取的物品留在附近。此选项仅影响单机实物；液体仍刷取装满的临时瓶。",

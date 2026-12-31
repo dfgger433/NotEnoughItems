@@ -187,6 +187,7 @@ static int RunTests()
         ("NEI validates before registration and discards failed deliveries", TogetherCheatSmoke.GuestDelivery),
         ("offline item simulation restores native range without taking over network sessions", InventoryMutationSmoke.OfflineSimulation),
         ("container rows detect dropped and replaced items even at an unchanged count", InventoryMutationSmoke.ContainerMembership),
+        ("spawn weight reuse is limited to the native CanHoldItem weight query", InventoryMutationSmoke.SpawnWeight),
         ("backpack crafting uses only the current connection's targeted Together join notice", TogetherCraftCapabilitySmoke.Run),
         ("Together request results survive scoped crafting UI refresh deferral", TogetherCraftCapabilitySmoke.RecipeRefreshScope),
         ("crafting orders emit exactly one summary on completion, cancellation or failure", CraftSummarySmoke.Lifecycle),
@@ -236,6 +237,7 @@ static int RunTests()
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
         ("frame spawning is opt-in and does not change the selected pickup mode", FrameSpawnConfig),
         ("spawn runs resume in order, stop at capacity and never retry cancelled or failed writes", SpawnRuns),
+        ("large local bookmark runs yield even on existing default-off configurations", LargeSpawnRuns),
         ("missing-material spawning is opt-in and the setting persists", MissingSpawnOptIn),
         ("requiring the crafting panel is opt-in, persists and only blocks backpack crafting", RequireCraftingPanelOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
@@ -1729,6 +1731,25 @@ static void SpawnRuns()
     catch (IOException) { }
     failed.Advance((_, _) => throw new InvalidOperationException());
     Check(failed.State == SpawnCursor.Outcome.Failed && failed.Delivered == 4, "Never retry a partially failed write.");
+}
+
+static void LargeSpawnRuns()
+{
+    Check(!new SpawnCursor([1]).NeedsFrames(true) && !new SpawnCursor([32, 32]).NeedsFrames(false) &&
+        new SpawnCursor([2]).NeedsFrames(true) && new SpawnCursor([32, 33]).NeedsFrames(false),
+        "Apply the automatic threshold to the whole request and preserve the small-batch setting.");
+    var run = new SpawnCursor([18069]);
+    int next = 0, frames = 0;
+    while (run.State == SpawnCursor.Outcome.Running && frames < 600)
+    {
+        Check(run.NeedsFrames(false), "The last partial frame is still part of the original large request.");
+        int before = next;
+        run.Advance((row, index) => row == 0 && index == next++, limit: SpawnCursor.FrameLimit);
+        Check(next - before is > 0 and <= 32, "Bound per-frame placement, even if all writes are fast.");
+        frames++;
+    }
+    Check(run.State == SpawnCursor.Outcome.Complete && run.Delivered == 18069 && frames == 565,
+        "The observed 18,069-item request must yield without losing or duplicating any items.");
 }
 
 static void FrameSpawnConfig()

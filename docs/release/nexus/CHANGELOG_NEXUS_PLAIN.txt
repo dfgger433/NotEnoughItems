@@ -1,2 +1,2 @@
-Large bookmark spawns reuse item and container data and reduce inventory scans and refreshes. In Items settings, single-player users and hosts can opt into spawning across frames with progress and Esc to cancel. Spawning stops when full without dropping excess items.
-批量刷取复用书签物品和容器数据，减少空槽查找和库存刷新。物品页新增默认关闭的分帧刷取开关，单机玩家和房主本人可查看进度，按 Esc 取消，背包放不下时停止且不掉落。
+Fixed long freezes during large bookmark spawns. Single-player and host inventory batches over 64 automatically span frames. Esc cancels the rest. Bag weight is reused within each frame while the game checks weight and tag restrictions.
+修复大批量刷取长时间未响应的问题。单机或房主本人的书签入包批次超过 64 件自动分帧，按 Esc 可取消余下部分。同帧复用背包总重量，保留游戏的限重和标签检查。

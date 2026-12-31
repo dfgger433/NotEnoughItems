@@ -4,6 +4,18 @@
 
 ---
 
+## 0.19.1
+
+### English
+
+- Fixed long freezes when spawning large batches. In single-player or as host, inventory batches over 64 items from your bookmarks, groups and chains now span frames even with the setting off. Esc cancels the rest. There is no 64-item cap.
+- Bag weight is reused within a frame and checked again on the next frame. The game still enforces weight and tag restrictions.
+
+### 中文
+
+- 修复大批量刷取长时间未响应的问题。单机或房主本人从书签、分组和合成链刷入背包时，超过 64 件自动分帧，关闭分帧设置也可按 Esc 取消余下部分。64 件不是总量上限。
+- 同帧装包复用背包总重量，下一帧重新核对，保留游戏的限重和标签检查。
+
 ## 0.19.0
 
 ### English

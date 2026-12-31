@@ -431,7 +431,7 @@
   "options.items.single_player_cheats": "Single-player cheats",
   "options.items.spawn_mode": "Spawn mode",
   "options.items.frame_spawn": "Spread bookmark spawns across frames",
-  "options.items.frame_spawn_hint": "For your own bookmarks, groups and chains in single-player or as host. Stops when the next item will not fit. Press Esc to cancel and keep items already added.",
+  "options.items.frame_spawn_hint": "In single-player or as host, inventory batches over 64 from your bookmarks, groups and chains always span frames. Enable this for smaller batches too. Stops when full. Esc cancels the rest and keeps items already added.",
   "options.items.spawn_nei": "NEI (default)",
   "options.items.spawn_nei_details": "Uses free slots and containers. Keeps your gear.",
   "options.items.spawn_note": "Uncollected items stay nearby. This choice affects single-player items only; liquids still come in full temporary bottles.",

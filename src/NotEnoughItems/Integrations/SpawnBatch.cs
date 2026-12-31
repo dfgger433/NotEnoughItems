@@ -32,7 +32,8 @@ internal static partial class NeiActions
         try
         {
             if (GetContext(out var camera, out _) != null || _pending != pending || camera != pending.Camera ||
-                camera.body != pending.Body || camera.dragItem || Plugin.Instance is not { FrameSpawn: true, IsCrafting: false } plugin ||
+                camera.body != pending.Body || camera.dragItem || Plugin.Instance is not { IsCrafting: false } plugin ||
+                !pending.Cursor.NeedsFrames(plugin.FrameSpawn) ||
                 (pending.RequiresDebug && !plugin.DebugSpawnMissingMaterials))
             {
                 CancelSpawn();
@@ -91,6 +92,8 @@ internal static partial class NeiActions
         private readonly List<SpawnRow> _rows;
         private readonly SpawnInventory _inventory;
         private readonly Func<int, int, bool> _place;
+        private readonly long _started = Stopwatch.GetTimestamp();
+        private int _writes;
 
         internal SpawnBatch(Body body, List<SpawnRow> rows, PlayerCamera? camera, bool requiresDebug)
         {
@@ -111,6 +114,8 @@ internal static partial class NeiActions
 
         internal void Refresh()
         {
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.Write("bookmark.spawn", $"phase=end result={Cursor.State} delivered={Cursor.Delivered} total={Cursor.Total} writes={_writes} elapsed_ms={(Stopwatch.GetTimestamp() - _started) * 1000 / Stopwatch.Frequency}");
             if (Camera && Camera == PlayerCamera.main && Camera!.body == Body && Body)
                 Plugin.Instance?.QueueInventoryRefresh(Camera);
         }
@@ -118,10 +123,13 @@ internal static partial class NeiActions
         internal void Write(bool sliced)
         {
             Frame = Time.frameCount;
-            long deadline = sliced ? Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500 : long.MaxValue;
+            _writes++;
             _inventory.Scan(); // Players can rearrange or discard their inventory between frames.
             if (Cursor.Delivered == 0) MarkCheat(WorldGeneration.world);
-            do { Cursor.Advance(_place, deadline, sliced ? 32 : int.MaxValue); }
+            // Budget placement separately: a large inventory scan alone can take
+            // longer than 2 ms. A one-item slice would repeat that scan for every item.
+            long deadline = sliced ? Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500 : long.MaxValue;
+            do { Cursor.Advance(_place, deadline, sliced ? SpawnCursor.FrameLimit : int.MaxValue); }
             while (!sliced && Cursor.State == SpawnCursor.Outcome.Running);
         }
 
@@ -145,7 +153,10 @@ internal static partial class NeiActions
 
     internal static bool StartBatch(SpawnBatch batch)
     {
-        if (batch.Camera && batch.Cursor.Total > 1 && Plugin.Instance?.FrameSpawn == true)
+        bool sliced = batch.Camera && batch.Cursor.NeedsFrames(Plugin.Instance?.FrameSpawn == true);
+        if (NeiDiagnostics.Enabled)
+            NeiDiagnostics.Write("bookmark.spawn", $"phase=start total={batch.Cursor.Total} sliced={sliced} local={(bool)batch.Camera}");
+        if (sliced)
         {
             if (_pending != null) throw new InvalidOperationException("Spawn already running.");
             _pending = batch;
@@ -160,7 +171,7 @@ internal static partial class NeiActions
     // across a run, but keep native capacity/tag checks and per-entity ownership.
     internal sealed class SpawnInventory(Body body)
     {
-        private readonly List<(Container Bag, float Remaining)> _containers = new();
+        private readonly List<SpawnBag> _containers = new();
         private readonly List<int> _slots = new();
         internal bool HasSpace => _containers.Count != 0 || _slots.Count != 0;
 
@@ -171,8 +182,7 @@ internal static partial class NeiActions
             foreach (var owned in body.GetSurfaceInventoryItems())
             {
                 if (!owned || !owned.container) continue;
-                var bag = owned.container;
-                _containers.Add((bag, bag.maxWeight - bag.GetHoldingWeight()));
+                _containers.Add(new SpawnBag(owned.container));
             }
             for (int i = 0; i < body.slots.Length; i++)
                 if (body.slots[i] && body.slots[i].canPickUp && !body.HoldingItem(i)) _slots.Add(i);
@@ -185,18 +195,8 @@ internal static partial class NeiActions
             if (!stats.onlyHoldInHands && _containers.Count != 0)
             {
                 float weight = item.totalWeight;
-                for (int k = 0; k < _containers.Count; k++)
-                {
-                    var (container, remaining) = _containers[k];
-                    // Avoid rescanning the contents of full bags for the rest of a run.
-                    // Allow rounding at the boundary; native checks always decide admission.
-                    if (!container || weight > container.maxWeightPerItem || weight > remaining + .001f ||
-                        !container.transform.IsChildOf(body.transform) || !container.CanHoldItem(item)) continue;
-                    container.LoadItem(item);
-                    if (item.transform.parent != container.transform) continue;
-                    _containers[k] = (container, remaining - weight);
-                    return true;
-                }
+                foreach (var bag in _containers)
+                    if (bag.TryLoad(body, item, weight)) return true;
             }
             for (int k = 0; k < _slots.Count; k++)
             {

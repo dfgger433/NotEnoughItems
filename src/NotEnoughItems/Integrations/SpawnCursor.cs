@@ -7,6 +7,12 @@ namespace NotEnoughItems;
 // A row is a run of identical requests, not an array of individual objects.
 internal sealed class SpawnCursor
 {
+    internal const int FrameLimit = 32;
+
+    // The option also slices small requests. Never drain an unbounded local
+    // bookmark group in a GUI event, including on pre-0.19.1 configurations.
+    internal bool NeedsFrames(bool enabled) => Total > CheatPermission.MaxItems || (enabled && Total > 1);
+
     internal enum Outcome { Running, Complete, Full, Cancelled, Failed }
     private readonly IReadOnlyList<int> _counts;
     private int _row, _offset;

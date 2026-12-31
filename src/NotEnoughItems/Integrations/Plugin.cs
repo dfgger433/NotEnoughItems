@@ -370,7 +370,7 @@ public sealed class Plugin : BaseUnityPlugin
         SpawnMode.Nei, "Single-player cheat delivery. Nei stows without replacing gear; SpawnToPlayer uses vanilla automatic pickup.");
 
     internal static ConfigEntry<bool> BindFrameSpawn(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawn", false,
-        "Spread your single-player or host inventory-only bookmark spawns over multiple frames. Escape cancels the remaining items.");
+        "Also spread small inventory-only bookmark spawns over multiple frames. Local batches over 64 always use frames. Escape cancels the rest.");
 
     internal static ConfigEntry<int> BindSpawnAmount(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnAmount", 1,
         new ConfigDescription("Shared quantity for left-click item giving in Cheat mode and bookmark quantity shortcuts.",
@@ -430,6 +430,7 @@ public sealed class Plugin : BaseUnityPlugin
         _harmony = new Harmony(Guid);
         InstallVisibilityPatch(_harmony);
         BookmarkItemState.Install(_harmony);
+        SpawnBag.Install(_harmony, Logger);
         RegisterOptions();
         _enabled.SettingChanged += OnVisibilityChanged;
         MirrorVisibility();
