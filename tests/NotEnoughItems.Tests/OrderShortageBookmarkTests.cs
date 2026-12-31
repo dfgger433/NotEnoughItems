@@ -15,6 +15,7 @@ internal static class OrderShortageBookmarkTests
         TargetLeadsTheGroupAndExistingMaterialsMerge();
         LooseBookmarksUseOrdinaryGrouping();
         RepeatsAndQuantityChangesReuseTheSameGroup();
+        OldOrderQueueUpgradesOnce();
         ManualGroupLeaderIsUpdatedWithoutDuplicates();
         LegacyGroupsGainTheTargetBookmark();
         RequirementSelectionsSurviveRefresh();
@@ -38,13 +39,13 @@ internal static class OrderShortageBookmarkTests
             "Only the missing material is added; the existing bookmark is reused in place.");
         Check(book.GetShortagePage(Target, 3) == "work" && book.GetShortageCounts(Target, 3) == (2, 0),
             "The group is found by its target bookmark, and counts exclude the target itself.");
-        Check(!book.IsCompact("work", group.Group) && book.IsCollapsed("work", group.Group) && !book.IsCollapsed("work"),
-            "Only the new order group starts collapsed, with the standard layout when expanded.");
+        Check(book.IsCompact("work", group.Group) && book.IsCollapsed("work", group.Group) &&
+            !book.IsCompact("work") && !book.IsCollapsed("work"), "Only the new order group starts as a folded grid.");
 
         var reloaded = BookmarkBook.FromJson(book.ToJson());
         Check(reloaded.Entries[0].Id == Target && reloaded.GetShortageCounts(Target, 3) == (2, 0) &&
-            !reloaded.IsCompact("work", group.Group) && reloaded.IsCollapsed("work", group.Group),
-            "The target-first group stays collapsed after saving and reloading.");
+            reloaded.IsCompact("work", group.Group) && reloaded.IsCollapsed("work", group.Group),
+            "The target-first group stays a folded grid after saving and reloading.");
         Check(reloaded.SyncOrderShortages("other", Target, 3, [Item("item:resin", 5), Item("item:pin", 2)]) == Unchanged,
             "Re-running the same order is idempotent, regardless of the preferred page.");
     }
@@ -68,10 +69,10 @@ internal static class OrderShortageBookmarkTests
         manual.Add("work", "item:pin", 1, showQuantity: true);
         manual.Add("work", "liquid:oil", 9999);
         var last = manual.Add("work", "liquid:oil", 2)!;
-        Check(manual.GroupRange(first, last) && !manual.IsCollapsed("work", first.Group) &&
-            manual.ToggleCollapsed("work", first.Group) && manual.CopyGroup("work", first.Group) ==
+        Check(manual.GroupRange(first, last) && !manual.IsCollapsed("work", first.Group) && !manual.IsCompact("work", first.Group) &&
+            manual.ToggleCompact("work", first.Group) && manual.ToggleCollapsed("work", first.Group) && manual.CopyGroup("work", first.Group) ==
             book.CopyGroup("work", target.Group).Replace(target.Group, first.Group),
-            "A manual group starts expanded and matches the order group once folded, apart from its generated ID.");
+            "A manual group starts as an expanded queue and can switch to the same folded grid as an order.");
     }
 
     private static void RepeatsAndQuantityChangesReuseTheSameGroup()
@@ -93,8 +94,30 @@ internal static class OrderShortageBookmarkTests
             "A different order quantity updates the same target group and its material amounts instead of adding another group.");
         Check(book.Entries.Count(entry => entry.Id == "item:pin") == 1,
             "A material that already exists in the group is merged, not duplicated.");
-        Check(book.IsCompact("work", group) && !book.IsCollapsed("work", group),
+        Check(!book.IsCompact("work", group) && !book.IsCollapsed("work", group),
             "Updating quantities leaves both saved layout choices alone.");
+    }
+
+    private static void OldOrderQueueUpgradesOnce()
+    {
+        const string old = "nei3|P:work:0|G:work:order:4|E:work:order:item%3Apress:1:4:::|E:work:order:item%3Apin:2:4:::";
+        Row[] bill = [Item("item:pin", 2)];
+        var book = new BookmarkBook();
+        Check(book.Load(old), "Load the old collapsed, counted queue.");
+        book = BookmarkBook.FromJson(book.ToJson());
+        Check(book.SyncOrderShortages("other", "item:press", 1, bill) == Changed && book.IsCompact("work", "order") &&
+            book.IsCollapsed("work", "order") && book.Entries.Count == 2,
+            "Re-adding an unchanged old order saves the grid correction without duplicating its rows.");
+        Check(book.SyncOrderShortages("work", "item:press", 1, bill) == Unchanged, "The layout correction runs only once.");
+        Check(book.ToggleCompact("work", "order") && book.ToggleCollapsed("work", "order") &&
+            book.ToggleAllChains("work") && book.ToggleAllChains("work") && book.ToggleCollapsed("work", "order"),
+            "Return to a folded queue manually, including changes to unrelated settings.");
+        var restored = new BookmarkBook();
+        Check(restored.Load(BookmarkBook.FromJson(book.ToJson()).Serialize()) &&
+            restored.SyncOrderShortages("other", "item:press", 1, bill) == Unchanged &&
+            restored.SyncOrderShortages("other", "item:press", 3, bill) == Changed &&
+            !restored.IsCompact("work", "order") && restored.IsCollapsed("work", "order"),
+            "An explicit folded queue survives both save formats and subsequent order updates.");
     }
 
     private static void ManualGroupLeaderIsUpdatedWithoutDuplicates()
@@ -111,7 +134,13 @@ internal static class OrderShortageBookmarkTests
             "Existing materials keep their bookmark and grow to the shortage amount; new materials append to the group.");
         Check(book.Entries.All(entry => entry.Group == "manual"),
             "The order never creates a second special group when a normal target-led group exists.");
-        Check(!book.IsCollapsed("mine", "manual"), "Reusing a manual group preserves its expanded state.");
+        Check(!book.IsCollapsed("mine", "manual") && !book.IsCompact("mine", "manual"),
+            "Reusing a manual group preserves its expanded queue.");
+        book.ToggleCollapsed("mine", "manual");
+        book = BookmarkBook.FromJson(book.ToJson());
+        Check(book.SyncOrderShortages("mine", Target, 2, [Item("item:resin", 7), Item("item:tape", 1)]) == Unchanged &&
+            !book.IsCompact("mine", "manual") && book.IsCollapsed("mine", "manual"),
+            "A folded manual queue is not a legacy order, even when all its quantities match the bill.");
     }
 
     private static void LegacyGroupsGainTheTargetBookmark()

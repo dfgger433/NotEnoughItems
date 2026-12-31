@@ -29,11 +29,14 @@ internal sealed partial class BookmarkBook
     private readonly Dictionary<string, string> _favoriteRoutes = new(StringComparer.OrdinalIgnoreCase);
     internal readonly List<Entry> Entries = new();
 
-    private readonly struct DisplayState(bool compact, bool chain, bool collapsed)
+    private readonly struct DisplayState(bool compact, bool chain, bool collapsed, bool legacyQueue = false)
     {
         internal bool Compact => compact;
         internal bool Chain => chain;
         internal bool Collapsed => collapsed;
+        // Changing any display option clears eligibility for the old order layout migration.
+        internal bool LegacyQueue => !compact && !chain && collapsed && legacyQueue;
+        internal bool KeepQueue => !compact && !chain && collapsed && !legacyQueue;
         internal int Flags => (compact ? 1 : 0) | (chain ? 2 : 0) | (collapsed ? 4 : 0);
     }
 
@@ -633,8 +636,12 @@ internal sealed partial class BookmarkBook
         {
             string serializedGroup = group.Group.Length == 0 ? sharedDefaultGroup ?? "" : group.Group;
             if (serializedGroup.Length > 0)
-                text.Append("|G:").Append(Escape(group.Page)).Append(':').Append(Escape(serializedGroup)).Append(':')
-                    .Append(Number(GroupState(group.Page, group.Group).Flags));
+            {
+                var state = GroupState(group.Page, group.Group);
+                // Clipboard imports are deliberate copies, not old orders. Keep their original wire format.
+                int flags = state.Flags | (fullSave && state.KeepQueue ? 8 : 0);
+                text.Append("|G:").Append(Escape(group.Page)).Append(':').Append(Escape(serializedGroup)).Append(':').Append(Number(flags));
+            }
         }
         foreach (var entry in selected)
         {
@@ -696,7 +703,8 @@ internal sealed partial class BookmarkBook
                         break;
                     case "G":
                         valid = fields.Length == 4 && Decode(fields[1], NameLimit, out var groupPage) && Decode(fields[2], NameLimit, out var group) &&
-                            ReadState(fields[3], out var groupState) && groups.Count < Limit && groups.TryAdd((groupPage, group), groupState);
+                            ReadState(fields[3], out var groupState, savedGroup: !import) && groups.Count < Limit &&
+                            groups.TryAdd((groupPage, group), groupState);
                         break;
                     case "F":
                         valid = false;
@@ -884,10 +892,12 @@ internal sealed partial class BookmarkBook
         return new Entry(page, group, id, quantity) { LegacyRecipeQuantity = IsRecipeKey(id) };
     }
 
-    private static bool ReadState(string text, out DisplayState state)
+    private static bool ReadState(string text, out DisplayState state, bool savedGroup = false)
     {
-        bool valid = TryNumber(text, out int flags) && flags <= 7;
-        state = valid ? new DisplayState((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0) : default;
+        // Bit 8 distinguishes a saved folded queue (4 | 8) from the old order default (4).
+        bool valid = TryNumber(text, out int flags) && (flags <= 7 || savedGroup && flags == 12);
+        state = valid ? new DisplayState((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0,
+            legacyQueue: savedGroup && flags == 4) : default;
         return valid;
     }
 

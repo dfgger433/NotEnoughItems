@@ -4,6 +4,16 @@
 
 ---
 
+## 0.15.5
+
+### English
+
+- Order bookmarks now start in a collapsed grid that wraps to fit the sidebar instead of listing one item per row. Adding the same order again updates old default queues. If you switch back to a queue, that choice is saved.
+
+### 中文
+
+- 修复下单添加的书签默认每行只显示一个物品的问题。新组默认收起，按侧栏宽度排成网格，满行自动换行。再次添加同一订单会修正旧版默认的收起队列，手动切回队列后会保留选择。
+
 ## 0.15.4
 
 ### English

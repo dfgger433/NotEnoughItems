@@ -37,16 +37,18 @@ internal sealed partial class BookmarkBook
             else if (written.Add(key))
                 yield return new JObject
                 {
-                    ["page"] = entry.Page, ["uuid"] = entry.Group, ["display"] = WriteDisplay(GroupState(entry.Page, entry.Group)),
+                    ["page"] = entry.Page, ["uuid"] = entry.Group, ["display"] = WriteDisplay(GroupState(entry.Page, entry.Group), group: true),
                     ["group"] = new JArray(groups[key].Select(WriteJsonEntry))
                 };
         }
     }
 
-    private static JObject WriteDisplay(DisplayState state) => new()
+    private static JObject WriteDisplay(DisplayState state, bool group = false)
     {
-        ["compact"] = state.Compact, ["chain"] = state.Chain, ["collapsed"] = state.Collapsed
-    };
+        var row = new JObject { ["compact"] = state.Compact, ["chain"] = state.Chain, ["collapsed"] = state.Collapsed };
+        if (group && state.KeepQueue) row["keepQueue"] = true;
+        return row;
+    }
 
     private static JObject WriteJsonEntry(Entry entry)
     {
@@ -217,7 +219,8 @@ internal sealed partial class BookmarkBook
     private static DisplayState ReadDisplay(JToken? token)
     {
         var row = JsonObject(token);
-        return new DisplayState(JsonBool(row["compact"]), JsonBool(row["chain"]), JsonBool(row["collapsed"]));
+        return new DisplayState(JsonBool(row["compact"]), JsonBool(row["chain"]), JsonBool(row["collapsed"]),
+            legacyQueue: !JsonBool(row["keepQueue"]));
     }
 
     private static JObject JsonObject(JToken? token) => token as JObject ?? throw BadJson("expected object");

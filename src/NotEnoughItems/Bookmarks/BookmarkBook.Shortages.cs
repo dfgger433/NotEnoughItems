@@ -32,6 +32,8 @@ internal sealed class ShortageRow
 
 internal sealed partial class BookmarkBook
 {
+    private static readonly DisplayState OrderGrid = new(compact: true, chain: false, collapsed: true);
+
     private static bool HasTypedId(string id, string prefix) => id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
         !string.IsNullOrWhiteSpace(id.Substring(prefix.Length));
     private static bool IsPhysicalId(string id) => HasTypedId(id, "item:") || HasTypedId(id, "liquid:");
@@ -175,6 +177,10 @@ internal sealed partial class BookmarkBook
         }
 
         // Use the same bracket and counted bookmarks as manual grouping, even for a target alone.
+        // Before changing quantities, check for the old folded, counted queue. Target-led groups
+        // have no order marker, so only migrate on a matching order, not globally on load.
+        bool upgradeLayout = saved != null && GroupState(page, saved.Group).LegacyQueue &&
+            existing.All(entry => entry.ShowQuantity && entry.ItemData == null && !entry.IsRecipe);
         bool changed = targetEntry == null || additions.Count > 0;
         targetEntry ??= Add(page, target, orderQuantity, saved?.Group ?? "", showQuantity: true)!;
         changed |= SetQuantity(targetEntry, orderQuantity);
@@ -187,13 +193,18 @@ internal sealed partial class BookmarkBook
             }
             if (GroupRange(targetEntry, targetEntry))
             {
-                ToggleCollapsed(page, targetEntry.Group);
+                SetGroupState(page, targetEntry.Group, OrderGrid);
                 changed = true;
             }
         }
         else
         {
-            // Older saves may lack the leader. Keep the group's existing display settings.
+            if (upgradeLayout)
+            {
+                SetGroupState(page, saved.Group, OrderGrid);
+                changed = true;
+            }
+            // Older saves may lack the leader.
             if (existing[0] != targetEntry) changed |= Move(targetEntry, existing[0], reorderOnly: true, before: true);
             foreach (var entry in existing.Where(entry => entry.ShortageOrder.HasValue))
             {

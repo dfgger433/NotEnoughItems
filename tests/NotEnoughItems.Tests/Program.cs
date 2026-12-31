@@ -2537,7 +2537,17 @@ static void ChainShortageVisualsAndBottleneckSteps()
         {
             windowType.GetMethod("SelectBookmarkGroup", instance)!.Invoke(window, [pageName]);
             if (pageName == "manual-grid")
-                Check(ClickBracket(GridRows(2)[0], control: true), "Fold the manual group to match the new order.");
+            {
+                CheckLayout(pageName, compact: false, collapsed: false);
+                Check(ClickBracket(GridRows(2)[0], control: true), "Fold the manual queue.");
+            }
+            else
+            {
+                CheckLayout(pageName, compact: true, collapsed: true);
+                Check(ClickBracket(GridRows(2)[^1]), "Switch the folded order to a queue from its last row.");
+                Check(sync.Invoke(book, [pageName, "item:armor", 2, missing])!.ToString() == "Unchanged",
+                    "Saving the same order respects the explicit queue choice.");
+            }
             CheckLayout(pageName, compact: false, collapsed: true);
             Check(ClickBracket(GridRows(2)[^1], control: true), $"{pageName}: expand from the last row.");
             CheckLayout(pageName, compact: false, collapsed: false);
