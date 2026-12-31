@@ -4,6 +4,16 @@
 
 ---
 
+## 0.18.2
+
+### English
+
+- Pattern details now center inputs and outputs together. Recipes with up to three outputs no longer leave space on the right for hidden page controls. For larger recipes, the controls are centered with the diagram.
+
+### 中文
+
+- 「查看样板」中的材料和产物现在整体居中。产物不超过三项时，右侧不再为翻页按钮留空；超过三项时，翻页按钮随产物列一起居中。
+
 ## 0.18.1
 
 ### English

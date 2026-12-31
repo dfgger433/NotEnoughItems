@@ -37,9 +37,10 @@ internal readonly struct OrderTerminalSkin(bool dark)
         if (Event.current.type != EventType.Repaint) return;
         static string Band(int row, int rows) => row == 0 ? "pattern_row_first" :
             row == rows - 1 ? "pattern_row_last" : "pattern_row";
+        const int inputSourceX = 17, outputSourceX = 76;
         const int bankWidth = PatternTerminalLayout.InputColumns * PatternTerminalLayout.CellSize;
         for (int row = 0; row < layout.Rows; row++)
-            NeiSkin.PatternStrip(layout.InputBand(row), Band(row, layout.Rows), PatternTerminalLayout.InputX, bankWidth);
+            NeiSkin.PatternStrip(layout.InputBand(row), Band(row, layout.Rows), inputSourceX, bankWidth);
         // Keep both outer rims of the original three-slot artwork without squeezing its dividers.
         const int halfWidth = PatternTerminalLayout.CellSize / 2;
         for (int row = 0; row < PatternTerminalLayout.OutputsPerPage; row++)
@@ -47,9 +48,9 @@ internal readonly struct OrderTerminalSkin(bool dark)
             string frame = Band(row, PatternTerminalLayout.OutputsPerPage);
             var half = layout.OutputCell(row);
             half.width /= 2;
-            NeiSkin.PatternStrip(half, frame, PatternTerminalLayout.OutputX, halfWidth);
+            NeiSkin.PatternStrip(half, frame, outputSourceX, halfWidth);
             half.x += half.width;
-            NeiSkin.PatternStrip(half, frame, PatternTerminalLayout.OutputX + bankWidth - halfWidth, halfWidth);
+            NeiSkin.PatternStrip(half, frame, outputSourceX + bankWidth - halfWidth, halfWidth);
         }
         NeiSkin.OrderTerminalFrame(layout.Arrow, "recipe_arrow");
     }

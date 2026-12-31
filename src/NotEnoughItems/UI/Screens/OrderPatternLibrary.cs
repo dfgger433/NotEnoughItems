@@ -380,7 +380,8 @@ internal sealed partial class NeiWindow
     private void DrawPatternActions(OrderTerminalLayout face, OrderPatternRow row)
     {
         float u = face.Unit;
-        var layout = new PatternTerminalLayout(face);
+        var bill = !_confirmPatternDelete && row.Recipe != null ? GetPatternMaterials(row.Recipe, row.OutputId) : null;
+        var layout = new PatternTerminalLayout(face, bill?.OutputIndices.Length ?? 0);
         var actions = layout.Actions;
         var area = Rect.MinMaxRect(actions.x, layout.Body.y + 3 * u, actions.xMax, layout.Body.yMax);
         var body = Rect.MinMaxRect(area.x, area.y, area.xMax, actions.y - 2 * u);
@@ -404,7 +405,7 @@ internal sealed partial class NeiWindow
             }
             return;
         }
-        if (row.Recipe != null) DrawPatternMaterials(layout, row);
+        if (bill != null) DrawPatternMaterials(layout, row.Recipe!, bill);
         else
         {
             var title = new Rect(body.x, body.y, body.width, 11 * u);
@@ -438,20 +439,23 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private void DrawPatternMaterials(PatternTerminalLayout layout, OrderPatternRow row)
+    private PatternMaterials GetPatternMaterials(Recipe recipe, string outputId)
     {
-        var recipe = row.Recipe!;
-        if (_patternMaterials == null || !_patternMaterials.Matches(_catalog, _orderPatterns, recipe, row.OutputId))
+        if (_patternMaterials == null || !_patternMaterials.Matches(_catalog, _orderPatterns, recipe, outputId))
         {
-            _patternMaterials = new PatternMaterials(_catalog, _orderPatterns, recipe, row.OutputId);
+            _patternMaterials = new PatternMaterials(_catalog, _orderPatterns, recipe, outputId);
             _inputGrid = default;
             _patternOutputPage = 0;
         }
-        var bill = _patternMaterials;
+        return _patternMaterials;
+    }
+
+    private void DrawPatternMaterials(PatternTerminalLayout layout, Recipe recipe, PatternMaterials bill)
+    {
         OrderTerminalSkin.PatternGrid(layout);
         if (layout.Arrow.Contains(Event.current.mousePosition)) Tip(recipe.Name, L("order.pattern_flow"));
         DrawPatternInputScroll(layout, bill.Inputs.Length);
-        int pages = PatternTerminalLayout.OutputPages(bill.OutputIndices.Length);
+        int pages = layout.PageCount;
         if (pages > 1)
         {
             if (NeiSkin.IconButton(layout.Previous, "previous", L("catalog.previous_page"), maxIconSize: 9 * layout.Unit, enlargeIcon: true))

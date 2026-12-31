@@ -9,7 +9,8 @@ internal enum OrderTerminalSize { Small = 1, Medium, Tall, Full }
 internal readonly struct OrderTerminalLayout
 {
     internal const int Columns = 6;
-    private const int RailWidth = 24, BoardWidth = 141, Width = RailWidth + BoardWidth;
+    internal const int BoardWidth = 141;
+    private const int RailWidth = 24, Width = RailWidth + BoardWidth;
     private const int HeaderHeight = 17, CellSize = 18, TopOverhang = 2, BottomEdge = 5;
     private const int ChromeHeight = TopOverhang + HeaderHeight + BottomEdge, RailHeight = 94;
     // Board and rail share a top edge. Round up to whole rows so the board covers the entire rail.
@@ -79,16 +80,16 @@ internal readonly struct OrderTerminalLayout
 /// <summary>Scrollable inputs and one fixed column of outputs in the pattern terminal.</summary>
 internal readonly struct PatternTerminalLayout
 {
-    internal const int InputColumns = 3, OutputsPerPage = 3;
-    internal const int InputX = 17, OutputX = 76, CellSize = 16;
-    internal readonly int Rows;
+    internal const int InputColumns = 3, OutputsPerPage = 3, CellSize = 16;
+    private const int ScrollGap = 4;
+    internal readonly int Rows, PageCount;
     internal readonly float Unit, Pitch;
     internal readonly Rect Body, Inputs, Outputs, Arrow, Actions;
     internal readonly Rect Previous, PageNumber, Next, Delete, Manual, Recipes;
     internal Rect Switch => new(Manual.x + Unit, Manual.y + 2 * Unit, 18 * Unit, 10 * Unit);
     internal Rect ManualLabel => Rect.MinMaxRect(Switch.xMax + 2 * Unit, Manual.y, Manual.xMax - Unit, Manual.yMax);
 
-    internal PatternTerminalLayout(OrderTerminalLayout face)
+    internal PatternTerminalLayout(OrderTerminalLayout face, int outputCount = 0)
     {
         Unit = face.Unit;
         Pitch = CellSize * Unit;
@@ -96,13 +97,26 @@ internal readonly struct PatternTerminalLayout
         int height = face.Rows * 18;
         Rows = Math.Max(0, (height - 20) / CellSize);
         float top = Body.y + ((height - Rows * CellSize - 18) / 2) * Unit;
-        Inputs = new Rect(Body.x + InputX * Unit, top, InputColumns * Pitch, Rows * Pitch);
+        // Share spare texels between the two margins and both sides of the arrow.
+        // A single page has no pager, so its space belongs to the diagram too.
+        const int arrowSize = 11, buttonSize = 12, buttonGap = 6, pagerGap = 4;
+        const int pagerWidth = pagerGap + 2 * buttonSize + buttonGap;
+        const int scrollWidth = (int)TerminalScrollGeometry.HitWidth + ScrollGap;
+        const int diagramWidth = scrollWidth + (InputColumns + 1) * CellSize + arrowSize;
+        PageCount = OutputPages(outputCount);
+        int spare = OrderTerminalLayout.BoardWidth - diagramWidth - (PageCount > 1 ? pagerWidth : 0);
+        int gap = spare / 4, margin = spare / 2 - gap;
+        Inputs = new Rect(Body.x + (margin + scrollWidth) * Unit, top, InputColumns * Pitch, Rows * Pitch);
+        Arrow = new Rect(Inputs.xMax + gap * Unit, Inputs.center.y - arrowSize * Unit / 2, arrowSize * Unit, arrowSize * Unit);
         float outputHeight = OutputsPerPage * Pitch;
-        Outputs = new Rect(Body.x + OutputX * Unit, Inputs.center.y - outputHeight / 2, Pitch, outputHeight);
-        Arrow = new Rect(Inputs.xMax, Inputs.center.y - 5.5f * Unit, 11 * Unit, 11 * Unit);
-        Previous = new Rect(Outputs.xMax + 6 * Unit, Outputs.center.y + Unit, 12 * Unit, 12 * Unit);
-        Next = new Rect(Previous.xMax + 8 * Unit, Previous.y, Previous.width, Previous.height);
-        PageNumber = Rect.MinMaxRect(Previous.x, Outputs.center.y - 13 * Unit, Next.xMax, Outputs.center.y - Unit);
+        Outputs = new Rect(Arrow.xMax + gap * Unit, Inputs.center.y - outputHeight / 2, Pitch, outputHeight);
+        Previous = Next = PageNumber = default;
+        if (PageCount > 1)
+        {
+            Previous = new Rect(Outputs.xMax + pagerGap * Unit, Outputs.center.y + Unit, buttonSize * Unit, buttonSize * Unit);
+            Next = new Rect(Previous.xMax + buttonGap * Unit, Previous.y, Previous.width, Previous.height);
+            PageNumber = Rect.MinMaxRect(Previous.x, Outputs.center.y - 13 * Unit, Next.xMax, Outputs.center.y - Unit);
+        }
         Actions = new Rect(Body.x + 7 * Unit, Body.yMax - 16 * Unit, Body.width - 14 * Unit, 14 * Unit);
         Delete = new Rect(Actions.x, Actions.y, 34 * Unit, Actions.height);
         Recipes = new Rect(Actions.xMax - 37 * Unit, Actions.y, 37 * Unit, Actions.height);
@@ -118,7 +132,9 @@ internal readonly struct PatternTerminalLayout
 
     internal TerminalScrollGeometry InputScrollbar(int count)
     {
-        var lane = new Rect(Body.x + Unit, Inputs.y, TerminalScrollGeometry.LaneWidth * Unit, Inputs.height);
+        const float inset = (TerminalScrollGeometry.LaneWidth - TerminalScrollGeometry.HitWidth) / 2;
+        var lane = new Rect(Inputs.x - (ScrollGap + inset + TerminalScrollGeometry.HitWidth) * Unit,
+            Inputs.y, TerminalScrollGeometry.LaneWidth * Unit, Inputs.height);
         int totalRows = count == 0 ? 0 : 1 + (count - 1) / InputColumns;
         return new TerminalScrollGeometry(lane, totalRows * Pitch, Unit);
     }
