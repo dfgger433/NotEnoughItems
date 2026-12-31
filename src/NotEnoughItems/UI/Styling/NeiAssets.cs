@@ -18,7 +18,7 @@ internal static class NeiAssets
     internal const string ModernityStates = SpritesDirectory + "modernity_gtnh_states.png";
     private static readonly string[] SpritePriority = [NeiSprites, NeiTabbedSprites, Ae2States, ModernityStates];
     private const string RetiredDarkAtlas = SpritesDirectory + "dark_interface_states.png";
-    internal const string CraftingTree = SpritesDirectory + "crafting_tree.png";
+    internal const string CraftingTree = SpritesDirectory + "crafting_tree.png"; // Legacy overrides only.
     internal const string OrderTerminal = PanelsDirectory + "order_terminal.png";
     internal const string OrderRail = SpritesDirectory + "order_terminal_rail.png";
     internal const string OrderViewList = SpritesDirectory + "order_view_list.png";
@@ -76,6 +76,9 @@ internal static class NeiAssets
             // An older copy of the shipped Dark layout must not revive its reduced sheet.
             if (frame is { } valid && !(fullAtlas && darkTheme && valid.ResourcePath == RetiredDarkAtlas))
                 yield return new FrameSource(valid, Path.Combine(selectedDirectory, RelativePath(valid.ResourcePath)), selectedPack.Dark);
+            else if (!hasOverride && legacyFrame is { ResourcePath: CraftingTree } tree)
+                yield return new FrameSource(tree, Path.Combine(selectedDirectory, RelativePath(CraftingTree)), selectedPack.Dark,
+                    requireOriginalCanvas: true, legacy: true);
         }
 
         if (!namedPack && legacyActive)
@@ -187,6 +190,7 @@ internal static class NeiAssets
     // comes from a bundled full sheet or from the bundled standalone PNG it replaces.
     internal static bool NeedsDarkPalette(string name) =>
         name is RecipeTabSelected or RecipeTabCandidate or "recipe_slot" or
+            "plan_tree_request" or "plan_tree_task" or "plan_tree_folded" or
             "order_sort_name" or "order_sort_yield" or "order_sort_rules" or "order_sort_ascending" or "order_sort_descending" or
             "order_reload" or "order_size_small" or "order_size_medium" or "order_size_tall" or
             "order_size_full" or "order_tool_rail_four" or "order_view_tree" or "order_view_list" ||

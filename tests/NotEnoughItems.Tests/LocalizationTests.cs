@@ -23,7 +23,7 @@ internal static class LocalizationTests
             catalog.Resolve("overlay.close_options", chinese: true) == "关闭 NEI 选项" &&
             catalog.Resolve("overlay.close_layout", chinese: false) == "Exit layout editing" &&
             catalog.Resolve("overlay.close_layout", chinese: true) == "退出布局编辑",
-            "The corner close button must describe each layer it exits, and closing NEI on the last layer.");
+            "Close actions must describe the layer they exit in both languages.");
         foreach (bool isChinese in new[] { false, true })
         {
             string favorite = catalog.Resolve("recipe.favorite_hint", isChinese);

@@ -22,7 +22,7 @@ static int RunTests()
         ("minus excludes plain and prefixed terms", ExcludedSearch),
         ("screen rectangles round-trip between bottom-left and top-left", ScreenConversion),
         ("shared overlay regions match the reference pixels and scale with the viewport", OverlayLayout),
-        ("the NEI close button stays in the top-right corner clear of the catalog and its drag handle", CloseOverlayLayout),
+        ("the catalog move handle can reach the top margin without a reserved corner button", CatalogHandleLayout),
         ("the close policy resolves the topmost open NEI layer", LayeredClosePolicy),
         ("inspectors stay in the viewport and the recipe panel is vertically centered", InspectorLayout),
         ("options center on screen regardless of the inventory or terminal anchor", OptionsLayout),
@@ -652,30 +652,26 @@ static void OverlayLayout()
     }
 }
 
-static void CloseOverlayLayout()
+static void CatalogHandleLayout()
 {
     foreach (var (width, height) in new[] { (2560, 1440), (1280, 720), (640, 480), (360, 640), (3440, 1440) })
     foreach (float zoom in new[] { .7f, 1f, 1.4f })
     {
         float scale = NeiLayout.GuiScale(width, height, zoom, bookmarkWidth: 120, catalogWidth: 120);
         var viewport = new Vector2(width / scale, height / scale);
-        Rect close = NeiLayout.CloseOverlayButton(viewport.x);
-        Check(close.width == close.height && close.height >= 20f && close.yMin > 0f &&
-            close.yMax < viewport.y && close.xMin > viewport.x / 2f && close.xMax < viewport.x,
-            "The close button stays fully visible in the upper-right of the scaled viewport.");
         foreach (int y in new[] { -6, 0, 5 })
         {
             var (left, catalog, _, footer) = NeiLayout.Overlay(viewport.x, viewport.y, 120, 120, y);
             var offset = NeiLayout.PanelOffset(catalog, footer, viewport, new Vector2(1000, -1000), right: true, left.width);
             Rect moved = NeiLayout.Translate(catalog, offset);
-            Check(close.yMax < NeiLayout.MoveHandle(moved).yMin && !close.Overlaps(moved) &&
-                !close.Overlaps(NeiLayout.LayoutDoneHandle(left, moved)),
-                "Even the highest possible catalog drag must keep its handle below Close and leave Done separate.");
+            Rect handle = NeiLayout.MoveHandle(moved);
+            Equal(4f, handle.yMin, "Only the top margin remains above the catalog handle");
+            Check(!handle.Overlaps(NeiLayout.LayoutDoneHandle(left, moved)), "Done stays clear of the catalog handle.");
         }
     }
 
     Check(ModernityFrames.HasWidgetBackplate("close") && ModernityFrames.Find("close")?.ResourcePath == NeiAssets.Ae2States,
-        "The close button must use the existing atlas icon and the shared widget backplate.");
+        "Window-local close buttons still use the existing atlas icon and shared widget backplate.");
 }
 
 static void LayeredClosePolicy()
@@ -1527,7 +1523,6 @@ static void EmbeddedGuiTextures()
     foreach (string path in new[] { NeiAssets.NeiSprites, NeiAssets.NeiTabbedSprites, NeiAssets.Ae2States, NeiAssets.ModernityStates, NeiAssets.WidgetsAtlas, NeiAssets.TextFieldAtlas,
         NeiAssets.DropDownButtonAtlas, NeiAssets.DropDownMenuAtlas, NeiAssets.DropDownIndicatorCollapsed, NeiAssets.DropDownIndicatorExpanded,
         NeiAssets.RecipeBackgroundTexture, NeiAssets.CheckboxAtlas, NeiAssets.RecipeSlotTexture, NeiAssets.OrderRail, NeiAssets.OrderTerminal,
-        NeiAssets.CraftingTree,
         ModernityFrames.Find("order_pattern")!.Value.ResourcePath, ModernityFrames.Find("order_pattern_encoded")!.Value.ResourcePath })
     {
         using var png = assembly.GetManifestResourceStream(NeiAssets.ResourceName(path));
@@ -1538,8 +1533,9 @@ static void EmbeddedGuiTextures()
         int height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..]);
         Check(NeiAssets.ExpectedSize(path) == (width, height), "Bundled sheet has incorrect size: " + path);
     }
-    Check(assembly.GetManifestResourceInfo(NeiAssets.ResourceName(NeiAssets.StatesAtlas)) == null,
-        "Do not bundle the legacy reduced atlas.");
+    Check(assembly.GetManifestResourceInfo(NeiAssets.ResourceName(NeiAssets.StatesAtlas)) == null &&
+        assembly.GetManifestResourceInfo(NeiAssets.ResourceName(NeiAssets.CraftingTree)) == null,
+        "Do not bundle the legacy reduced atlases.");
 }
 
 static void BookmarkCheatClicks()
@@ -2642,7 +2638,6 @@ static void WindowSidebarPassThroughAndHelpModal()
         windowType.GetField("_width", instance)!.SetValue(window, 1280f);
         windowType.GetField("_height", instance)!.SetValue(window, 720f);
         windowType.GetField("_center", instance)!.SetValue(window, new Rect(343, 68, 594, 601));
-        windowType.GetField("_closeOverlayButton", instance)!.SetValue(window, NeiLayout.CloseOverlayButton(1280f));
         windowType.GetMethod("PositionPanels", instance)!.Invoke(window, null);
 
         var hitMethod = windowType.GetMethod("Hit", instance)!;
@@ -2666,11 +2661,9 @@ static void WindowSidebarPassThroughAndHelpModal()
 
         var dragBlockingMethod = windowType.GetMethod("DragBlockingHit", instance)!;
         bool DragBlocks(Vector2 pt) => (bool)dragBlockingMethod.Invoke(window, [pt])!;
-        var closeButton = NeiLayout.CloseOverlayButton(1280f);
-        var closeHitMethod = windowType.GetMethod("CloseOverlayHit", instance)!;
-        bool CloseHit() => (bool)closeHitMethod.Invoke(window, [closeButton.center])!;
-        Check(!CloseHit() && !Hit(closeButton.center),
-            "The empty NEI overlay must not capture clicks at the hidden close button.");
+        var corner = new Vector2(1280f - 19f, 15f); // Center of the removed screen-level ×.
+        bool CornerClear() => !Hit(corner) && !DragBlocks(corner);
+        Check(CornerClear(), "The empty NEI overlay must not claim the top-right corner.");
 
         // Add one bookmark: slot (0,0) hits for clicks, while neither sidebar blocks item drops.
         windowType.GetMethod("ToggleBookmark", instance)!.Invoke(window, ["item:bandage", 1]);
@@ -2680,8 +2673,8 @@ static void WindowSidebarPassThroughAndHelpModal()
             "Adding a bookmark makes only its occupied row interactive; remaining sidebar space stays pass-through.");
         Check(!DragBlocks(bookmarkSlot) && !DragBlocks(new Vector2(left.center.x, left.y + 10f)) &&
             !DragBlocks(new Vector2(left.center.x, left.yMax - 12f)) && !DragBlocks(helpButton.center) &&
-            !DragBlocks(catalogSlot) && !DragBlocks(catalogSearch.center) && !DragBlocks(closeButton.center),
-            "Occupied bookmark/catalog slots, sidebar bars, tool buttons and the close button must not block item drops.");
+            !DragBlocks(catalogSlot) && !DragBlocks(catalogSearch.center) && !DragBlocks(corner),
+            "Occupied bookmark/catalog slots, sidebar bars and tool buttons must not block item drops.");
 
         // The order terminal is a center modal, not a persistent rewrite of the catalog or cheat settings.
         windowType.GetMethod("ToggleOrderMode", instance)!.Invoke(window, null);
@@ -2694,6 +2687,8 @@ static void WindowSidebarPassThroughAndHelpModal()
         Check(TextAt(order.Search.center) == "NEI.OrderSearch" && TextAt(fourthTool) == null,
             "A focused pattern search must hand its first click on the reload button to that button.");
         var pageField = windowType.GetField("_orderPage", instance)!;
+        pageField.SetValue(window, Enum.Parse(pageField.FieldType, "Plan"));
+        Check(CornerClear(), "The plan must not create an extra close target in the screen corner.");
         pageField.SetValue(window, Enum.Parse(pageField.FieldType, "Amount"));
         var amountBox = new Rect(inspector.center.x - 50f, inspector.center.y, 100f, 26f);
         windowType.GetField("_orderTextRect", instance)!.SetValue(window, amountBox);
@@ -2712,8 +2707,8 @@ static void WindowSidebarPassThroughAndHelpModal()
         Check(FocusSearch() && RequestedFocus() == (string)windowType.GetField("OrderSearchControl", staticFlags)!.GetRawConstantValue()! &&
             (bool)windowType.GetMethod("IsTextControl", staticFlags)!.Invoke(null, [RequestedFocus()])!,
             "Ctrl+F targets the pattern search field and typing there suppresses gameplay shortcuts.");
-        Check(CloseHit() && Hit(closeButton.center) && !DragBlocks(closeButton.center),
-            "The close button captures clicks but not item drops while the order terminal is open.");
+        Check(CornerClear() && Hit(order.Close.center) && DragBlocks(order.Close.center),
+            "The order terminal keeps its own close control without claiming the screen corner.");
         Check((bool)windowType.GetProperty("OrderTerminalVisible", instance)!.GetValue(window)! && Hit(inspector.center) &&
             DragBlocks(inspector.center) && !DragBlocks(catalogSlot) &&
             windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!.ToString() == "ExitOrder" &&
@@ -2726,7 +2721,7 @@ static void WindowSidebarPassThroughAndHelpModal()
         var optionsBounds = (Rect)windowType.GetField("_optionsBounds", instance)!.GetValue(window)!;
         Check((bool)windowType.GetProperty("HelpOpen", instance)!.GetValue(window)! &&
             (bool)windowType.GetProperty("ModalOpen", instance)!.GetValue(window)! &&
-            Hit(optionsBounds.center) &&
+            Hit(optionsBounds.center) && CornerClear() &&
             DragBlocks(optionsBounds.center) &&
             !DragBlocks(bookmarkSlot) && !DragBlocks(catalogSlot) &&
             (bool)windowType.GetMethod("OptionsHit", instance)!.Invoke(window, [optionsBounds.center])!,
@@ -2734,11 +2729,10 @@ static void WindowSidebarPassThroughAndHelpModal()
         var closeAction = windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!;
         Check(closeAction.ToString() == "CloseHelp" &&
             !(bool)windowType.GetProperty("HelpOpen", instance)!.GetValue(window)! &&
-            (bool)windowType.GetField("_treeOpen", instance)!.GetValue(window)! && CloseHit(),
-            "Closing Help exits only the Help layer and leaves the crafting tree and its close button available.");
+            (bool)windowType.GetField("_treeOpen", instance)!.GetValue(window)! && Hit(inspector.center) && CornerClear(),
+            "Closing Help leaves the crafting tree active without a global close target.");
         Check(windowType.GetMethod("CloseCurrentLayer", instance)!.Invoke(window, null)!.ToString() == "CloseTree" &&
-            !CloseHit() && !Hit(closeButton.center),
-            "Closing the last layer immediately clears the corner hit target without repositioning NEI.");
+            CornerClear(), "Closing the last layer keeps the corner clear without repositioning NEI.");
     }
     finally { if (File.Exists(path)) File.Delete(path); }
 }

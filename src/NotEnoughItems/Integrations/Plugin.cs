@@ -91,8 +91,8 @@ public sealed class Plugin : BaseUnityPlugin
                 (ConsoleScript.instance && ConsoleScript.instance.active) || !OverlayActive) return false;
             var mouse = Input.mousePosition;
             var pointer = new Vector2(mouse.x, Screen.height - mouse.y);
-            // A native tooltip drawn above IMGUI can conceal the recipe navigation or close button.
-            if (_window.RecipeNavigationHit(pointer) || _window.CloseOverlayHit(pointer)) return true;
+            // A native tooltip drawn above IMGUI can conceal the recipe navigation.
+            if (_window.RecipeNavigationHit(pointer)) return true;
             if (!_window.NativeTooltipHit(pointer)) return false;
             bool nativeUiTooltip = !string.IsNullOrEmpty(UIUtil.GetUITooltip(UIUtil.GetEventSystemRaycastResults()).Item1);
             return NativeTooltip.Suppress(overlayActive: true, pointerOverVisibleRegion: true, nativeUiTooltipVisible: nativeUiTooltip);
@@ -120,7 +120,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             if (!OverlayActive) return false;
             var point = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            return _window.CloseOverlayHit(point) || _window.OptionsHit(point) || _window.OrderTerminalHit(point) || _window.RecipeNavigationHit(point) || _window.CandidatePopupHit(point) ||
+            return _window.OptionsHit(point) || _window.OrderTerminalHit(point) || _window.RecipeNavigationHit(point) || _window.CandidatePopupHit(point) ||
                 _window.ItemTooltipPopupHit(point) || _window.Hit(point) && (_active != GameSurface.Kind.Terminal || !_bounds.Contains(point));
         }
     }
@@ -475,7 +475,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal void SetOverlayVisible(bool visible)
     {
-        // The native setting, the toggle key and the close button share this persistent value.
+        // The native setting and the toggle key share this persistent value.
         // Never save settings.json to change unrelated game rows.
         _enabled.Value = visible;
     }
@@ -603,7 +603,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             // A rebound Shift+bookmark owns this chord even over a blank target. In particular,
             // do not let the fixed Shift+T/F/C/S actions or a native hovered item claim it.
-            if (bookmarkAction == PatternShortcut.Encode && !_window.CloseOverlayHit(mouse) &&
+            if (bookmarkAction == PatternShortcut.Encode &&
                 !_window.ItemTooltipPopupHit(mouse) && !_window.CandidatePopupHit(mouse) &&
                 _window.HandleBookmarkShortcut(mouse, _window.ItemAt(mouse), control, shift, bookmarkAction))
             {
@@ -631,7 +631,7 @@ public sealed class Plugin : BaseUnityPlugin
             if (_window.RequestSearchFocus()) CaptureKey();
             return;
         }
-        if (_window.CloseOverlayHit(mouse) || _window.ItemTooltipPopupHit(mouse)) return;
+        if (_window.ItemTooltipPopupHit(mouse)) return;
         bool candidatePopup = _window.CandidatePopupHit(mouse);
         if (!candidatePopup && !_window.OrderTerminalHit(mouse) && TryBookmarkKey(mouse, control, shift))
         {
@@ -672,7 +672,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (!OverlayActive || !_window.AcceptsMiddleOrder || NativePointerActive || _ownedHotControl != 0 ||
             Input.GetMouseButton(0) || Input.GetMouseButton(1) || GameSurface.OtherTextInputFocused() ||
-            _surface.TerminalTextInputFocused || _window.ItemTooltipPopupHit(mouse) || _window.CloseOverlayHit(mouse)) return false;
+            _surface.TerminalTextInputFocused || _window.ItemTooltipPopupHit(mouse)) return false;
         // NEI owns visible controls, not the blank spaces around them. A foreground modal or
         // popup without an item must not fall back to a native slot behind it.
         bool overlay = _window.Hit(mouse);
@@ -882,7 +882,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_active == GameSurface.Kind.Terminal || !Input.GetKeyDown(KeyBinds.GetBind("iteminteract"))) return false;
         var pointer = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-        return !_window.CloseOverlayHit(pointer) && !_window.OptionsHit(pointer) && !_window.OrderTerminalHit(pointer) && !_window.RecipeNavigationHit(pointer) &&
+        return !_window.OptionsHit(pointer) && !_window.OrderTerminalHit(pointer) && !_window.RecipeNavigationHit(pointer) &&
             !_window.CandidatePopupHit(pointer) &&
             !_window.ItemTooltipPopupHit(pointer) && _surface.HoveredItem(_active, forDrag: true) != null;
     }

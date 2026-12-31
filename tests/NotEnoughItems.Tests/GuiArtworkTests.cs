@@ -91,6 +91,9 @@ internal static class GuiArtworkTests
             ("recipe_tab_candidate", 24, 16, 24, 24, "408de760bf6b92b2bb88e94eb46ddf5a964ffbc51211ac104cda4d492b4e9dd6"));
 
         CheckAtlas(NeiAssets.Ae2States,
+            ("plan_tree_craft", 48, 16, 16, 16, "3a977be1ce6650379374571624cf4f38d4e8b2d784cb273624a34a0118292ada"),
+            ("plan_tree_stock", 16, 16, 16, 16, "46d84f43ed7f12ca9a05670223f652abfbf1477d18cc21f599463f0cf7472d82"),
+            ("plan_tree_missing", 0, 128, 16, 16, "894221c711808920df38dd5026cae7c251160f853515bdb178bbd619a53b7c23"),
             ("previous", 48, 48, 16, 16, "7eb1b5ee404a359edada325f8769f64a7ef0fcc7067d863d60c2408b39397437"),
             ("next", 32, 48, 16, 16, "2ab7b32373d4ba875f634c7e3ea6e14d420152a613536236fe7f5dce5fe2690b"),
             ("recipe_arrow", 32, 48, 16, 16, "2ab7b32373d4ba875f634c7e3ea6e14d420152a613536236fe7f5dce5fe2690b"),
@@ -105,6 +108,9 @@ internal static class GuiArtworkTests
             ("paste", 16, 48, 16, 16, "255c5a3435e28874e4ea13b140720e2b2818c09a39481f403dd42a3ebf1207e4"));
 
         CheckAtlas(NeiAssets.ModernityStates,
+            ("plan_tree_request", 192, 56, 24, 24, "e9dc2898cbd9db5b2f15fd5192af4533c3bdb98b79cd9adf8aae1807651a3e3b"),
+            ("plan_tree_task", 192, 32, 24, 24, "e9dc2898cbd9db5b2f15fd5192af4533c3bdb98b79cd9adf8aae1807651a3e3b"),
+            ("plan_tree_folded", 224, 224, 16, 16, "cace9b0fe17b17cf7213578a9a82c295c7507daa0f8894892e66847122ab3887"),
             ("previous", 48, 47, 16, 16, "7eb1b5ee404a359edada325f8769f64a7ef0fcc7067d863d60c2408b39397437"),
             ("next", 32, 47, 16, 16, "2ab7b32373d4ba875f634c7e3ea6e14d420152a613536236fe7f5dce5fe2690b"),
             ("recipe_arrow", 32, 47, 16, 16, "2ab7b32373d4ba875f634c7e3ea6e14d420152a613536236fe7f5dce5fe2690b"),
@@ -207,7 +213,6 @@ internal static class GuiArtworkTests
             Enumerable.Range(reload.X, reload.Width).All(x => controlPixel(x, reload.Y + reload.Height - 1) == 0x4D4D67FFu),
             "The light reload glyph is cropped straight from the AE2 sheet; it ends in its border color, not a magenta atlas separator.");
         var terminal = ReadRgba(NeiAssets.OrderTerminal);
-        var tree = ReadRgba(NeiAssets.CraftingTree);
         var ae2 = ReadRgba(NeiAssets.Ae2States);
         var rules = ModernityFrames.Find("order_sort_rules")!.Value;
         Check(rules.ResourcePath == NeiAssets.Ae2States &&
@@ -246,18 +251,14 @@ internal static class GuiArtworkTests
             ("order_header", 141, 17), ("order_row_first", 141, 18), ("order_row", 141, 18),
             ("order_row_last", 141, 18), ("order_bottom_edge", 141, 5), ("order_tool_rail", 21, 72),
             ("order_scroll_groove_top", 6, 3), ("order_scroll_groove_body", 6, 1), ("order_scroll_groove_bottom", 6, 1),
-            ("order_scroll_thumb", 12, 15), ("order_scroll_thumb_disabled", 12, 15),
-            ("plan_tree_request", 24, 24), ("plan_tree_task", 24, 24), ("plan_tree_craft", 16, 16),
-            ("plan_tree_stock", 16, 16), ("plan_tree_missing", 16, 16), ("plan_tree_folded", 16, 16)
+            ("order_scroll_thumb", 12, 15), ("order_scroll_thumb_disabled", 12, 15)
         })
         {
-            bool isTree = key.StartsWith("plan_tree_", StringComparison.Ordinal);
             var frame = ModernityFrames.Find(key)!.Value;
-            Check(frame.ResourcePath == (isTree ? NeiAssets.CraftingTree : NeiAssets.OrderTerminal) &&
+            Check(frame.ResourcePath == NeiAssets.OrderTerminal &&
                 (frame.Width, frame.Height) == (expectedWidth, expectedHeight), $"Unexpected texture or size for {key}.");
-            var pixel = isTree ? tree : terminal;
             Check(Enumerable.Range(frame.Y, frame.Height).Any(y => Enumerable.Range(frame.X, frame.Width)
-                .Any(x => (pixel(x, y) & 255) > 0)), $"Empty embedded texture frame {key}.");
+                .Any(x => (terminal(x, y) & 255) > 0)), $"Empty embedded texture frame {key}.");
         }
     }
 

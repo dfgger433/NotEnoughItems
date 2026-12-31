@@ -21,6 +21,16 @@ internal static class PlanTreeViewportTests
         Add(3, "Missing", 0);
         node.GetProperty("HasMissing", Instance)!.SetValue(nodes.GetValue(2), true);
 
+        var tint = assembly.GetType("NotEnoughItems.NeiWindow", true)!
+            .GetMethod("TreeFrameTint", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Color Tint(int i, bool match = false, bool focus = false) =>
+            (Color)tint.Invoke(null, [nodes.GetValue(i), match, focus])!;
+        Check(Tint(0) == Color.white && Tint(1) == Color.white,
+            "Normal request and operation frames must preserve the resource pack's original colors.");
+        Check(Tint(2) != Color.white && Tint(3) != Color.white && Tint(2) != Tint(3) &&
+            Tint(3, true) == Tint(0, true) && Tint(3, true, true) != Tint(3, true),
+            "Blocked and missing frames remain distinct, with search and current match taking priority.");
+
         var type = assembly.GetType("NotEnoughItems.PlanTreeCanvas", true)!;
         var canvas = Activator.CreateInstance(type, true)!;
         object? Call(string name, params object[] args) => type.GetMethod(name, Instance)!.Invoke(canvas, args);

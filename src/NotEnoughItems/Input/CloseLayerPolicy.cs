@@ -13,7 +13,7 @@ internal enum CloseLayerAction
     ExitOrder
 }
 
-/// <summary>Resolves which NEI layer the top-right close button exits.</summary>
+/// <summary>Resolves the active layer for window-specific close actions.</summary>
 internal static class CloseLayerPolicy
 {
     internal static CloseLayerAction Resolve(bool layoutEditing, bool options, bool treeOpen, bool recipeOpen, bool returnToTree,

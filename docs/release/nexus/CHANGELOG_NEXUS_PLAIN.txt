@@ -1,2 +1,2 @@
-Crafting plans now use NEI's standard item tooltips, with quantities and conditions first. The view switch shows the tree icon in list view and the list icon in tree view.
-合成计划改用 NEI 物品悬浮框，数量和条件仍优先显示。视图切换按钮在列表页显示树状图图标，在树状图页显示列表图标。
+Order and bookmark dependency trees now use the resource pack's AE2 artwork without dimming normal nodes. Removed the extra top-right close button and its mouse hit area while keeping each window's own controls.
+下单和书签依赖树改用材质包里的 AE2 贴图，普通节点不再额外压暗。移除屏幕右上角多出的关闭按钮及其鼠标响应区域，保留各窗口内的关闭和返回按钮。

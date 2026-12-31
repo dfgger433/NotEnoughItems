@@ -37,12 +37,13 @@ internal static class ModernityFrames
         "button_hover" => new Frame(NeiAssets.WidgetsAtlas, 0, 86, 200, 20),
         "order_pattern" => new Frame(NeiAssets.SpritesDirectory + "order_pattern.png", 0, 0, 16, 16),
         "order_pattern_encoded" => new Frame(NeiAssets.SpritesDirectory + "order_pattern_encoded.png", 0, 0, 16, 16),
-        "plan_tree_request" => TreeGlyph(0, 24),
-        "plan_tree_task" => TreeGlyph(24, 24),
-        "plan_tree_craft" => TreeGlyph(48, 16),
-        "plan_tree_stock" => TreeGlyph(64, 16),
-        "plan_tree_missing" => TreeGlyph(80, 16),
-        "plan_tree_folded" => TreeGlyph(96, 16),
+        // GuiCraftingTree's two outlines and folded marker are placeholders on the base AE2 sheet.
+        "plan_tree_request" => new Frame(NeiAssets.ModernityStates, 192, 56, 24, 24),
+        "plan_tree_task" => new Frame(NeiAssets.ModernityStates, 192, 32, 24, 24),
+        "plan_tree_craft" => Ae2Glyph(48, 16),
+        "plan_tree_stock" => Ae2Glyph(16, 16),
+        "plan_tree_missing" => Ae2Glyph(0, 128),
+        "plan_tree_folded" => ModernityGlyph(224, 224),
         "order_header" => TerminalPart(0, 0, 141, 17),
         "order_row_first" => TerminalPart(0, 17, 141, 18),
         "order_row" => TerminalPart(0, 35, 141, 18),
@@ -175,9 +176,15 @@ internal static class ModernityFrames
     private static Frame Ae2Glyph(int x, int y) => new(NeiAssets.Ae2States, x, y, 16, 16);
     private static Frame ModernityGlyph(int x, int y) => new(NeiAssets.ModernityStates, x, y, 16, 16);
 
-    // The old combined atlas remains supported as a drop-in override, not as a bundled glyph source.
+    // Old combined atlases remain drop-in overrides, not bundled glyph sources.
     internal static Frame? LegacyBrowseGlyph(string name) => name switch
     {
+        "plan_tree_request" => TreeGlyph(0, 24),
+        "plan_tree_task" => TreeGlyph(24, 24),
+        "plan_tree_craft" => TreeGlyph(48, 16),
+        "plan_tree_stock" => TreeGlyph(64, 16),
+        "plan_tree_missing" => TreeGlyph(80, 16),
+        "plan_tree_folded" => TreeGlyph(96, 16),
         "previous" => State(48, 64, 16, 16),
         "next" or "recipe_arrow" => State(32, 64, 16, 16),
         "back" => State(0, 80, 16, 16),

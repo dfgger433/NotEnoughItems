@@ -9,10 +9,7 @@ internal static class NeiLayout
         new(rect.x, screenHeight - rect.yMax, rect.width, rect.height);
 
     private const float ReferenceWidth = 2560f, ReferenceHeight = 1440f;
-    private const float CloseButtonSize = 22f, CloseButtonTop = 4f, CloseButtonRight = 8f, PanelMoveOffset = 19f;
-
-    internal static Rect CloseOverlayButton(float width) =>
-        new(width - CloseButtonRight - CloseButtonSize, CloseButtonTop, CloseButtonSize, CloseButtonSize);
+    private const float PanelMoveOffset = 19f;
 
     private static readonly Rect BookmarkBounds = new(10, 135, 741, 1025);
     private static readonly Rect CatalogBounds = new(1831, 135, 719, 1042);
@@ -67,8 +64,8 @@ internal static class NeiLayout
         float minX = right ? centerEdge - left : margin - left;
         float maxX = right ? viewport.x - margin - end : centerEdge - end;
         float top = Mathf.Min(panel.yMin, footer.yMin), bottom = Mathf.Max(panel.yMax, footer.yMax);
-        // Leave room above the catalog's move handle for the fixed close button.
-        float minTop = right ? CloseButtonTop + CloseButtonSize + PanelMoveOffset + margin : Mathf.Min(23f, top);
+        const float handleSpace = PanelMoveOffset + margin;
+        float minTop = right ? handleSpace : Mathf.Min(handleSpace, top);
         float maxY = viewport.y - margin - bottom;
         return new Vector2(Mathf.Clamp(offset.x, minX, maxX),
             Mathf.Clamp(offset.y, Mathf.Min(minTop - top, maxY), maxY));

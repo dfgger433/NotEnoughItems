@@ -23,6 +23,6 @@
 
 ### 合成树节点
 
-[合成树图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/crafting_tree.png>) 从 [AE2 Unofficial 的 states 图集](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/bd0305bab89712f6ef9bceed5b36f5e8571f2121/src/main/resources/assets/appliedenergistics2/textures/guis/states.png) 裁取并重排请求框、操作框、样板、库存、缺料和折叠图标。该版本署名为 © 2013–2015 AlgorithmX2 et al.，材质采用 [CC BY-NC-SA 3.0 Unported](https://creativecommons.org/licenses/by-nc-sa/3.0/)。
+依赖树按 [AE2 Unofficial 的 GuiCraftingTree](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/bd0305bab89712f6ef9bceed5b36f5e8571f2121/src/main/java/appeng/client/gui/widgets/GuiCraftingTree.java) 的坐标直接裁切随包图集，不再分发重排的 `crafting_tree.png`。合成、库存和缺料分别取自 [AE2 状态图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>) 的 `[48,16,16,16]`、`[16,16,16,16]`、`[0,128,16,16]`。该图集中的请求框、操作框与折叠标记是占位色，因此取自 [Modernity GTNH 的 AE2 覆盖图集](<../../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/modernity_gtnh_states.png>) 的 `[192,56,24,24]`、`[192,32,24,24]` 和 `[224,224,16,16]`。完整图集的来源、署名与适用许可见[图集说明](<../BROWSE-SPRITES.md>)。
 
 分享这些素材或其改编时，须遵守非商业、保留署名及许可信息、标示修改和相同方式共享的条件。上述资源许可不因贴图被嵌入 DLL 而改变，也不适用于本插件代码。混合图集的发布注意事项见[第三方鸣谢与许可说明](<../THIRD_PARTY_NOTICES.md>)。

@@ -49,7 +49,9 @@ resourcepacks/my_blue/
 
 ## 下单终端与依赖树
 
-上部仓储网格的标题、可重复行、底边和滚动条使用 [`panels/order_terminal.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/panels/order_terminal.png>)。合成计划的物料清单也使用终端轨道：`order_scroll_groove_top`、`order_scroll_groove_body`、`order_scroll_groove_bottom` 分别绘制轨道顶端、中段和底边。禁用与可用滑块分别对应 `order_scroll_thumb_disabled` 和 `order_scroll_thumb`。依赖树的请求框、来源图标和折叠标记来自 [`sprites/crafting_tree.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/crafting_tree.png>)。可在自定义包中放入 PNG，通过[屏幕描述](<../resourcepacks/default/assets/notenoughitems/screens/nei/nei_gui.json>)中的 `order_*` 或 `plan_tree_*` 帧名指定图集和裁切坐标。
+上部仓储网格的标题、可重复行、底边和滚动条使用 [`panels/order_terminal.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/panels/order_terminal.png>)。合成计划的物料清单也使用终端轨道：`order_scroll_groove_top`、`order_scroll_groove_body`、`order_scroll_groove_bottom` 分别绘制轨道顶端、中段和底边。禁用与可用滑块分别对应 `order_scroll_thumb_disabled` 和 `order_scroll_thumb`。
+
+下单和书签依赖树共用 `plan_tree_*` 帧。合成、库存、缺料图标从 [AE2 状态图集](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>) 读取。请求框、操作框和折叠标记使用 [AE2 的 Modernity GTNH 覆盖图集](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/modernity_gtnh_states.png>)，暗色主题对这三帧应用调色板。自定义包可在[屏幕描述](<../resourcepacks/default/assets/notenoughitems/screens/nei/nei_gui.json>)中逐帧指定图集和裁切；旧包仍可用 112×24 的 `sprites/crafting_tree.png` 覆盖未声明的树帧。
 
 下单终端的高度按钮直接裁切 [AE2 状态图集](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/ae2_states.png>)的 16×16 尺寸帧。四个 `order_size_*` 帧取 `[0, 208]`、`[16, 208]`、`[32, 208]`、`[48, 208]`；四槽侧栏底座 `order_tool_rail_four` 仍是独立文件 [`sprites/order_terminal_rail.png`](<../resourcepacks/default/assets/notenoughitems/textures/gui/sprites/order_terminal_rail.png>)的 21×94 全图，暗色由调色板生成。原三槽 `order_tool_rail` 的裁切不变。
 

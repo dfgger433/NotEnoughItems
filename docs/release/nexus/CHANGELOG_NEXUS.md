@@ -4,6 +4,18 @@
 
 ---
 
+## 0.15.3
+
+### English
+
+- Order and bookmark dependency trees now use the resource pack's AE2 node frames, source icons and fold marker. Normal nodes are no longer dimmed. Shortages, blocked paths and search results stay highlighted.
+- Removed the extra close button in the top-right corner of the screen and its mouse hit area. Each window keeps its own close and back controls.
+
+### 中文
+
+- 下单计划和书签合成链的依赖树改用材质包中的 AE2 节点框、来源图标和折叠标记。普通节点不再额外压暗，保留缺料、受阻和搜索高亮。
+- 移除打开 NEI 窗口时屏幕右上角多出的关闭按钮，原位置不再拦截鼠标。各窗口内的关闭和返回按钮不变。
+
 ## 0.15.2
 
 ### English

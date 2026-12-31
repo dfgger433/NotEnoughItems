@@ -7,7 +7,7 @@ namespace NotEnoughItems;
 internal sealed partial class NeiWindow
 {
     private static readonly Color32 TreeMissing = new(227, 68, 68, 255), TreeBlocked = new(255, 213, 74, 255),
-        TreeLine = new(221, 221, 221, 255), TreeRequest = new(170, 170, 170, 255), TreeTask = new(119, 119, 119, 255),
+        TreeLine = new(221, 221, 221, 255),
         TreeMatch = new(255, 255, 85, 255), TreeCurrentMatch = new(255, 170, 0, 255);
 
     // The host owns the text field/focus. Return the remainder of this single compact toolbar for it.
@@ -33,6 +33,16 @@ internal sealed partial class NeiWindow
         if (state.Matches.Length == 0) return;
         state.MatchIndex = Wrap(state.MatchIndex + direction, state.Matches.Length);
         state.Canvas.GoTo(state.Matches[state.MatchIndex], state.Model.Nodes);
+    }
+
+    // The pack already supplies shaded faces. Only alerts and search results need a tint.
+    private static Color TreeFrameTint(PlanPreviewModel.Node node, bool match, bool focus)
+    {
+        if (focus) return TreeCurrentMatch;
+        if (match) return TreeMatch;
+        if (node.Alert == BookmarkSlotAlert.Missing) return TreeMissing;
+        if (node.HasMissing) return TreeBlocked;
+        return Color.white;
     }
 
     private void DrawCompactTree(Rect bounds, PlanPreviewState state, bool bookmark)
@@ -120,9 +130,7 @@ internal sealed partial class NeiWindow
                     hover = RecipeListLayout.VisibleHit(frame.Contains(local) ? frame : fold, viewport, viewport.position);
                 var n = nodes[i];
                 bool request = n.Role == PlanPreviewModel.Kind.Request;
-                Color32 ink = i == focus ? TreeCurrentMatch : state.Highlight[i] ? TreeMatch : n.Alert == BookmarkSlotAlert.Missing ? TreeMissing :
-                    n.HasMissing ? TreeBlocked : request ? TreeRequest : TreeTask;
-                NeiSkin.TreeFrame(frame, request ? "plan_tree_request" : "plan_tree_task", ink);
+                NeiSkin.TreeFrame(frame, request ? "plan_tree_request" : "plan_tree_task", TreeFrameTint(n, state.Highlight[i], i == focus));
                 Vector2 at = canvas.ToLocal(canvas.Positions[i]);
                 var icon = new Rect(at.x, at.y, PlanTreeCanvas.Icon * z, PlanTreeCanvas.Icon * z);
                 var card = state.Nodes[i];

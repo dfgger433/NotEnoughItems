@@ -42,6 +42,7 @@ internal static class ResourcePackTests
               "button_disabled":{"texture":"notenoughitems:textures/gui/safe.png","srcRect":[2147483647,0,200,20]},
               "search_field":{"texture":"notenoughitems:textures/gui/safe.png","srcRect":[0,0,128,12.0]},
               "order_scroll_thumb":{"texture":"notenoughitems:textures/gui/test/track.png","srcRect":[0,0,12,15]},
+              "plan_tree_request":{"texture":"notenoughitems:textures/gui/test/tree.png","srcRect":[4,3,24,24]},
               "invented":{"texture":"notenoughitems:textures/gui/safe.png","srcRect":[0,0,1,1]}
             }}
             """);
@@ -62,6 +63,15 @@ internal static class ResourcePackTests
         Check(thumb[0].Frame is { ResourcePath: "gui/test/track.png", Width: 12, Height: 15 } &&
             thumb[^1].Embedded && thumb[^1].Frame is { ResourcePath: NeiAssets.OrderTerminal, X: 144, Y: 0, Width: 12, Height: 15 },
             "All terminal-style scrollbars use the same overridable thumb frame, falling back to the terminal atlas.");
+        var request = Sources("plan_tree_request", layout);
+        Check(request[0].Frame is { ResourcePath: "gui/test/tree.png", X: 4, Y: 3 } &&
+            request[1].Frame is { ResourcePath: NeiAssets.ModernityStates, X: 192, Y: 56 } && request[^1].Embedded,
+            "A custom request frame takes priority, then falls back to the actual AE2 tree slot, not a placeholder.");
+        var task = Sources("plan_tree_task", noLayout);
+        Check(task[0].Legacy && task[0].Frame is { ResourcePath: NeiAssets.CraftingTree, X: 24, Y: 0 } &&
+            NeiAssets.CanCrop(task[0], 112, 24) && !NeiAssets.CanCrop(task[0], 48, 24) &&
+            task[1].Frame is { ResourcePath: NeiAssets.ModernityStates, X: 192, Y: 32 },
+            "An older PNG-only pack can still override task nodes without changing the shipped atlas.");
 
         PackFile("my_blue", path, "{invalid");
         var malformed = NeiResourcePacks.ReadLayout(selected, warnings.Add);
@@ -94,6 +104,8 @@ internal static class ResourcePackTests
         var darkPack = NeiResourcePacks.Discover(plugin, warnings.Add).Find("modernity_dark");
         var darkLayout = NeiResourcePacks.ReadLayout(darkPack, warnings.Add);
         foreach (var (name, resource) in new[] { ("recipe_slot", NeiAssets.RecipeSlotTexture), ("order_sort_name", NeiAssets.Ae2States),
+                     ("plan_tree_request", NeiAssets.ModernityStates), ("plan_tree_task", NeiAssets.ModernityStates),
+                     ("plan_tree_folded", NeiAssets.ModernityStates),
                      ("order_sort_rules", NeiAssets.Ae2States), ("order_tool_rail_four", NeiAssets.OrderRail) })
         {
             string expectedPath = System.IO.Path.GetFullPath(PackPath("default", NeiAssets.RelativePath(resource)));
