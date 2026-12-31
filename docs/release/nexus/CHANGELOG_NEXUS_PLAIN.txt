@@ -1,2 +1,2 @@
-Bookmarks reopen on the last page and screen you viewed. Select Reload bookmarks on the Debug tab to read changes from disk without restarting the game. If the file is damaged, NEI keeps your current bookmarks and pauses saving until you repair the file and reload.
-书签会记住上次查看的书签页和页内屏号。在「设置 → 调试」点击「重载书签」即可读取外部修改，无需重启游戏。文件损坏时保留当前书签并暂停写入，修复后再次重载即可恢复保存。
+Spawning an item or group now applies the bookmark's total and per-item weight limits before loading its contents. Initialization no longer resets saved wetness or bottle condition. Together also sends weight limits, decay multipliers and name suffixes to connected players who have loaded the world.
+修复修改书签容器承重后只有预览生效的问题。单件和整组刷取都会先应用总承重与单件上限，再装入内容。初始化不再重置受潮时间和液体容器耐久。Together 联机刷取还会向已加载的客机同步承重、衰减倍率和名称后缀。

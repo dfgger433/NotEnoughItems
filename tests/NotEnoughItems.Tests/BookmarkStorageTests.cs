@@ -205,7 +205,7 @@ internal static class BookmarkStorageTests
         var fields = (JObject)state.GetMethod("CaptureFields", flags)!.Invoke(null, [item, new JObject(), new JObject(), new JArray()])!;
         var container = (Container)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Container));
         var capture = state.GetMethod("CaptureContainerLimits", flags)!;
-        var restore = state.GetMethod("RestorePreviewLimits", flags)!;
+        var restore = state.GetMethod("RestoreContainerLimits", flags)!;
         BookmarkItemData Snapshot() => BookmarkItemData.Parse("item:test", fields.ToString());
         var legacy = Snapshot();
         container.maxWeight = 10.001f;
@@ -237,6 +237,61 @@ internal static class BookmarkStorageTests
         Check(container.maxWeight == 5.001f && container.maxWeightPerItem == 2.001f, "Invalid limits leave preview defaults alone.");
     }
 
+    internal static void EditedSpawnValues()
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var state = Window.Assembly.GetType("NotEnoughItems.BookmarkItemState", true)!;
+        var apply = state.GetMethod("Apply", flags)!.CreateDelegate<Action<Item, JObject, Func<string, Item>?, Func<string, bool>?>>();
+        var start = state.GetMethod("AfterItemStart", flags)!.CreateDelegate<Action<Item>>();
+        var bottleStart = state.GetMethod("AfterBottleStart", flags)!.CreateDelegate<Action<Item>>();
+        static T New<T>() => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
+        var source = New<Item>();
+        source.id = "bag";
+        source.condition = 1f;
+        var fields = (JObject)state.GetMethod("CaptureFields", flags)!.Invoke(null, [source, new JObject(), new JObject(), new JArray()])!;
+        var book = new BookmarkBook();
+        book.Toggle("0", "item:bag", 1, "", data: BookmarkItemData.FromObject("item:bag", fields));
+        var json = JObject.Parse(book.ToJson());
+        var edit = json["entries"]![0]!["itemData"]!;
+        edit["container"] = new JObject { ["maxWeight"] = 30.5, ["maxWeightPerItem"] = 12 };
+        edit["condition"] = .35;
+        edit["wetTime"] = 123;
+        edit["label"] = "edited";
+        var saved = BookmarkBook.FromJson(json.ToString()).Entries.Single().ActiveData(true)!;
+        foreach (bool? chain in new bool?[] { null, false, true })
+        {
+            var data = chain == null ? saved : CheatPermission.Decode(
+                CheatPermission.Encode([new("bag", 1, false, saved)], chain.Value)!, out _)!.Single().Data!;
+            var spawned = New<Item>();
+            spawned.id = "bag";
+            var bag = New<Container>();
+            bag.maxWeight = 5; bag.maxWeightPerItem = 2;
+            typeof(Item).GetField("cont", Instance | BindingFlags.Public)!.SetValue(spawned, bag);
+            apply(spawned, data.Open(), _ => throw new InvalidOperationException(), chain == null ? null : _ => false);
+            Check(bag.maxWeight == 30.5f && bag.maxWeightPerItem == 12 && spawned.condition == .35f && spawned.label == "edited",
+                "Apply edited limits and item fields directly to each offline, Together and group spawn.");
+            spawned.wetTime = -1000; bag.maxWeight = 5; bag.maxWeightPerItem = 2;
+            start(spawned);
+            Check(spawned.wetTime == 123 && bag.maxWeight == 30.5f && bag.maxWeightPerItem == 12,
+                "Initialization cannot reset wetness or edited limits.");
+            spawned.wetTime = 456; bag.maxWeight = 1;
+            start(spawned);
+            Check(spawned.wetTime == 456 && bag.maxWeight == 1, "Do not pin gameplay state after Start.");
+        }
+
+        var bottle = New<Item>();
+        bottle.condition = .35f;
+        fields["components"]!["WaterContainerItem:0"] = new JObject { ["stack"] = new JArray() };
+        state.GetMethod("PrepareSpawn", flags)!.Invoke(null, [bottle, fields]);
+        bottle.condition = 0;
+        bottleStart(bottle);
+        Check(bottle.condition == .35f, "Starting the bottle before Item.Start still restores the saved condition.");
+        bottle.condition = .8f;
+        start(bottle);
+        bottleStart(bottle);
+        Check(bottle.condition == .8f, "Later changes to the liquid level must take effect normally.");
+    }
+
     internal static void LegacyContainerPreview(BookmarkItemData saved)
     {
         var book = new BookmarkBook();
@@ -248,7 +303,7 @@ internal static class BookmarkStorageTests
         const string key = "uid:gravbag|#955600";
         var upgrades = new Dictionary<string, int> { [key] = 1, ["uid:other|#955600"] = 3, ["123|gravbag|S:0"] = 5 };
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
-        var restore = Window.Assembly.GetType("NotEnoughItems.BookmarkItemState", true)!.GetMethod("RestorePreviewLimits", flags)!;
+        var restore = Window.Assembly.GetType("NotEnoughItems.BookmarkItemState", true)!.GetMethod("RestoreContainerLimits", flags)!;
         Action Preview(ContainerProperties? custom = null)
         {
             container.maxWeight = 5.001f;

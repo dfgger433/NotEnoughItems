@@ -404,6 +404,7 @@ public sealed class Plugin : BaseUnityPlugin
         ApplyDebugLogging();
         _harmony = new Harmony(Guid);
         InstallVisibilityPatch(_harmony);
+        BookmarkItemState.Install(_harmony);
         RegisterOptions();
         _enabled.SettingChanged += OnVisibilityChanged;
         MirrorVisibility();

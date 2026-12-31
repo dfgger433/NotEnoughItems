@@ -14,7 +14,7 @@ internal static class BookmarkContainerPreview
     internal static Action? Bind(Container target, JObject snapshot)
     {
         // Captured values already include all upgrades and the native comparison allowance.
-        var saved = BookmarkItemState.RestorePreviewLimits(target, snapshot);
+        var saved = BookmarkItemState.RestoreContainerLimits(target, snapshot);
         if (saved.Weight.HasValue && saved.PerItem.HasValue) return null;
         string id = (string)snapshot["id"]!;
         var custom = Item.GlobalItems?.TryGetValue(id, out var info) == true ? (info as CustomItemInfo)?.Container : null;

@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using CUCoreLib.Registries;
 using CUCoreLib.Saving;
+using HarmonyLib;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -78,8 +80,7 @@ internal static class BookmarkItemState
         ["nameAppend"] = item.nameAppend, ["components"] = components, ["providers"] = providers, ["contents"] = contents
     };
 
-    // Container isn't a save component. Keep its effective limits outside component state:
-    // they describe the tooltip, not the rules used to load items into a spawned container.
+    // Container isn't a save component. Its effective limits already include Awake's allowance.
     internal static void CaptureContainerLimits(Container container, JObject snapshot)
     {
         var limits = new JObject();
@@ -88,18 +89,69 @@ internal static class BookmarkItemState
         snapshot["container"] = limits;
     }
 
-    internal static (float? Weight, float? PerItem) RestorePreviewLimits(Container container, JObject snapshot)
+    internal static (float? Weight, float? PerItem) RestoreContainerLimits(Container container, JObject snapshot)
     {
         static float? Limit(JToken? value) =>
             value?.Type is JTokenType.Integer or JTokenType.Float && (double)value is >= 0 and <= float.MaxValue
                 ? (float)value : null;
 
         var limits = snapshot["container"] as JObject;
-        var weight = Limit(limits?["maxWeight"]);
-        var perItem = Limit(limits?["maxWeightPerItem"]);
-        if (weight.HasValue) container.maxWeight = weight.Value;
-        if (perItem.HasValue) container.maxWeightPerItem = perItem.Value;
-        return (weight, perItem);
+        var saved = (Limit(limits?["maxWeight"]), Limit(limits?["maxWeightPerItem"]));
+        ApplyLimits(container, saved);
+        return saved;
+    }
+
+    internal static void ApplyLimits(Container container, (float? Weight, float? PerItem) saved)
+    {
+        if (saved.Weight is float weight) container.maxWeight = weight;
+        if (saved.PerItem is float perItem) container.maxWeightPerItem = perItem;
+    }
+
+    // Start runs after spawning, in either component order. Keep only the scalars that
+    // initialization can overwrite; failed deliveries may be destroyed before Start.
+    private sealed class SpawnValues(Item item, (float? Weight, float? PerItem) limits)
+    {
+        internal readonly float WetTime = item.wetTime, Condition = item.condition;
+        internal readonly (float? Weight, float? PerItem) Limits = limits;
+    }
+    private static readonly ConditionalWeakTable<Item, SpawnValues> StartingItems = new();
+    private static readonly ConditionalWeakTable<Item, SpawnValues> StartingBottles = new();
+
+    internal static (float? Weight, float? PerItem) SpawnLimits(Item item) =>
+        StartingItems.TryGetValue(item, out var saved) ? saved.Limits : default;
+
+    private static void PrepareSpawn(Item item, JObject data)
+    {
+        // Both CanHoldItem and LoadItem read these limits. Set them before the first
+        // child, on the spawned instance only, including nested and empty containers.
+        var limits = item.container is { } container ? RestoreContainerLimits(container, data) : default;
+        var values = new SpawnValues(item, limits);
+        StartingItems.Add(item, values);
+        if (data["components"]!["WaterContainerItem:0"] != null) StartingBottles.Add(item, values);
+    }
+
+    internal static void Install(Harmony harmony)
+    {
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(Item), "Start"),
+            postfix: new HarmonyMethod(typeof(BookmarkItemState), nameof(AfterItemStart)) { priority = Priority.Last });
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(WaterContainerItem), "Start"),
+            postfix: new HarmonyMethod(typeof(BookmarkItemState), nameof(AfterBottleStart)) { priority = Priority.Last });
+    }
+
+    private static void AfterItemStart(Item __instance)
+    {
+        if (!StartingItems.TryGetValue(__instance, out var saved)) return;
+        StartingItems.Remove(__instance);
+        __instance.wetTime = saved.WetTime;
+        if (__instance.container is { } container) ApplyLimits(container, saved.Limits);
+    }
+
+    private static void AfterBottleStart(Item ___item)
+    {
+        if (___item is null || !StartingBottles.TryGetValue(___item, out var saved)) return;
+        StartingBottles.Remove(___item);
+        // SetCondition would drain the already restored liquid stack.
+        ___item.condition = saved.Condition;
     }
 
     internal static void RestoreFields(Item item, JObject data)
@@ -168,18 +220,28 @@ internal static class BookmarkItemState
         else
         {
             RestoreFields(item, data);
-            var serializer = Serializer();
-            foreach (var (key, component) in Components(item))
+            if (components.HasValues)
             {
-                if (components[key] is not JObject state) continue;
-                if (createChild == null && component.GetType().Assembly != typeof(Item).Assembly) continue;
-                using var reader = state.CreateReader();
-                serializer.Populate(reader, component);
+                var serializer = Serializer();
+                foreach (var (key, component) in Components(item))
+                {
+                    if (components[key] is not JObject state) continue;
+                    if (createChild == null && component.GetType().Assembly != typeof(Item).Assembly) continue;
+                    using var reader = state.CreateReader();
+                    serializer.Populate(reader, component);
+                }
             }
         }
         // Inactive tooltip previews must not run mod callbacks or spawn real children.
         if (createChild == null) return;
-        foreach (JObject child in (JArray)data["contents"]!)
+        PrepareSpawn(item, data);
+        if (data["contents"] is JArray { Count: > 0 } contents) LoadContents(item, contents, createChild, networkLiquid);
+        if (networkLiquid == null && data["providers"] is JObject { Count: > 0 } saved) RestoreProviders(item, saved);
+    }
+
+    private static void LoadContents(Item item, JArray contents, Func<string, Item> createChild, Func<string, bool>? networkLiquid)
+    {
+        foreach (JObject child in contents)
         {
             if (!item.container) throw new InvalidDataException("Missing container.");
             var nested = createChild((string)child["id"]!);
@@ -196,7 +258,11 @@ internal static class BookmarkItemState
                 throw;
             }
         }
-        if (networkLiquid != null || data["providers"] is not JObject { Count: > 0 } saved || Providers is not { } providers) return;
+    }
+
+    private static void RestoreProviders(Item item, JObject saved)
+    {
+        if (Providers is not { } providers) return;
         var camera = PlayerCamera.main;
         var context = (SaveRestoreContext)Activator.CreateInstance(typeof(SaveRestoreContext), Internal | BindingFlags.Instance,
             null, new object[] { camera.body, camera, WorldGeneration.world }, null)!;

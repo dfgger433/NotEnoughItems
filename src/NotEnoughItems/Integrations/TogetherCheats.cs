@@ -17,6 +17,7 @@ internal static class TogetherCheats
     private const float QueryInterval = 5f, PermissionLifetime = 12f;
     private static readonly NeiCheatGrants<object> Grants = new();
     private static TogetherCheatApi? _api;
+    private static TogetherBookmarkSync? _bookmarks;
     private static bool _attempted, _consoleHook, _loggedFailure;
     private static bool _active;
     private static ManualLogSource? _log;
@@ -42,6 +43,13 @@ internal static class TogetherCheats
                 var api = new TogetherCheatApi(instance.GetType().Assembly);
                 api.Register(Method(nameof(ReceiveRequest)), Method(nameof(ReceivePermission)), Method(nameof(ForgetPlayer)));
                 _api = api;
+                try
+                {
+                    var bookmarks = new TogetherBookmarkSync(instance.GetType().Assembly);
+                    api.RegisterNotice(TogetherBookmarkSync.Channel, Method(nameof(ReceiveBookmark)));
+                    _bookmarks = bookmarks;
+                }
+                catch (Exception error) { log.LogWarning("NEI bookmark sync unavailable: " + error.GetBaseException().Message); }
             }
             catch (Exception error) { Warn(error); }
         }
@@ -51,6 +59,7 @@ internal static class TogetherCheats
         {
             RefreshSession(activeApi);
             if (_transport == null) return;
+            if (!_server) _bookmarks?.ApplyPending();
             if (_server)
             {
                 if (!_consoleHook)
@@ -122,6 +131,7 @@ internal static class TogetherCheats
         if (transport != null) NeiActions.Enabled = false;
         else NeiActions.DisableMultiplayerCheats();
         Grants.SetTransport(server ? transport : null);
+        _bookmarks?.Clear();
         if (transport == null || !server || !ReferenceEquals(transport, _transport)) UnregisterCommand();
         _transport = transport;
         _server = server;
@@ -147,6 +157,14 @@ internal static class TogetherCheats
     }
 
     private static void ForgetPlayer(object player) => Grants.Change(player, add: false);
+
+    private static void ReceiveBookmark(object reader)
+    {
+        if (!_active || _api is not { } api || _bookmarks == null) return;
+        RefreshSession(api);
+        if (!_server && _transport != null && api.Read(reader, TogetherBookmarkSync.MaxBytes) is { } packet)
+            _bookmarks.Receive(packet);
+    }
 
     private static void ReceivePermission(object reader)
     {
@@ -227,8 +245,12 @@ internal static class TogetherCheats
     private static bool RegisterContents(TogetherCheatApi api, GameObject instance, bool nested)
     {
         // Register the owner before its slots. Together's Ensure operation is idempotent.
-        if (!api.RegisterWorldItem(instance)) return false;
-        if (!nested || !instance.TryGetComponent<Item>(out var item) || !item.container) return true;
+        if (api.RegisterWorldItem(instance) is not { } sync) return false;
+        if (!nested || !instance.TryGetComponent<Item>(out var item)) return true;
+        // A notice failure must not undo an already registered world item.
+        try { _bookmarks?.Send(api, sync, item); }
+        catch (Exception error) { _log?.LogWarning("NEI bookmark notice failed: " + error.GetBaseException().Message); }
+        if (!item.container) return true;
         foreach (Transform child in item.container.transform)
             if (child.TryGetComponent<Item>(out var content) && !RegisterContents(api, content.gameObject, true)) return false;
         return true;
@@ -326,6 +348,7 @@ internal static class TogetherCheats
         NeiActions.DisableMultiplayerCheats();
         UnregisterCommand();
         Grants.SetTransport(null);
+        _bookmarks?.Clear();
         _transport = _localPlayer = null;
         _permissionUntil = _nextQuery = 0;
         _server = false;

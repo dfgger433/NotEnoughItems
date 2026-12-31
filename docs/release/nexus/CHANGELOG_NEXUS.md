@@ -4,6 +4,16 @@
 
 ---
 
+## 0.17.1
+
+### English
+
+- Spawning an item or group now applies the bookmark's total and per-item weight limits before loading its contents. Initialization no longer resets saved wetness or bottle condition. Together also sends weight limits, decay multipliers and name suffixes to connected players who have loaded the world.
+
+### 中文
+
+- 修复修改书签容器承重后只有预览生效的问题。单件和整组刷取都会先应用总承重与单件上限，再装入内容。初始化不再重置受潮时间和液体容器耐久。Together 联机刷取还会向已加载的客机同步承重、衰减倍率和名称后缀。
+
 ## 0.17.0
 
 ### English

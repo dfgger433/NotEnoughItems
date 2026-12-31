@@ -122,6 +122,35 @@ internal static class TogetherCheatSmoke
             throw new InvalidOperationException("NEI needs its own spawn channel and the liquid sync map, not Together spawn or pickup.");
         if (apiType.GetProperty("CanRegisterWorldItem", Instance)!.GetValue(api) is not true)
             throw new InvalidOperationException("The installed Together must bind server-side world registration for guest deliveries.");
+        var sync = nei.GetType("NotEnoughItems.TogetherBookmarkSync", true)!;
+        _ = Activator.CreateInstance(sync, Instance, binder: null, [together], culture: null);
+        var receiver = (MethodInfo)apiType.GetField("_registerClient", Instance)!.GetValue(api)!;
+        _ = bridge.GetMethod("ReceiveBookmark", Static)!.CreateDelegate(receiver.GetParameters()[1].ParameterType);
+    }
+
+    internal static void BookmarkNotice()
+    {
+        var sync = typeof(Catalog).Assembly.GetType("NotEnoughItems.TogetherBookmarkSync", true)!;
+        var encode = sync.GetMethod("Encode", Static)!.CreateDelegate<Func<ushort, byte, Item, (float?, float?), byte[]>>();
+        var decode = sync.GetMethod("Decode", Static)!.CreateDelegate<Func<byte[], object?>>();
+        var host = (Item)RuntimeHelpers.GetUninitializedObject(typeof(Item));
+        host.id = "bag"; host.nameAppend = "（测试）"; host.decayMultiplier = .75f;
+        var client = (Item)RuntimeHelpers.GetUninitializedObject(typeof(Item));
+        var bag = (Container)RuntimeHelpers.GetUninitializedObject(typeof(Container));
+        bag.maxWeight = 4; bag.maxWeightPerItem = 2;
+        typeof(Item).GetField("cont", Instance | BindingFlags.Public)!.SetValue(client, bag);
+        var packet = encode(60001, 4, host, (18.25f, null));
+        var notice = decode(packet)!;
+        var apply = notice.GetType().GetMethod("Apply", Instance)!.CreateDelegate<Func<byte, Item, bool>>(notice);
+        if (notice.GetType().GetField("Id", Instance)!.GetValue(notice) is not (ushort)60001 || apply(4, client))
+            throw new InvalidOperationException("Never match a different resource by network ID alone.");
+        client.id = host.id;
+        if (apply(3, client) || bag.maxWeight != 4 || !apply(4, client) || bag.maxWeight != 18.25f ||
+            bag.maxWeightPerItem != 2 || client.nameAppend != host.nameAppend || client.decayMultiplier != .75f)
+            throw new InvalidOperationException("Only the matching entity generation receives the supplied instance fields.");
+        if (decode(packet[..^1]) != null || decode([.. packet, 0]) != null || decode(encode(1, 2, host, (-2, 2))) != null ||
+            decode(encode(1, 2, host, (0, float.PositiveInfinity))) != null)
+            throw new InvalidOperationException("Reject malformed notices and invalid container limits.");
     }
 
     internal static void GuestDelivery()
