@@ -78,7 +78,7 @@
   "order.pattern_inputs": "每批投入",
   "order.pattern_outputs": "每批产出",
   "order.pattern_target": "样板目标：每批共 {0}",
-  "order.pattern_flow": "左侧为材料，右侧为产物。两侧可分别滚动。",
+  "order.pattern_flow": "左侧滚动查看材料，右侧单排显示产物。产物较多时可用下方箭头翻页。",
   "order.pattern_raw": "基础原料总量（展开样板）",
   "order.no_available_patterns": "没有可下单的样板。",
   "order.next": "下一页",

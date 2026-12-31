@@ -302,6 +302,18 @@ internal static class NeiSkin
             selected ? styles.ButtonSelected : styles.Button, styles.ButtonDisabled);
     }
 
+    internal static bool TerminalButton(Rect rect, string text, float unit)
+    {
+        bool clicked = HandleButtonEvent(rect, enabled: true, out var state);
+        var face = state.Face(rect);
+        if (!CanPaint(face)) return clicked;
+        var style = state.Enabled ? Styles.Button : Styles.ButtonDisabled;
+        DrawButtonFrame(face, style, hovered: state.Hovered);
+        var ink = state.Hovered ? style.hover.textColor : style.normal.textColor;
+        OrderTerminalSkin.FittedCaption(OrderTerminalSkin.Pad(face, unit), text, 7 * unit, ink);
+        return clicked;
+    }
+
     /// <summary>Draws an icon action with the same input and visual state as a text button.</summary>
     internal static bool IconButton(Rect rect, string icon, string tooltip, bool enabled = true, bool selected = false, bool backed = false,
         float maxIconSize = float.PositiveInfinity, bool enlargeIcon = false, Rect? inputClip = null)
@@ -463,11 +475,23 @@ internal static class NeiSkin
         styles.LabelContent.text = text;
         Paint(styles.CheckboxLabel, rect, styles.LabelContent);
         var indicator = new Rect(rect.x + 3f, rect.y + 1f, styles.CheckboxLabel.padding.left - 6f, rect.height - 2f);
-        if (CropFrame(ModernityFrames.CheckboxFace(on, state.Hovered)) is { } texture)
+        PaintSwitch(indicator, on, state.Hovered);
+        return clicked;
+    }
+
+    internal static bool PatternSwitch(PatternTerminalLayout layout, bool on)
+    {
+        bool clicked = HandleButtonEvent(layout.Manual, enabled: true, out var state);
+        if (CanPaint(layout.Switch)) PaintSwitch(layout.Switch, on, state.Hovered);
+        return clicked;
+    }
+
+    private static void PaintSwitch(Rect indicator, bool on, bool hovered)
+    {
+        if (CropFrame(ModernityFrames.CheckboxFace(on, hovered)) is { } texture)
             DrawButtonSprite(indicator, texture, float.PositiveInfinity, enlarge: true, GUI.enabled ? Color.white : IconDisabledTint);
         else
             Label(indicator, on ? "✓" : "–", TextAnchor.MiddleCenter);
-        return clicked;
     }
 
     private const float SpawnChoiceInset = 24f, SpawnChoiceTitleHeight = 20f;
@@ -649,6 +673,15 @@ internal static class NeiSkin
     }
 
     internal static void OrderTerminalFrame(Rect rect, string name) => TreeFrame(rect, name, Color.white);
+
+    // Keep existing packs' 141-wide bands, but sample the two banks independently.
+    internal static void PatternStrip(Rect rect, string name, int sourceX, float bottom = 0, float height = 1)
+    {
+        if (!CanPaint(rect) || CropFrame(name) is not { } texture) return;
+        const float width = PatternTerminalLayout.Columns * PatternTerminalLayout.CellSize;
+        var uv = new Rect(sourceX / 141f, bottom, width / 141f, height);
+        GUI.DrawTextureWithTexCoords(rect, texture, uv);
+    }
 
     internal static void PlanViewIcon(Rect hit, string name)
     {

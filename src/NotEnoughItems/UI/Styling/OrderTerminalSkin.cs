@@ -36,8 +36,14 @@ internal readonly struct OrderTerminalSkin(bool dark)
     {
         if (Event.current.type != EventType.Repaint) return;
         for (int row = 0; row < layout.Rows; row++)
-            NeiSkin.OrderTerminalFrame(layout.Band(row), row == 0 ? "pattern_row_first" :
-                row == layout.Rows - 1 ? "pattern_row_last" : "pattern_row");
+            NeiSkin.PatternStrip(layout.InputBand(row), row == 0 ? "pattern_row_first" :
+                row == layout.Rows - 1 ? "pattern_row_last" : "pattern_row", PatternTerminalLayout.InputX);
+        // Join the first row's top rim and the last row's bottom rim into one closed row.
+        var half = layout.Outputs;
+        half.height /= 2;
+        NeiSkin.PatternStrip(half, "pattern_row_first", PatternTerminalLayout.OutputX, .5f, .5f);
+        half.y += half.height;
+        NeiSkin.PatternStrip(half, "pattern_row_last", PatternTerminalLayout.OutputX, 0, .5f);
         NeiSkin.OrderTerminalFrame(layout.Arrow, "recipe_arrow");
     }
 
@@ -82,6 +88,22 @@ internal readonly struct OrderTerminalSkin(bool dark)
         var style = Label(fontSize, centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, Ink, bold);
         style.wordWrap = wrap;
         GUI.Label(rect, text, style);
+    }
+
+    internal void FittedCaption(Rect rect, string text, float fontSize) => FittedCaption(rect, text, fontSize, Ink);
+
+    internal static void FittedCaption(Rect rect, string text, float fontSize, Color ink)
+    {
+        if (Event.current.type != EventType.Repaint || rect.width <= 0 || rect.height <= 0) return;
+        var style = Label(fontSize, TextAnchor.MiddleCenter, ink, bold: false);
+        Content.text = text;
+        while (style.fontSize > 1)
+        {
+            var size = style.CalcSize(Content);
+            if (size.x <= rect.width && size.y <= rect.height) break;
+            style.fontSize--;
+        }
+        style.Draw(rect, Content, false, false, false, false);
     }
 
     internal void ReportGrid(Rect area, PlanMaterialLayout layout, float scroll)

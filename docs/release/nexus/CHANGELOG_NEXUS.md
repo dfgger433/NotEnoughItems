@@ -4,6 +4,18 @@
 
 ---
 
+## 0.17.2
+
+### English
+
+- Only the inputs scroll in pattern details. Outputs stay in a single row of three slots. Use the arrows below to see more outputs.
+- Fixed clipped action labels and missing Manual text at some UI scales.
+
+### 中文
+
+- 查看样板时只保留左侧材料滚动条。右侧产物固定显示一排，每页三格，超过三项可用下方箭头翻页。
+- 修复部分界面缩放比例下「仅手动」文字被开关挤掉、操作按钮文字显示不全的问题。
+
 ## 0.17.1
 
 ### English

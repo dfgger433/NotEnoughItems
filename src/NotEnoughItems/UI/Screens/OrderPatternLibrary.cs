@@ -226,7 +226,8 @@ internal sealed partial class NeiWindow
                 if (manage)
                 {
                     _managedPattern = row.OutputId;
-                    _inputGrid = _outputGrid = default;
+                    _inputGrid = default;
+                    _patternOutputPage = 0;
                 }
                 else OpenOrderAmount(row.OutputId, "library");
                 return;
@@ -287,7 +288,8 @@ internal sealed partial class NeiWindow
     private Recipe? _materialRecipe;
     private PatternMaterial[] _directMaterials = Array.Empty<PatternMaterial>();
     private PatternMaterials? _patternMaterials;
-    private PatternGridScroll _inputGrid, _outputGrid;
+    private PatternGridScroll _inputGrid;
+    private int _patternOutputPage;
 
     private PatternMaterial[] DirectMaterials(Recipe recipe)
     {
@@ -387,12 +389,12 @@ internal sealed partial class NeiWindow
         if (_confirmPatternDelete)
         {
             TerminalSkin.Caption(body, L("order.confirm_delete", row.DisplayName), 6 * u, centered: true, wrap: true);
-            if (NeiSkin.Button(new Rect(actions.x, actions.y, half, actions.height), L("bookmark.page.cancel_delete")))
+            if (NeiSkin.TerminalButton(new Rect(actions.x, actions.y, half, actions.height), L("bookmark.page.cancel_delete"), u))
             {
                 _confirmPatternDelete = false;
                 TracePatternAction("delete", "cancelled", id, row.Pattern.RecipeId, row.Pattern.Source);
             }
-            if (NeiSkin.Button(new Rect(actions.xMax - half, actions.y, half, actions.height), L("bookmark.page.delete_confirm")))
+            if (NeiSkin.TerminalButton(new Rect(actions.xMax - half, actions.y, half, actions.height), L("bookmark.page.delete_confirm"), u))
             {
                 _confirmPatternDelete = false;
                 bool deleted = _orderPatterns.TryDelete(id, out string error);
@@ -412,10 +414,9 @@ internal sealed partial class NeiWindow
             TerminalSkin.Caption(diagram, details, 6 * u, centered: true, wrap: true);
             if (diagram.Contains(Event.current.mousePosition)) Tip(row.DisplayName, details);
         }
-        float buttonWidth = (actions.width - 2 * gap) * .29f;
-        var manual = Rect.MinMaxRect(actions.x + buttonWidth + gap, actions.y, actions.xMax - buttonWidth - gap, actions.yMax);
-        if (manual.Contains(Event.current.mousePosition)) Tip(L("order.manual_only"), L("order.manual_hint"));
-        if (NeiSkin.Checkbox(manual, L("order.manual_toggle"), row.Pattern.ManualOnly))
+        if (layout.Manual.Contains(Event.current.mousePosition)) Tip(L("order.manual_only"), L("order.manual_hint"));
+        TerminalSkin.FittedCaption(layout.ManualLabel, L("order.manual_toggle"), 7 * u);
+        if (NeiSkin.PatternSwitch(layout, row.Pattern.ManualOnly))
         {
             bool enabled = !row.Pattern.ManualOnly;
             bool saved = _orderPatterns.TrySetManualOnly(id, enabled, out string error);
@@ -423,12 +424,12 @@ internal sealed partial class NeiWindow
             if (!saved) DisplayStatus(L("order.write_failed", error));
             return;
         }
-        if (NeiSkin.Button(new Rect(actions.x, actions.y, buttonWidth, actions.height), L("order.delete")))
+        if (NeiSkin.TerminalButton(layout.Delete, L("order.delete"), u))
         {
             _confirmPatternDelete = true;
             TracePatternAction("delete", "confirm", id, row.Pattern.RecipeId, row.Pattern.Source);
         }
-        if (NeiSkin.Button(new Rect(actions.xMax - buttonWidth, actions.y, buttonWidth, actions.height), L("order.change_recipe")))
+        if (NeiSkin.TerminalButton(layout.Recipes, L("order.change_recipe"), u))
         {
             bool choose = _catalog.GetRecipesProducing(id).Count != 0;
             TracePatternAction("replace", choose ? "choose_recipe" : "no_producer", id, row.Pattern.RecipeId, row.Pattern.Source);
@@ -443,13 +444,25 @@ internal sealed partial class NeiWindow
         if (_patternMaterials == null || !_patternMaterials.Matches(_catalog, _orderPatterns, recipe, row.OutputId))
         {
             _patternMaterials = new PatternMaterials(_catalog, _orderPatterns, recipe, row.OutputId);
-            _inputGrid = _outputGrid = default;
+            _inputGrid = default;
+            _patternOutputPage = 0;
         }
         var bill = _patternMaterials;
         OrderTerminalSkin.PatternGrid(layout);
         if (layout.Arrow.Contains(Event.current.mousePosition)) Tip(recipe.Name, L("order.pattern_flow"));
-        DrawPatternBank(layout, recipe, bill, false, ref _inputGrid);
-        DrawPatternBank(layout, recipe, bill, true, ref _outputGrid);
+        DrawPatternInputScroll(layout, bill.Inputs.Length);
+        int pages = PatternTerminalLayout.OutputPages(bill.OutputIndices.Length);
+        if (pages > 1)
+        {
+            if (NeiSkin.IconButton(layout.Previous, "previous", L("catalog.previous_page"), maxIconSize: 9 * layout.Unit, enlargeIcon: true))
+                _patternOutputPage = Wrap(_patternOutputPage - 1, pages);
+            if (NeiSkin.IconButton(layout.Next, "next", L("catalog.next_page"), maxIconSize: 9 * layout.Unit, enlargeIcon: true))
+                _patternOutputPage = Wrap(_patternOutputPage + 1, pages);
+            TerminalSkin.FittedCaption(layout.PageNumber, $"{_patternOutputPage + 1}/{pages}", 6 * layout.Unit);
+        }
+        if (Event.current.type != EventType.Repaint) return;
+        DrawPatternBank(layout, recipe, bill, products: false, _inputGrid.Row, layout.Rows);
+        DrawPatternBank(layout, recipe, bill, products: true, _patternOutputPage, 1);
     }
 
     private struct PatternGridScroll
@@ -459,29 +472,32 @@ internal sealed partial class NeiWindow
         internal bool Dragging;
     }
 
-    private void DrawPatternBank(PatternTerminalLayout layout, Recipe recipe, PatternMaterials bill, bool products,
-        ref PatternGridScroll state)
+    private void DrawPatternInputScroll(PatternTerminalLayout layout, int count)
     {
-        var grid = products ? layout.Outputs : layout.Inputs;
-        int count = products ? bill.OutputIndices.Length : bill.Inputs.Length;
-        var bar = layout.Scrollbar(products, count);
+        var bar = layout.InputScrollbar(count);
         var e = Event.current;
-        float scroll = state.Row * layout.Pitch;
+        float scroll = _inputGrid.Row * layout.Pitch;
         if (bar.Enabled && GUI.enabled && GUIUtility.hotControl == 0 && e.type == EventType.ScrollWheel &&
-            e.delta.y != 0 && (grid.Contains(e.mousePosition) || bar.Hit.Contains(e.mousePosition)))
+            e.delta.y != 0 && (layout.Inputs.Contains(e.mousePosition) || bar.Hit.Contains(e.mousePosition)))
         {
             scroll = bar.Wheel(scroll, e.delta.y, layout.Pitch);
             e.Use();
         }
-        scroll = DrawTerminalScrollbar(bar, scroll, ref state.Dragging, ref state.Grab);
-        state.Row = Mathf.RoundToInt(scroll / layout.Pitch);
-        if (e.type != EventType.Repaint) return;
-        int first = state.Row * PatternTerminalLayout.Columns;
-        int visible = Math.Min(count - first, layout.Rows * PatternTerminalLayout.Columns);
+        scroll = DrawTerminalScrollbar(bar, scroll, ref _inputGrid.Dragging, ref _inputGrid.Grab);
+        _inputGrid.Row = Mathf.RoundToInt(scroll / layout.Pitch);
+    }
+
+    private void DrawPatternBank(PatternTerminalLayout layout, Recipe recipe, PatternMaterials bill, bool products,
+        int firstRow, int rows)
+    {
+        var e = Event.current;
+        int count = products ? bill.OutputIndices.Length : bill.Inputs.Length;
+        int first = firstRow * PatternTerminalLayout.Columns;
+        int visible = Math.Min(count - first, rows * PatternTerminalLayout.Columns);
         for (int n = 0; n < visible; n++)
         {
             int i = first + n;
-            var cell = layout.Cell(grid, n);
+            var cell = products ? layout.OutputCell(n) : layout.InputCell(n);
             var material = products ? null : bill.Inputs[i];
             var input = material?.Input;
             int index = material?.Index ?? bill.OutputIndices[i];

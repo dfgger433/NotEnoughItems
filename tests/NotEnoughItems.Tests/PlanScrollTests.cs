@@ -72,26 +72,44 @@ internal static class PlanScrollTests
 
     private static void PatternGrids()
     {
+        foreach (var (count, pages) in new[] { (0, 1), (1, 1), (3, 1), (4, 2), (6, 2), (7, 3), (101, 34) })
+            if (PatternTerminalLayout.OutputPages(count) != pages)
+                throw new InvalidOperationException($"Expected {pages} output pages for {count} products.");
+
         foreach (var size in Enum.GetValues<OrderTerminalSize>())
-        foreach (var (width, height, scale) in new[] { (160, 96, 1f), (1280, 720, 2f), (1920, 1080, 1.25f) })
+        foreach (var (width, height, scale) in new[] { (160, 96, 1f), (640, 360, 2f), (1280, 720, 2f), (1920, 1080, 1.25f) })
         {
             var face = new OrderTerminalLayout(width, height, scale, size);
             var layout = new PatternTerminalLayout(face);
             int capacity = layout.Rows * PatternTerminalLayout.Columns;
-            var left = layout.Scrollbar(false, capacity + 1);
-            var right = layout.Scrollbar(true, capacity + 8);
+            var left = layout.InputScrollbar(capacity + 1);
             if (layout.Rows < 3 || layout.Inputs.yMin < face.Grid.yMin || layout.Actions.yMax > face.Grid.yMax ||
                 left.Hit.xMin < face.Board.xMin || left.Hit.xMax > layout.Inputs.xMin ||
-                right.Hit.xMin < layout.Outputs.xMax || right.Hit.xMax > face.Board.xMax ||
-                layout.Inputs.yMax >= layout.Actions.yMin || layout.Scrollbar(false, 0).Enabled || layout.Scrollbar(true, capacity).Enabled)
-                throw new InvalidOperationException("Both banks must fit the terminal with separate tracks and unobstructed actions.");
-            Near(layout.Arrow.x, layout.Inputs.xMax); Near(layout.Arrow.xMax, layout.Outputs.x);
-            Near(layout.Cell(layout.Inputs, 0).x, face.Board.x + 17 * face.Unit);
-            Near(layout.Cell(layout.Outputs, capacity - 1).xMax, face.Board.x + 124 * face.Unit);
-            Near(layout.Cell(layout.Inputs, capacity - 1).yMax, layout.Band(layout.Rows - 1).yMax);
-            Near(left.MaxScroll, layout.Pitch); Near(right.MaxScroll, layout.Pitch * 3);
+                layout.Inputs.yMax >= layout.Actions.yMin || layout.InputScrollbar(0).Enabled || layout.InputScrollbar(capacity).Enabled)
+                throw new InvalidOperationException("Only the input grid scrolls, with its track clear of the action row.");
+            Near(left.MaxScroll, layout.Pitch);
             Near(left.Wheel(0, 1, layout.Pitch), layout.Pitch);
-            Near(right.ScrollAt(right.Thumb(right.MaxScroll).y), layout.Pitch * 3);
+            Near(left.ScrollAt(left.Thumb(left.MaxScroll).y), layout.Pitch);
+            Near(layout.InputCell(0).x, face.Board.x + 17 * face.Unit);
+            Near(layout.InputCell(capacity - 1).yMax, layout.InputBand(layout.Rows - 1).yMax);
+            Near(layout.InputBand(0).xMax, layout.Inputs.xMax);
+            Near(layout.Arrow.x, layout.Inputs.xMax); Near(layout.Arrow.xMax, layout.Outputs.x);
+            Near(layout.Outputs.height, layout.Pitch);
+            Near(layout.Outputs.center.y, layout.Arrow.center.y);
+            Near(layout.OutputCell(2).xMax, face.Board.x + 124 * face.Unit);
+            for (int column = 0; column < PatternTerminalLayout.Columns; column++)
+            {
+                var cell = layout.OutputCell(column);
+                Near(cell.y, layout.Outputs.y); Near(cell.yMax, layout.Outputs.yMax);
+                Near(cell.x, layout.Outputs.x + column * layout.Pitch);
+            }
+            if (layout.Previous.y <= layout.Outputs.yMax || layout.Next.yMax >= layout.Actions.y ||
+                layout.Previous.Overlaps(layout.PageNumber) || layout.Next.Overlaps(layout.PageNumber))
+                throw new InvalidOperationException("Output page controls must fit below the single row, above the actions.");
+            if (layout.Delete.xMax >= layout.Manual.x || layout.Manual.xMax >= layout.Recipes.x ||
+                layout.Switch.xMax >= layout.ManualLabel.x || layout.ManualLabel.xMax > layout.Manual.xMax ||
+                layout.ManualLabel.width < 28 * face.Unit || layout.Recipes.width < 32 * face.Unit)
+                throw new InvalidOperationException("The switch must leave room for Manual and the adjacent recipe button at every scale.");
         }
     }
 

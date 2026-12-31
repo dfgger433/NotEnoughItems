@@ -76,36 +76,48 @@ internal readonly struct OrderTerminalLayout
         Grid.y + visibleIndex / Columns * Pitch, Pitch, Pitch);
 }
 
-/// <summary>Two three-column banks in the 141-texel pattern terminal. The last band holds the actions.</summary>
+/// <summary>Scrollable inputs and one fixed row of outputs in the pattern terminal.</summary>
 internal readonly struct PatternTerminalLayout
 {
     internal const int Columns = 3;
+    internal const int InputX = 17, OutputX = 76, CellSize = 16;
     internal readonly int Rows;
     internal readonly float Unit, Pitch;
     internal readonly Rect Body, Inputs, Outputs, Arrow, Actions;
+    internal readonly Rect Previous, PageNumber, Next, Delete, Manual, Recipes;
+    internal Rect Switch => new(Manual.x + Unit, Manual.y + 2 * Unit, 18 * Unit, 10 * Unit);
+    internal Rect ManualLabel => Rect.MinMaxRect(Switch.xMax + 2 * Unit, Manual.y, Manual.xMax - Unit, Manual.yMax);
 
     internal PatternTerminalLayout(OrderTerminalLayout face)
     {
         Unit = face.Unit;
-        Pitch = 16 * Unit;
+        Pitch = CellSize * Unit;
         Body = new Rect(face.Board.x, face.Grid.y, face.Board.width, face.Grid.height);
         int height = face.Rows * 18;
-        Rows = Math.Max(0, (height - 20) / 16);
-        float top = Body.y + ((height - Rows * 16 - 16) / 2) * Unit;
-        Inputs = new Rect(Body.x + 17 * Unit, top, Columns * Pitch, Rows * Pitch);
-        Outputs = new Rect(Body.x + 76 * Unit, top, Inputs.width, Inputs.height);
+        Rows = Math.Max(0, (height - 20) / CellSize);
+        float top = Body.y + ((height - Rows * CellSize - 18) / 2) * Unit;
+        Inputs = new Rect(Body.x + InputX * Unit, top, Columns * Pitch, Rows * Pitch);
+        Outputs = new Rect(Body.x + OutputX * Unit, Inputs.center.y - Pitch / 2, Inputs.width, Pitch);
         Arrow = new Rect(Inputs.xMax, Inputs.center.y - 5.5f * Unit, 11 * Unit, 11 * Unit);
-        Actions = new Rect(Inputs.x, Body.yMax - 14 * Unit, Outputs.xMax - Inputs.x, 12 * Unit);
+        Previous = new Rect(Outputs.x, Outputs.yMax + 2 * Unit, 12 * Unit, 12 * Unit);
+        Next = new Rect(Outputs.xMax - Previous.width, Previous.y, Previous.width, Previous.height);
+        PageNumber = Rect.MinMaxRect(Previous.xMax, Previous.y, Next.x, Next.yMax);
+        Actions = new Rect(Body.x + 7 * Unit, Body.yMax - 16 * Unit, Body.width - 14 * Unit, 14 * Unit);
+        Delete = new Rect(Actions.x, Actions.y, 34 * Unit, Actions.height);
+        Recipes = new Rect(Actions.xMax - 37 * Unit, Actions.y, 37 * Unit, Actions.height);
+        Manual = Rect.MinMaxRect(Delete.xMax + 2 * Unit, Actions.y, Recipes.x - 2 * Unit, Actions.yMax);
     }
 
-    internal Rect Band(int row) => new(Body.x, Inputs.y + row * Pitch, Body.width, Pitch);
-    internal Rect Cell(Rect grid, int index) => new(grid.x + index % Columns * Pitch,
-        grid.y + index / Columns * Pitch, Pitch, Pitch);
+    internal Rect InputBand(int row) => new(Inputs.x, Inputs.y + row * Pitch, Inputs.width, Pitch);
+    internal Rect InputCell(int index) => new(Inputs.x + index % Columns * Pitch,
+        Inputs.y + index / Columns * Pitch, Pitch, Pitch);
+    internal Rect OutputCell(int column) => new(Outputs.x + column * Pitch, Outputs.y, Pitch, Pitch);
 
-    internal TerminalScrollGeometry Scrollbar(bool products, int count)
+    internal static int OutputPages(int count) => count <= Columns ? 1 : 1 + (count - 1) / Columns;
+
+    internal TerminalScrollGeometry InputScrollbar(int count)
     {
-        var lane = new Rect(products ? Body.xMax - 19 * Unit : Body.x + Unit, Inputs.y,
-            TerminalScrollGeometry.LaneWidth * Unit, Inputs.height);
+        var lane = new Rect(Body.x + Unit, Inputs.y, TerminalScrollGeometry.LaneWidth * Unit, Inputs.height);
         int totalRows = count == 0 ? 0 : 1 + (count - 1) / Columns;
         return new TerminalScrollGeometry(lane, totalRows * Pitch, Unit);
     }
