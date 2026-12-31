@@ -426,7 +426,7 @@ internal sealed partial class NeiWindow
             ItemSlot(new Rect(area.x + i * (side + 2f), area.y, side, side), input.BrowseId, interactive: false, diagram: true,
                 amount: input.MatchesAny ? DiagramAmount(input, null) : Amount(amount, input.IsLiquid), requirementIngredient: input,
                 fallback: input.MatchesAny ? RequirementTitle(input) : null,
-                details: L(input.IsCatalyst ? "recipe.tool_not_consumed" : "recipe.consumed"));
+                details: L(input.IsCatalyst ? "recipe.tool_not_consumed" : "recipe.consumed"), recipeSlot: (recipe, index));
         }
         if (visible < inputs.Length && cells > 0)
         {
@@ -436,7 +436,14 @@ internal sealed partial class NeiWindow
                 Tip(recipe.Name, OrderConditionDetails(conditions));
         }
         NeiSkin.RecipeArrow(arrow);
-        var output = recipe.Outputs.FirstOrDefault(o => SameId(o.BrowseId, id));
-        ItemSlot(outputRect, id, amount: output == null ? null : Amount(output.Amount, output.IsLiquid), diagram: true, interactive: false, output: output);
+        for (int i = 0; i < recipe.Outputs.Count; i++)
+        {
+            var output = recipe.Outputs[i];
+            if (!SameId(output.BrowseId, id)) continue;
+            ItemSlot(outputRect, id, amount: Amount(output.Amount, output.IsLiquid), diagram: true, interactive: false,
+                output: output, recipeSlot: (recipe, i));
+            return;
+        }
+        ItemSlot(outputRect, id, diagram: true, interactive: false);
     }
 }

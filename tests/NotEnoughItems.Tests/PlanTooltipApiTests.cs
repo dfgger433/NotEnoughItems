@@ -16,7 +16,7 @@ internal static class PlanTooltipApiTests
         (string Title, string Details) Hover(string? id = target) =>
             ((string, string))customize.Invoke(null, ["Water", "Base", id, id == null ? 0 : 3,
                 "liquid:water", id == null ? null : "wash", id == null ? "material" : "missing",
-                15.5, 2.5, 3d, 10d, 1d, true])!;
+                15.5, 2.5, 3d, 10d, 1d, true, -1])!;
 
         var calls = new List<string>();
         PlanTooltipContext? recipe = null, order = null;
@@ -55,6 +55,12 @@ internal static class PlanTooltipApiTests
             Check(Hover(null) == ("Water (mL)", "Base\nExtra") && calls.SequenceEqual(["recipe", "broken", "other"]) &&
                 recipe is { Role: "material", TargetId: null, RecipeId: null } && order == null,
                 "Bookmark plans run recipe providers only, in stable order despite replacement, null or exception.");
+            calls.Clear();
+            var slot = ((string, string))customize.Invoke(null, ["Saw", "-5%", null, 0, "item:saw", "cut", "tool",
+                1d, 0d, 0d, 0d, 0d, false, 2])!;
+            Check(slot == ("Saw (mL)", "-5%\nExtra") && order == null &&
+                recipe is { SlotIndex: 2, Role: "tool", RecipeId: "cut", Details: "-5%" },
+                "Recipe tools expose the exact input slot and durability only to recipe providers.");
             calls.Clear();
             Check(Hover() == ("Order", "Check stock") && calls.SequenceEqual(["recipe", "broken", "other", "order"]) &&
                 order is { TargetId: target, TargetQuantity: 3, ItemId: "liquid:water", RecipeId: "wash", Role: "missing",

@@ -54,19 +54,30 @@ internal readonly struct SlotDecoration(string? badge, string? details)
     internal static SlotDecoration For(RecipeIngredient input)
     {
         string? delta = input.IsLiquid ? null : SlotConditionLayout.Delta(input.ConditionDeltaPercent ?? -100f * input.ConditionCost);
-        string? badge = input.Badge ?? delta;
+        string? badge = input.Badge;
+        // Older overlays often supplied the same wear twice: once as a delta and again as a badge.
+        if (!input.IsLiquid && !string.IsNullOrEmpty(badge) && (badge == delta || badge == InputConditions.Caption(input) ||
+            input.MinimumCondition > 0 && badge == SlotConditionLayout.Percent(input.MinimumCondition))) badge = null;
         return new(badge, Append(delta ?? badge, input.TooltipExtra));
     }
 
     internal static SlotDecoration For(RecipeOutput output)
     {
         string? delta = output.IsLiquid ? null : SlotConditionLayout.Delta(output.ConditionDeltaPercent);
-        string? label = delta ?? output.Badge;
+        string? badge = output.Badge;
+        if (!output.IsLiquid && !string.IsNullOrEmpty(badge) && (badge == delta ||
+            output.Condition < 1f && badge == SlotConditionLayout.Percent(output.Condition))) badge = null;
+        string? label = delta ?? badge;
         if (!output.IsLiquid && output.BaseCondition is float start)
         {
             string range = SlotConditionLayout.Percent(start) + " → " + SlotConditionLayout.Percent(output.Condition);
+            if (badge == range)
+            {
+                badge = null;
+                label = delta;
+            }
             label = string.IsNullOrEmpty(label) ? range : range + " (" + label + ")";
         }
-        return new(output.Badge ?? delta, Append(label, output.TooltipExtra));
+        return new(badge, Append(label, output.TooltipExtra));
     }
 }

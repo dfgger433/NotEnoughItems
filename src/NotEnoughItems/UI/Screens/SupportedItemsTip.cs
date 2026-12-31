@@ -19,6 +19,7 @@ internal sealed partial class NeiWindow
         internal readonly Action<CatalogItem>? SelectCandidate = selectCandidate;
         internal readonly CandidateSource Origin = origin;
         internal readonly RecipeIngredient? Ingredient = ingredient;
+        internal (Recipe Recipe, int Index)? RecipeSlot;
         private NativeTooltip.Content _tip = tip;
         private (bool Expanded, bool Id, bool Category) _settings = settings;
         internal NativeTooltip.Content Tooltip((bool Expanded, bool Id, bool Category) current)
@@ -99,12 +100,62 @@ internal sealed partial class NeiWindow
         return NativeTooltip.ForItem(PropertyTitle(property, chinese, showRequirement: true), null, details);
     }
 
+    private string? _planHoverTitle, _drawnPlanTitle;
+
+    // Called inside a clipped list/tree. Keep the window-space hit and the provider's
+    // title; the overlay supplies the ungrouped mouse position after all panels paint.
+    private void PlanHover(Rect hit, string title, string details, CatalogItem? item, RecipeIngredient? ingredient,
+        string? conditionSummary)
+    {
+        // The plan already applied decorations and conditions before calling providers.
+        // Do not regenerate those lines after a provider replaced or cleared the body.
+        if (!string.IsNullOrEmpty(conditionSummary))
+            details = SlotDecoration.Append(details, L("recipe.condition", conditionSummary))!;
+        if (PropertyQuery(ingredient) != null)
+        {
+            if (item is { IsVirtual: true }) item = null;
+            details = SlotDecoration.Append(details, L("recipe.candidates.property_hint", _plugin.RecipeKey))!;
+        }
+        _itemTip = NativeTooltip.ForItem(title, item, details, ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions,
+            _plugin.Chinese, showId: _showTooltipId.Value, showCategory: _showTooltipCategory.Value);
+        _itemTipSource = hit;
+        _planHoverTitle = title;
+    }
+
+    private bool DrawPlanHover(Vector2 pointer, Vector2 guiSize)
+    {
+        if (_planHoverTitle == null && _drawnPlanTitle == null) return false;
+        bool interactive = CanCopyTooltip;
+        var content = _itemTip;
+        var source = _itemTipSource;
+        string? title = _planHoverTitle;
+        if (interactive && _drawnItemTip is { } pinned)
+        {
+            if (_drawnPlanTitle == null) return false; // Keep an ordinary pinned item in front.
+            pointer = pinned.Anchor;
+            if (title == null || content == null || !source.Equals(pinned.Source))
+                (source, title, content) = (pinned.Source, _drawnPlanTitle, pinned.Content);
+        }
+        if (title == null || content is not { } tip) return false;
+
+        var (box, id, category, mod, scroll) = NeiSkin.PlanTooltip(pointer, source, guiSize, title, tip,
+            interactive, interactive ? _itemTipScroll : 0f);
+        if (box.width <= 0f) return false;
+        _drawnPlanTitle = title;
+        _itemTipScroll = interactive ? Math.Min(_itemTipScroll, scroll) : 0f;
+        _drawnItemTip = (tip, pointer, source, box, id, category, mod, scroll);
+        return true;
+    }
+
     private void ItemHover(Rect source, string title, CatalogItem? item, string? details,
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null,
-        string? conditionSummary = null, BookmarkItemData? itemData = null, bool previewOnly = false, bool includeDecoration = true)
+        string? conditionSummary = null, BookmarkItemData? itemData = null, bool previewOnly = false, bool includeDecoration = true,
+        (Recipe Recipe, int Index)? recipeSlot = null)
     {
-        details = conditionSummary == null ? ConditionDetails(details, ingredient, includeDecoration) : details + "\n" + L("recipe.condition", conditionSummary);
+        // Recipe providers have already seen (and may have cleared) the complete condition text.
+        if (recipeSlot == null)
+            details = conditionSummary == null ? ConditionDetails(details, ingredient, includeDecoration) : details + "\n" + L("recipe.condition", conditionSummary);
         if (PropertyQuery(ingredient) != null)
         {
             string key = _plugin.RecipeKey;
@@ -117,17 +168,20 @@ internal sealed partial class NeiWindow
         string? candidateHint = !offerCandidates || pin ? null :
             origin == CandidateSource.Chain ? "recipe.candidates.chain_hint" : "recipe.candidates.show_hint";
         var propertyTip = RequirementTooltip(ingredient, item, previewOnly, details, _plugin.Chinese, candidateHint);
+        if (recipeSlot != null && propertyTip is { } requirementTip)
+            propertyTip = NativeTooltip.ForItem(title, null, requirementTip.Note);
         if (propertyTip == null && itemData != null)
             details = SnapshotDetails(itemData) + (string.IsNullOrEmpty(details) ? string.Empty : "\n" + details);
         var settings = (ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions, _showTooltipId.Value, _showTooltipCategory.Value);
         var tooltip = ReadTip(settings);
         if (string.IsNullOrWhiteSpace(tooltip.Name)) return;
+        _planHoverTitle = null;
         _itemTip = tooltip;
         _itemTipSource = source;
         if (offerCandidates && (propertyTip == null || pin))
         {
             var hover = new SupportedItems(source, tooltip, NativeTooltip.PlainGameText(requirement ?? tooltip.Name),
-                candidates!, selectCandidate, origin, ingredient, settings, ReadTip);
+                candidates!, selectCandidate, origin, ingredient, settings, ReadTip) { RecipeSlot = recipeSlot };
             _supportedItemsHover = hover;
             if (pin)
             {
@@ -328,8 +382,11 @@ internal sealed partial class NeiWindow
         if (hovered >= 0)
         {
             var candidate = items.Candidates[hovered];
-            var volume = items.Ingredient is { IsLiquid: true } input ? DiagramAmount(input, candidate)?.LiquidVolume : null;
-            var candidateTip = NativeTooltip.ForItem(candidate.DisplayName, candidate, ConditionDetails(null, items.Ingredient), ItemDetailsHeld, _plugin.Chinese, volume,
+            var amount = items.Ingredient is { } input ? DiagramAmount(input, candidate) : null;
+            var (candidateTitle, candidateDetails) = items.RecipeSlot is { } slot
+                ? RecipeSlotTooltip(slot.Recipe, slot.Index, false, candidate.BrowseId, candidate.DisplayName, null, amount?.Value, false)
+                : (candidate.DisplayName, ConditionDetails(null, items.Ingredient));
+            var candidateTip = NativeTooltip.ForItem(candidateTitle, candidate, candidateDetails, ItemDetailsHeld, _plugin.Chinese, amount?.LiquidVolume,
                 _showTooltipId.Value, _showTooltipCategory.Value);
             QueueItemTip(pointer, TooltipPlacement.CandidateCell(grid, columns, cell, hovered - first), candidateTip, box);
         }

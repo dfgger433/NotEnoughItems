@@ -33,9 +33,11 @@ internal static class PlanScrollTests
             var grid = new PlanMaterialLayout(cards.width, scale, bookmark: false);
             var first = grid.Cell(0, 0);
             var last = grid.Cell(grid.Columns - 1, 0);
-            if (grid.Columns <= 3 || first.width != first.height || last.xMax > cards.width ||
+            var icon = grid.OrderIcon(first);
+            if (grid.Columns != 2 || first.width <= first.height || last.xMax > cards.width ||
+                icon.x < first.x + 80 || icon.xMax > first.xMax || icon.yMin < first.yMin || icon.yMax > first.yMax ||
                 first.Overlaps(grid.Cell(1, 0)) || grid.Cell(grid.Columns, grid.Pitch) != first)
-                throw new InvalidOperationException("Order icons must form a compact square grid and wrap after the last full slot.");
+                throw new InvalidOperationException("Order rows need a separate amount column and right-hand icon within each cell.");
             Near(grid.Height(grid.Columns + 1), 2 * grid.Pitch);
             var clipped = RecipeListLayout.VisibleHit(grid.Cell(grid.Columns - 1, 5), cards, cards.position);
             Near(clipped.y, cards.y);
@@ -44,6 +46,10 @@ internal static class PlanScrollTests
                 throw new InvalidOperationException("Order hover targets must exclude the scrollbar and scrolled-out rows.");
         }
 
+        var report = new PlanMaterialLayout(408, 1, bookmark: false);
+        if (report.Columns != 3 || report.Cell(2, 0).width != 134 || report.Cell(3, 0).y != report.Pitch ||
+            new PlanMaterialLayout(900, 1, bookmark: false).Columns != 3)
+            throw new InvalidOperationException("The terminal report should show three 67-unit cells, even on a wide panel.");
         var bookmarks = new PlanMaterialLayout(320, 1, bookmark: true);
         if (bookmarks.Columns != 2 || bookmarks.Cell(0, 0) != new Rect(0, 0, 158, 64))
             throw new InvalidOperationException("Saved plans keep the wide material cards.");

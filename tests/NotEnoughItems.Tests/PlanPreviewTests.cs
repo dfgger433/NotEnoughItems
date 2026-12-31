@@ -41,13 +41,14 @@ internal static class PlanPreviewTests
         {
             var result = Prop<object>(rows.Single(r => Id(r) == "item:gear"), "Decoration");
             var input = Prop<object>(rows.Single(r => Id(r) == "item:ingot"), "Decoration");
-            Check(Prop<string>(result, "Badge") == "+20%" && Prop<string>(result, "Details") == "90% → 100% (+20%)\npolished" &&
+            Check(Prop<string?>(result, "Badge") == null && Prop<string>(result, "Details") == "90% → 100% (+20%)\npolished" &&
                 Prop<string>(input, "Badge") == "A" && Prop<string>(input, "Details").Contains("grade A"),
                 "List and tree must retain the selected output's configured change and the consuming slot's note.");
         }
         Check(Rows(full, "Materials").Select(Id).ToHashSet().SetEquals(["item:gear", "item:ingot"]), "Covered ingots remove the ore row.");
         var ingot = Rows(full, "Materials").Single(row => Id(row) == "item:ingot");
         Check(Count(ingot, "Stored") == 2 && Count(ingot, "Craft") == 0 && Count(ingot, "Missing") == 0, "Only allocated stock supplies the covered input.");
+        Check(Prop<string>(ingot, "RecipeId") == gear.Id, "The only consumer supplies recipe context for stored inputs.");
         Check(!Rows(full, "Nodes").Any(node => Prop<int>(node, "Step") == 1), "No smelting graph node when ingots cover the request.");
 
         var canvas = New("PlanTreeCanvas");
@@ -70,6 +71,8 @@ internal static class PlanPreviewTests
         var materials = Rows(partial, "Materials");
         ingot = materials.Single(row => Id(row) == "item:ingot");
         Check(Count(ingot, "Stored") == 1 && Count(ingot, "Craft") == 3, "One carried ingot and one three-ingot batch share a single cell.");
+        Check(Prop<string>(ingot, "RecipeId") == smelt.Id && (long)ingot.GetType().GetField("Batches", Instance)!.GetValue(ingot)! == 1,
+            "The report identifies the producing recipe and counts batches, not units.");
         Check(OrderCount(ingot) == "4", "An unblocked order slot shows its combined stock and production.");
         Check(Id(materials[0]) == "item:ore" && Count(materials[0], "Missing") == 2, "Missing ore is shown first.");
         var nodes = Rows(partial, "Nodes");

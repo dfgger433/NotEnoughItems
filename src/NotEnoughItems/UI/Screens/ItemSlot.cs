@@ -14,7 +14,7 @@ internal sealed partial class NeiWindow
         IReadOnlyList<CatalogItem>? candidates = null, string? candidateRequirement = null, bool iconOnly = false,
         RecipeIngredient? requirementIngredient = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource candidateSource = CandidateSource.Inspector, BookmarkSlotAlert alert = BookmarkSlotAlert.None, BookmarkCell? bookmark = null,
-        BookmarkItemData? itemData = null, RecipeOutput? output = null)
+        BookmarkItemData? itemData = null, RecipeOutput? output = null, (Recipe Recipe, int Index)? recipeSlot = null)
     {
         _catalog.TryGetItem(id, out var item);
         var recipeBookmark = id.StartsWith("recipe/", StringComparison.Ordinal) ? _catalog.Recipes.FirstOrDefault(r => RecipeKey(r) == id) : null;
@@ -71,8 +71,14 @@ internal sealed partial class NeiWindow
                     if (!_orderMode && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
                         details += "\n" + L("bookmark.help.order_favorite");
                 }
-                ItemHover(absolute, title, item, SlotDecoration.Append(details, decoration.Details), candidates, candidateRequirement, selectCandidate, candidateSource,
-                    requirementIngredient, amount?.LiquidVolume, itemData: itemData, previewOnly: previewOnly);
+                if (recipeSlot is { } slot)
+                {
+                    (title, details) = RecipeSlotTooltip(slot.Recipe, slot.Index, output != null, id,
+                        title, details, amount?.Value, previewOnly);
+                }
+                else details = SlotDecoration.Append(details, decoration.Details);
+                ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
+                    requirementIngredient, amount?.LiquidVolume, itemData: itemData, previewOnly: previewOnly, recipeSlot: recipeSlot);
             }
         }
         if (!hover || !interactive) return;
@@ -101,6 +107,30 @@ internal sealed partial class NeiWindow
             Lookup(id, e.button == 1);
         }
         e.Use();
+    }
+
+    private (string Title, string Details) RecipeSlotTooltip(Recipe recipe, int index, bool output, string id,
+        string title, string? details, double? amount, bool previewOnly)
+    {
+        if (output)
+        {
+            var product = recipe.Outputs[index];
+            if (!product.IsLiquid && !product.BaseCondition.HasValue && product.Condition < 1f)
+                details = SlotDecoration.Append(details, L("recipe.condition", SlotConditionLayout.Percent(product.Condition)));
+            details = SlotDecoration.Append(details, SlotDecoration.For(product).Details);
+            return PlanTooltip.Customize(title, details ?? string.Empty, null, 0, id, recipe.Id, "output",
+                product.Amount, 0, 0, 0, 0, product.IsLiquid, index);
+        }
+
+        var input = recipe.Inputs[index].ForRepair(recipe);
+        if (previewOnly && PropertyQuery(input) is { } property)
+        {
+            title = PropertyTitle(property, _plugin.Chinese, showRequirement: true);
+            id = input.BrowseId;
+        }
+        details = ConditionDetails(details, input);
+        return PlanTooltip.Customize(title, details ?? string.Empty, null, 0, id, recipe.Id,
+            input.IsCatalyst ? "tool" : "input", amount ?? input.Amount, 0, 0, 0, 0, input.IsLiquid, index);
     }
 
     private readonly Dictionary<RecipeIngredient, IReadOnlyList<CatalogItem>> _requirementPreviews = new();

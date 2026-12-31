@@ -4,6 +4,18 @@
 
 ---
 
+## 0.15.0
+
+### English
+
+- The AE2-style order report shows storage, shortages, planned output and craft counts in a searchable, sortable list. Switch to the dependency tree and hover for exact amounts and node details.
+- Recipe durability requirements and changes now appear in tooltips instead of on icons. Mods can customize recipe slot and order tooltips through RecipeApi and OrderApi.
+
+### 中文
+
+- 下单计划改用 AE2 风格物料清单，分别显示库存取用、缺料、待合成和合成次数。支持搜索、排序和切换依赖树，悬停可查看数量与节点详情。
+- 配方耐久条件及变化从图标移至悬浮框，其他 Mod 可通过 RecipeApi 和 OrderApi 自定义配方槽位和下单提示。
+
 ## 0.14.1
 
 ### English

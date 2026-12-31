@@ -8,6 +8,7 @@ namespace NotEnoughItems;
 internal readonly struct SlotQuantity(double value, bool liquid)
 {
     private const string Prefixes = " kmgtpezy";
+    internal double Value => value;
     internal bool Liquid { get; } = liquid;
     internal float? LiquidVolume => Liquid ? (float)value : null;
     internal string FullText => Format(value) + (Liquid ? "mL" : string.Empty);

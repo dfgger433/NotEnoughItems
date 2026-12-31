@@ -16,8 +16,10 @@ internal sealed class PlanTreeCanvas
     internal bool Pressed { get; private set; }
     internal bool HidingAvailable { get; private set; }
     internal readonly HashSet<int> Folded = new();
+    // Bucket visible edges once per layout. Shared segments are painted from normal to missing.
+    internal readonly List<int>[] Paths = { new(), new(), new() };
     private Vector2 _start, _last;
-    private int _pressedNode;
+    private int _pressedNode, _focus = -1;
     private bool _dragged;
 
     internal void Reset()
@@ -28,10 +30,13 @@ internal sealed class PlanTreeCanvas
         Home();
     }
 
-    internal void Home() { Scroll = new(-8, -8); Pressed = false; }
+    internal void Home() { Scroll = new(-8, -8); Pressed = false; _focus = -1; }
 
     internal void Layout(IReadOnlyList<PlanPreviewModel.Node> nodes)
     {
+        CancelPress();
+        _focus = -1;
+        foreach (var paths in Paths) paths.Clear();
         Positions = new Vector2[nodes.Count];
         Visible = new bool[nodes.Count];
         var widths = new int[nodes.Count];
@@ -49,6 +54,7 @@ internal sealed class PlanTreeCanvas
             int p = nodes[i].Parent;
             if (p >= 0 && (!Visible[p] || Folded.Contains(p))) continue;
             Visible[i] = true;
+            if (p >= 0) Paths[nodes[i].Alert == BookmarkSlotAlert.Missing ? 2 : nodes[i].HasMissing ? 1 : 0].Add(i);
             int x = p < 0 ? nextRootX : nextX[p];
             if (p < 0) nextRootX += widths[i]; else nextX[p] += widths[i];
             nextX[i] = x;
@@ -65,6 +71,8 @@ internal sealed class PlanTreeCanvas
         bool relayout = false;
         for (int p = nodes[index].Parent; p >= 0; p = nodes[p].Parent) relayout |= Folded.Remove(p);
         if (relayout) Layout(nodes);
+        CancelPress();
+        _focus = index;
         Scroll = Positions[index] - new Vector2(Icon, Icon);
     }
 
@@ -78,6 +86,7 @@ internal sealed class PlanTreeCanvas
                 if (nodes[i].Role == PlanPreviewModel.Kind.Request && nodes[i].HasChildren && !nodes[i].HasMissing) Folded.Add(i);
         Layout(nodes);
         Home();
+        if (nodes.Count != 0) _focus = 0;
     }
 
     internal Vector2 ToCanvas(Vector2 local) => local / Zoom + Scroll;
@@ -89,21 +98,60 @@ internal sealed class PlanTreeCanvas
         return new Rect(at.x, at.y, Frame * Zoom, Frame * Zoom);
     }
 
+    internal Rect FoldRect(int index)
+    {
+        if (!Folded.Contains(index)) return default;
+        return new Rect(ToLocal(Positions[index] + new Vector2(3, 19)), Vector2.one * (4 * Zoom));
+    }
+
+    internal (Rect Trunk, Rect Branch, Rect Stem) Wire(int parent, int child, Vector2 size, float pixel)
+    {
+        var from = Positions[parent] + new Vector2(8, 18);
+        var to = Positions[child] + new Vector2(8, -3);
+        Vector2 a = ToLocal(from), b = ToLocal(to);
+        float stroke = Math.Max(pixel, Zoom);
+        if (a.x >= size.x || b.x + stroke <= 0 || a.y >= size.y || b.y + stroke <= 0) return default;
+        // Endpoints can both be outside the viewport while the horizontal branch crosses it.
+        Rect Clip(float x, float y, float right, float bottom) => RecipeListLayout.VisibleHit(
+            Rect.MinMaxRect(x, y, right, bottom), new Rect(Vector2.zero, size), Vector2.zero);
+        if (from.x == to.x) return (Clip(a.x, a.y, a.x + stroke, b.y + stroke), default, default);
+        float joint = (Mathf.Floor((from.y + to.y) / 2) - Scroll.y) * Zoom;
+        return (Clip(a.x, a.y, a.x + stroke, joint + stroke),
+            Clip(a.x, joint, b.x + stroke, joint + stroke), Clip(b.x, joint, b.x + stroke, b.y + stroke));
+    }
+
+    internal (Rect Horizontal, Rect Vertical) Indicators(Vector2 size)
+    {
+        float w = Math.Min(Pitch, size.x), h = Math.Min(Pitch, size.y);
+        float x = Mathf.Clamp01(Scroll.x / Math.Max(1, Extent.x)) * (size.x - w);
+        float y = Mathf.Clamp01(Scroll.y / Math.Max(1, Extent.y)) * (size.y - h);
+        return (new Rect(x, size.y - 2, w, 1), new Rect(size.x - 2, y, 1, h));
+    }
+
     internal int Hit(Vector2 local)
     {
         for (int i = 0; i < Visible.Length; i++)
-            if (Visible[i] && NodeRect(i).Contains(local)) return i;
+            if (Visible[i] && (NodeRect(i).Contains(local) || FoldRect(i).Contains(local))) return i;
         return -1;
     }
 
     internal void Clamp(Vector2 size)
     {
+        // Search runs before the host supplies its viewport. Keep the usual inset where it
+        // fits, but center the target on a cramped axis (e.g. an 8x node in a short panel).
+        if (_focus >= 0)
+        {
+            var centered = Positions[_focus] + Vector2.one * (Frame / 2 - Inset) - size / (2 * Zoom);
+            Scroll = Vector2.Max(Scroll, centered);
+            _focus = -1;
+        }
         Scroll = new(Mathf.Clamp(Scroll.x, -size.x / Zoom + 4, Extent.x - 4),
             Mathf.Clamp(Scroll.y, -size.y / Zoom + 4, Extent.y - 4));
     }
 
     internal void Wheel(Vector2 local, Vector2 size, int ticks, bool shift, bool control)
     {
+        if (Pressed) _dragged = true;
         if (shift) Scroll -= new Vector2(ticks * size.x / (5f * Zoom), 0);
         else if (control)
         {

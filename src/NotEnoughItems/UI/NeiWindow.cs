@@ -469,7 +469,7 @@ internal sealed partial class NeiWindow
     internal bool RequestSearchFocus()
     {
         if (!_treeOpen && !ShowRight) return false;
-        _focusSearch = OrderTerminalVisible && (_orderPage == OrderPage.Library || _orderPage == OrderPage.Plan && _orderPreview.Tree) ? OrderSearchControl :
+        _focusSearch = OrderTerminalVisible && (_orderPage is OrderPage.Library or OrderPage.Plan) ? OrderSearchControl :
             !DialogOpen && _treeOpen ? SearchControl : CatalogSearchControl;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("catalog.search", $"phase=focus control={NeiDiagnostics.Value(_focusSearch)} tree={_treeOpen} catalog_visible={ShowRight}");
@@ -1009,6 +1009,7 @@ internal sealed partial class NeiWindow
             _skipFocusFrame = false;
         }
         _tipTitle = _tipBody = _closeOverlayTooltip = _guiTooltip = null;
+        _planHoverTitle = null;
         _itemTip = null;
         _itemTipSource = default;
         _supportedItemsHover = null;
@@ -1162,6 +1163,7 @@ internal sealed partial class NeiWindow
             bool chainTipDrawn = DrawBookmarkChainTip(e.mousePosition);
             if (!DrawSupportedItemsTip(e.mousePosition) && !chainTipDrawn)
             {
+                if (DrawPlanHover(e.mousePosition, guiSize)) return;
                 if (_itemTip is { } itemTip) QueueItemTip(e.mousePosition, _itemTipSource, itemTip);
                 else if (_drawnItemTip == null && _tipTitle != null)
                     NeiSkin.Tooltip(e.mousePosition, guiSize, _tipTitle, _tipBody);
@@ -1169,6 +1171,9 @@ internal sealed partial class NeiWindow
                     NeiSkin.Tooltip(e.mousePosition, guiSize, _guiTooltip);
             }
         }
+        // A higher overlay replaced the plan. Do not keep its Shift target behind the popup.
+        if (_drawnPlanTitle != null) ResetDrawnItemTip();
+        _drawnPlanTitle = null;
         DrawQueuedItemTip();
     }
 

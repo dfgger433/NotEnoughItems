@@ -111,16 +111,12 @@ internal static class NeiSkin
         BookmarkSlotAlert alert = BookmarkSlotAlert.None, string? corner = null, string? toggle = null, bool warning = false)
     {
         if (!CanPaint(rect)) return;
-        string? condition = InputConditions.Caption(ingredient);
         string? badge = ingredient == null ? null : SlotDecoration.For(ingredient).Badge;
         if (!string.IsNullOrEmpty(badge)) corner = string.IsNullOrEmpty(corner) ? badge : badge + " " + corner;
-        if (condition == corner) condition = null;
-        if (condition != null || !string.IsNullOrEmpty(corner))
+        if (!string.IsNullOrEmpty(corner))
         {
-            var layout = new SlotConditionLayout(rect, amount.HasValue, !string.IsNullOrEmpty(corner), toggle != null,
-                warning, SlotAlertBorder(alert).HasValue, condition != null);
-            if (condition != null && !SlotCaption(layout.Condition, condition, TextAnchor.UpperRight) && ingredient is { MinimumCondition: > 0 } input)
-                SlotCaption(layout.Condition, SlotConditionLayout.Percent(input.MinimumCondition), TextAnchor.UpperRight);
+            var layout = new SlotConditionLayout(rect, amount.HasValue, true, toggle != null,
+                warning, SlotAlertBorder(alert).HasValue, false);
             SlotCaption(layout.Corner, corner, TextAnchor.UpperLeft);
             SlotCaption(layout.Toggle, toggle, TextAnchor.UpperRight, auxiliary: true);
             rect = layout.AmountSlot;

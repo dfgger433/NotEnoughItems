@@ -21,7 +21,7 @@ internal sealed partial class NeiWindow
     // One instance per owning screen. The order review never resolves entry indices against saved bookmarks.
     private sealed class PlanPreviewState
     {
-        internal bool Tree, Panning, DragThumb, Chinese;
+        internal bool Tree, Panning, DragThumb, Chinese, SortAmount, Descending;
         internal float GrabOffset;
         internal int Issue, MatchIndex = -1;
         internal Vector2 Scroll;
@@ -67,15 +67,23 @@ internal sealed partial class NeiWindow
 
     private void DrawPlanPreview(Rect bounds, PlanPreviewState state, BookmarkChainBalanceResult plan)
     {
-        bool wasTree = state.Tree;
-        DrawPlanModes(new Rect(bounds.x, bounds.y, bounds.width, 22), state, active: true);
-        if (state.Tree != wasTree && NeiDiagnostics.Enabled)
-            NeiDiagnostics.CaptureAction("order.view", () => $"phase=switch target={NeiDiagnostics.Value(_orderProduct)} quantity={_orderQuantity} view={(state.Tree ? "tree" : "list")}");
-        bounds.yMin += 26;
         PreparePlanPreview(state, plan);
+        var bar = new Rect(bounds.x, bounds.y, bounds.width, 22);
+        var toggle = new Rect(bar.xMax - 24, bar.y, 24, bar.height);
+        if (GUI.Button(toggle, GUIContent.none, GUIStyle.none))
+        {
+            state.Select(!state.Tree);
+            if (NeiDiagnostics.Enabled)
+                NeiDiagnostics.CaptureAction("order.view", () => $"phase=switch target={NeiDiagnostics.Value(_orderProduct)} quantity={_orderQuantity} view={(state.Tree ? "tree" : "list")}");
+        }
+        TerminalSkin.ReportSwitch(toggle, state.Tree, L("plan.view.switch", L(state.Tree ? "plan.view.list" : "plan.view.tree")));
+        bar.xMax = toggle.x - 3;
+        _orderTextRect = state.Tree ? DrawTreeTools(bar, state) : DrawReportTools(bar, state);
+        state.Search = DrawSearchInput(_orderTextRect, state.Search, L("chain.tree.search_hint"), OrderSearchControl);
+        bounds.yMin += 26;
         if (plan.Diagnostics.Count > 0 && bounds.height >= 51)
         {
-            var bar = new Rect(bounds.x, bounds.y, bounds.width, 21);
+            bar = new Rect(bounds.x, bounds.y, bounds.width, 21);
             state.Issue = Math.Clamp(state.Issue, 0, plan.Diagnostics.Count - 1);
             if (plan.Diagnostics.Count > 1)
             {
@@ -91,14 +99,28 @@ internal sealed partial class NeiWindow
             if (bar.Contains(Event.current.mousePosition)) Tip(message, issue.ItemId + "  " + issue.RecipeId);
             bounds.yMin += 24;
         }
-        if (state.Tree && bounds.height >= 48)
+        DrawPlanBody(bounds, state, state.Search, bookmark: false);
+    }
+
+    private Rect DrawReportTools(Rect bar, PlanPreviewState state)
+    {
+        float u = bar.height / 18;
+        var direction = new Rect(bar.xMax - bar.height, bar.y, bar.height, bar.height);
+        var sort = new Rect(direction.x - bar.height - 2, bar.y, bar.height, bar.height);
+        if (OrderTerminalSkin.Tool(sort, u, state.SortAmount ? "order_sort_yield" : "order_sort_name",
+            L(state.SortAmount ? "plan.view.sort_amount" : "order.sort_name")))
         {
-            Rect field = DrawTreeTools(new Rect(bounds.x, bounds.y, bounds.width, 20), state);
-            _orderTextRect = field;
-            state.Search = DrawSearchInput(field, state.Search, L("chain.tree.search_hint"), OrderSearchControl);
-            bounds.yMin += 23;
+            state.Descending = state.SortAmount = !state.SortAmount;
+            state.Query = null;
         }
-        DrawPlanBody(bounds, state, state.Tree ? state.Search : "", bookmark: false);
+        if (OrderTerminalSkin.Tool(direction, u, state.Descending ? "order_sort_descending" : "order_sort_ascending",
+            L(state.Descending ? "order.sort_descending" : "order.sort_ascending")))
+        {
+            state.Descending = !state.Descending;
+            state.Query = null;
+        }
+        bar.xMax = sort.x - 3;
+        return bar;
     }
 
     private void PreparePlanPreview(PlanPreviewState state, BookmarkChainBalanceResult plan, BookmarkChainStatus? status = null)
@@ -111,8 +133,9 @@ internal sealed partial class NeiWindow
         state.Materials = state.Model.Materials.Select(row =>
         {
             var a = row.Amount;
-            string[] lines = PlanAmounts(a, row.Stored, row.Craft, row.Missing, row.Startup);
-            string note = string.Join("\n", lines);
+            bool order = state == _orderPreview;
+            string[] lines = PlanAmounts(a, row.Stored, row.Craft, row.Missing, row.Startup, order ? row.Batches : 0, compact: order);
+            string note = string.Join("\n", order ? PlanAmounts(a, row.Stored, row.Craft, row.Missing, row.Startup, row.Batches) : lines);
             if (row.Startup > 1e-7) note += "\n" + L("plan.view.startup_hint");
             if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
             var alert = row.Missing > 1e-7 ? BookmarkSlotAlert.Missing :
@@ -131,7 +154,7 @@ internal sealed partial class NeiWindow
                     Array.Empty<string>(), node.Alert, L("plan.view.craft", units), decoration: node.Decoration);
             }
             if (role != PlanPreviewModel.Kind.Request)
-                return new PlanCard(a, L(role == PlanPreviewModel.Kind.Missing ? "plan.view.missing" : "plan.view.stored", units), name,
+                return new PlanCard(a, name, L(role == PlanPreviewModel.Kind.Missing ? "plan.view.missing" : "plan.view.stored", units),
                     Array.Empty<string>(), node.Alert);
             string quantity = (node.Goal ? L("chain.tree.product") + "  ·  " : "") + L("chain.tip.quantity", units);
             var lines = PlanAmounts(a, node.Stored, node.Craft, node.Missing);
@@ -148,17 +171,20 @@ internal sealed partial class NeiWindow
         state.MatchIndex = -1;
     }
 
-    private string[] PlanAmounts(BookmarkChainBalanceAmount amount, double stored, double craft, double missing, double startup = 0)
+    private string[] PlanAmounts(BookmarkChainBalanceAmount amount, double stored, double craft, double missing, double startup = 0,
+        long batches = 0, bool compact = false)
     {
+        string Units(double n) => compact && n >= 10000 ? TreeCount(n) + (amount.IsLiquid ? "mL" : "") : TreeQty(amount, n);
         var lines = new List<string>(4);
-        if (missing > 1e-7) lines.Add(L("plan.view.missing", TreeQty(amount, missing)));
-        if (startup > 1e-7) lines.Add(L("plan.view.startup", TreeQty(amount, startup)));
-        if (stored > 1e-7) lines.Add(L("plan.view.stored", TreeQty(amount, stored)));
-        if (craft > 1e-7) lines.Add(L("plan.view.craft", TreeQty(amount, craft)));
+        if (stored > 1e-7) lines.Add(L("plan.view.stored", Units(stored)));
+        if (missing > 1e-7) lines.Add(L("plan.view.missing", Units(missing)));
+        if (startup > 1e-7) lines.Add(L("plan.view.startup", Units(startup)));
+        if (craft > 1e-7) lines.Add(L("plan.view.craft", Units(craft)));
+        if (batches > 0) lines.Add(L("plan.view.batches", compact ? TreeCount(batches) : batches.ToString()));
         return lines.ToArray();
     }
 
-    private static void FilterPlan(PlanPreviewState state, string query)
+    private static void FilterPlan(PlanPreviewState state, string query, bool bookmark)
     {
         if (state.Query == query) return;
         state.Query = query;
@@ -174,14 +200,24 @@ internal sealed partial class NeiWindow
         {
             state.Scroll = Vector2.zero;
             state.DragThumb = state.Panning = false;
-            state.VisibleMaterials = Enumerable.Range(0, state.Materials.Length).Where(i => Matches(state.Materials[i])).ToArray();
+            var visible = Enumerable.Range(0, state.Materials.Length).Where(i => Matches(state.Materials[i]));
+            if (!bookmark)
+            {
+                var rows = state.Model.Materials;
+                double Quantity(int i) => rows[i].Stored + rows[i].Missing + rows[i].Craft + rows[i].Startup;
+                var grouped = visible.OrderByDescending(i => rows[i].Missing > 1e-7).ThenByDescending(i => rows[i].Startup > 1e-7);
+                if (state.SortAmount) grouped = grouped.ThenBy(i => state.Descending ? -Quantity(i) : Quantity(i));
+                visible = state.Descending && !state.SortAmount ? grouped.ThenByDescending(i => state.Materials[i].Title) :
+                    grouped.ThenBy(i => state.Materials[i].Title);
+            }
+            state.VisibleMaterials = visible.ToArray();
         }
     }
 
     private void DrawPlanBody(Rect viewport, PlanPreviewState state, string query, bool bookmark)
     {
         if (viewport.height <= 4 || viewport.width <= 22) return;
-        FilterPlan(state, query.Trim());
+        FilterPlan(state, query.Trim(), bookmark);
         if (state.Tree ? state.Nodes.Length == 0 : state.VisibleMaterials.Length == 0)
         {
             NeiSkin.Text(viewport, L(query.Trim().Length > 0 ? "chain.tree.no_match" : bookmark ? "chain.tree.no_steps" : "plan.view.empty"));
@@ -210,6 +246,7 @@ internal sealed partial class NeiWindow
         bool usage = false;
         try
         {
+            if (!bookmark) TerminalSkin.ReportGrid(new Rect(Vector2.zero, visible.size), layout, state.Scroll.y);
             int start = Math.Max(0, (int)(state.Scroll.y / layout.Pitch) * layout.Columns);
             int end = Math.Min(state.VisibleMaterials.Length, Mathf.CeilToInt((state.Scroll.y + visible.height) / layout.Pitch) * layout.Columns);
             for (int i = start; i < end; i++)
@@ -217,22 +254,26 @@ internal sealed partial class NeiWindow
                 int index = state.VisibleMaterials[i];
                 var card = state.Materials[index];
                 var rect = layout.Cell(i, state.Scroll.y);
-                var icon = bookmark ? DrawBookmarkMaterialCard(rect, layout.Slot, card) : rect;
+                var icon = bookmark ? DrawBookmarkMaterialCard(rect, layout.Slot, card) : layout.OrderIcon(rect);
                 var amount = card.Amount;
-                NeiSkin.RecipeSlot(icon);
-                if (ChainSlotTint(card.Alert) is { } tint) NeiSkin.BookmarkTint(icon, tint);
-                NeiSkin.SlotAlert(icon, card.Alert);
+                if (bookmark)
+                {
+                    NeiSkin.RecipeSlot(icon);
+                    if (ChainSlotTint(card.Alert) is { } tint) NeiSkin.BookmarkTint(icon, tint);
+                    NeiSkin.SlotAlert(icon, card.Alert);
+                }
+                else TerminalSkin.ReportAmounts(rect, icon, card.Lines, card.Alert);
                 bool concrete = _catalog.TryGetItem(amount.ItemId, out var item);
-                DrawItemSprite(new Rect(icon.x + 3, icon.y + 3, icon.width - 6, icon.height - 6), amount.ItemId, item, bookmark ? card.Title : "?",
+                DrawItemSprite(bookmark ? OrderTerminalSkin.Pad(icon, 3) : icon, amount.ItemId, item, bookmark ? card.Title : "?",
                     amount.Ingredient, liquid: amount.IsLiquid);
-                if (!bookmark || !string.IsNullOrEmpty(card.Badge))
-                    NeiSkin.SlotLabels(icon, null, bookmark ? null : state.Model.Materials[index].OrderQuantity, card.Alert, card.Badge);
+                if (!string.IsNullOrEmpty(card.Badge)) NeiSkin.SlotLabels(icon, null, null, card.Alert, card.Badge);
                 var hit = RecipeListLayout.VisibleHit(rect, visible, visible.position);
                 if (e.type == EventType.Repaint)
                     RegisterPlanItemTarget(hit, item?.BrowseId, PropertyQuery(amount.Ingredient), bookmark, amount.IsRequirement ? null : amount.ItemId);
                 if (!hit.Contains(e.mousePosition + visible.position)) continue;
-                NeiSkin.Slot(rect, hovered: true);
-                if (e.type == EventType.Repaint) HoverPlanItem(hit, card, item);
+                if (bookmark) NeiSkin.Slot(rect, hovered: true);
+                else if (e.type == EventType.Repaint) NeiSkin.BookmarkTint(rect, new Color32(255, 255, 255, 52));
+                if (e.type == EventType.Repaint) HoverPlanMaterial(hit, card, item, state.Model.Materials[index], bookmark);
                 if (bookmark && concrete && e.type == EventType.MouseDown && e.button is 0 or 1 && !(PlayerCamera.main && PlayerCamera.main.dragItem))
                 { lookup = amount.ItemId; usage = e.button == 1; e.Use(); }
             }
@@ -263,11 +304,40 @@ internal sealed partial class NeiWindow
         return icon;
     }
 
-    private void HoverPlanItem(Rect hit, PlanCard card, CatalogItem? item)
+    private void HoverPlanMaterial(Rect hit, PlanCard card, CatalogItem? item, PlanPreviewModel.Material row, bool bookmark)
     {
-        var ingredient = card.Amount.Ingredient;
-        string? summary = card.Condition != InputConditions.Caption(ingredient) ? card.Condition : null;
-        ItemHover(hit, card.Title, item, card.Note, ingredient: ingredient, conditionSummary: summary, includeDecoration: false);
+        var tip = PlanTooltip.Customize(card.Title, PlanDetails(card), bookmark ? null : _orderProduct,
+            bookmark ? 0 : _orderQuantity, card.Amount.ItemId, row.RecipeId, "material", row.Stored + row.Craft + row.Missing,
+            row.Stored, row.Craft, row.Missing, row.Startup, card.Amount.IsLiquid);
+        PlanHover(hit, tip.Title, tip.Details, item, card.Amount.Ingredient, null);
+    }
+
+    private string PlanDetails(PlanCard card) => card.Condition == null ? card.Note :
+        SlotDecoration.Append(card.Note, L("recipe.condition", card.Condition))!;
+
+    private void HoverPlanNode(Rect hit, PlanPreviewState state, int index, bool bookmark)
+    {
+        var card = state.Nodes[index];
+        var nodes = state.Model.Nodes;
+        var node = nodes[index];
+        var request = node.Role == PlanPreviewModel.Kind.Request ? node : nodes[node.Parent];
+        var step = node.Step >= 0 ? node.Step : request.Parent >= 0 ? nodes[request.Parent].Step : -1;
+        string? recipe = step >= 0 ? state.Model.Status.ForEntry(step)?.Step.Recipe.Id :
+            bookmark ? null : _orderPatterns.Find(card.Amount.ItemId)?.RecipeId;
+        string role = node.Role switch
+        {
+            PlanPreviewModel.Kind.Craft => "craft",
+            PlanPreviewModel.Kind.Stored => "stored",
+            PlanPreviewModel.Kind.Missing => "missing",
+            _ => "request"
+        };
+        var details = PlanDetails(card);
+        if (node == request && node.HasChildren)
+            details += "\n" + L(state.Canvas.Folded.Contains(index) ? "plan.view.expand" : "plan.view.collapse");
+        var tip = PlanTooltip.Customize(card.Title, details, bookmark ? null : _orderProduct, bookmark ? 0 : _orderQuantity,
+            card.Amount.ItemId, recipe, role, node.Quantity, request.Stored, request.Craft, request.Missing, 0, card.Amount.IsLiquid);
+        _catalog.TryGetItem(card.Amount.ItemId, out var item);
+        PlanHover(hit, tip.Title, tip.Details, node == request ? item : null, node == request ? card.Amount.Ingredient : null, null);
     }
 
     private static void DrawPlanScrollbar(Rect viewport, TerminalScrollGeometry bar, float step, PlanPreviewState state)

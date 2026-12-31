@@ -1,2 +1,2 @@
-Order materials now appear in a compact icon grid with quantities and status badges. Shortages show the missing amount. Hover over a material or the order target for its full name and details.
-下单物料清单改为紧凑图标网格，保留数量和状态角标，缺料时优先显示缺少量。鼠标悬停在材料或目标物品上即可查看完整名称和详情。
+The AE2-style order report supports search, sorting and a dependency tree with detailed tooltips. Recipe durability moved from icons to tooltips. Mods can customize recipe and order tooltips through RecipeApi and OrderApi.
+下单计划改用支持搜索和排序的 AE2 风格物料清单与依赖树。配方耐久信息从图标移至悬浮框，支持通过 RecipeApi 和 OrderApi 自定义配方及下单提示。

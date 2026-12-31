@@ -35,23 +35,25 @@ internal sealed partial class NeiWindow
         state.Canvas.GoTo(state.Matches[state.MatchIndex], state.Model.Nodes);
     }
 
-    private void DrawCompactTree(Rect viewport, PlanPreviewState state, bool bookmark)
+    private void DrawCompactTree(Rect bounds, PlanPreviewState state, bool bookmark)
     {
         var canvas = state.Canvas;
         var nodes = state.Model.Nodes;
         var e = Event.current;
+        // The recessed rim is stationary. All projections, clips and targets use its inner face.
+        Rect viewport = Rect.MinMaxRect(bounds.x + 1, bounds.y + 1, bounds.xMax - 1, bounds.yMax - 1);
         Vector2 local = e.mousePosition - viewport.position;
         bool inside = viewport.Contains(e.mousePosition);
         canvas.Clamp(viewport.size);
-        int hit = inside ? canvas.Hit(local) : -1;
-        if (e.type == EventType.ScrollWheel && inside)
+        int hit = inside && e.type is EventType.MouseDown or EventType.Repaint ? canvas.Hit(local) : -1;
+        if (e.type == EventType.ScrollWheel && inside && GUI.enabled)
         {
             // Unity commonly reports +/-3 for a wheel notch. The AE2 handler takes signed notches.
             float delta = e.delta.y != 0 ? e.delta.y : e.delta.x;
             if (delta != 0) canvas.Wheel(local, viewport.size, -Math.Sign(delta), e.shift, e.control);
             e.Use();
         }
-        else if (e.type == EventType.MouseDown && e.button == 0 && inside && GUIUtility.hotControl == 0 && !(PlayerCamera.main && PlayerCamera.main.dragItem))
+        else if (e.type == EventType.MouseDown && e.button == 0 && inside && GUI.enabled && GUIUtility.hotControl == 0 && !(PlayerCamera.main && PlayerCamera.main.dragItem))
         {
             canvas.Press(local, hit);
             e.Use();
@@ -76,7 +78,7 @@ internal sealed partial class NeiWindow
                 else if (bookmark && node.Step >= 0) VisitTreeStep(node.Step);
             }
         }
-        else if (bookmark && e.type == EventType.MouseDown && e.button == 1 && hit >= 0 &&
+        else if (bookmark && GUI.enabled && GUIUtility.hotControl == 0 && e.type == EventType.MouseDown && e.button == 1 && hit >= 0 &&
             nodes[hit].Role == PlanPreviewModel.Kind.Request && _catalog.TryGetItem(nodes[hit].Amount.ItemId, out _) && !(PlayerCamera.main && PlayerCamera.main.dragItem))
         {
             e.Use();
@@ -86,31 +88,36 @@ internal sealed partial class NeiWindow
         if (canvas.Pressed && !Input.GetMouseButton(0)) canvas.CancelPress();
         var clip = new Rect(Vector2.zero, viewport.size);
         float z = canvas.Zoom;
+        bool dark = _plugin.TexturePack.Dark;
+        NeiSkin.BookmarkTint(bounds, dark ? new Color32(114, 115, 128, 255) : new Color32(255, 255, 255, 255));
+        NeiSkin.BookmarkTint(new Rect(bounds.x, bounds.y, bounds.width - 1, bounds.height - 1),
+            dark ? new Color32(28, 29, 34, 255) : new Color32(85, 88, 110, 255));
+        NeiSkin.BookmarkTint(viewport, dark ? new Color32(51, 52, 59, 255) : new Color32(155, 160, 181, 255));
+        Rect hover = default;
         GUI.BeginGroup(viewport);
         try
         {
-            // Normal paths first. Shared sections of a wire must retain the most severe colour.
-            for (int layer = 0; layer < 3; layer++)
-            for (int i = 0; i < nodes.Count; i++)
+            // Never let a wire disappear between physical pixels when zoomed out.
+            float pixel = 1f / Mathf.Max(.01f, GUI.matrix.m00);
+            for (int layer = 0; layer < canvas.Paths.Length; layer++)
             {
-                var n = nodes[i];
-                if (!canvas.Visible[i] || n.Parent < 0 || (n.Alert == BookmarkSlotAlert.Missing ? 2 : n.HasMissing ? 1 : 0) != layer) continue;
-                Vector2 parent = canvas.ToLocal(canvas.Positions[n.Parent] + new Vector2(8, 18));
-                Vector2 child = canvas.ToLocal(canvas.Positions[i] + new Vector2(8, -3));
-                if (child.y < 0 || parent.y > clip.height || child.x < 0 || parent.x > clip.width) continue;
-                float elbow = Mathf.Floor((canvas.Positions[n.Parent].y + 18 + canvas.Positions[i].y - 3) / 2);
-                float y = canvas.ToLocal(new Vector2(0, elbow)).y;
                 Color32 ink = layer == 2 ? TreeMissing : layer == 1 ? TreeBlocked : TreeLine;
-                NeiSkin.BookmarkTint(new Rect(parent.x, parent.y, z, y - parent.y + z), ink);
-                NeiSkin.BookmarkTint(new Rect(parent.x, y, child.x - parent.x + z, z), ink);
-                NeiSkin.BookmarkTint(new Rect(child.x, y, z, child.y - y + z), ink);
+                foreach (int i in canvas.Paths[layer])
+                {
+                    var wire = canvas.Wire(nodes[i].Parent, i, clip.size, pixel);
+                    if (wire.Trunk.width > 0) NeiSkin.BookmarkTint(wire.Trunk, ink);
+                    if (wire.Branch.width > 0) NeiSkin.BookmarkTint(wire.Branch, ink);
+                    if (wire.Stem.width > 0) NeiSkin.BookmarkTint(wire.Stem, ink);
+                }
             }
             int focus = state.MatchIndex >= 0 ? state.Matches[state.MatchIndex] : -1;
             for (int i = 0; i < nodes.Count; i++)
             {
                 if (!canvas.Visible[i]) continue;
-                Rect frame = canvas.NodeRect(i);
-                if (!clip.Overlaps(frame)) continue;
+                Rect frame = canvas.NodeRect(i), fold = canvas.FoldRect(i);
+                if (!clip.Overlaps(frame) && !clip.Overlaps(fold)) continue;
+                if (hit == i)
+                    hover = RecipeListLayout.VisibleHit(frame.Contains(local) ? frame : fold, viewport, viewport.position);
                 var n = nodes[i];
                 bool request = n.Role == PlanPreviewModel.Kind.Request;
                 Color32 ink = i == focus ? TreeCurrentMatch : state.Highlight[i] ? TreeMatch : n.Alert == BookmarkSlotAlert.Missing ? TreeMissing :
@@ -125,32 +132,27 @@ internal sealed partial class NeiWindow
                     DrawItemSprite(icon, n.Amount.ItemId, item, bookmark ? card.Title : "?", n.Amount.Ingredient, liquid: n.Amount.IsLiquid);
                     // Use the request frame's inner width; the icon alone is only 16px at 1x.
                     var top = SlotConditionLayout.PlanTree(frame, icon, z);
-                    bool showCondition = bookmark && card.Condition != null && card.Condition != card.Badge;
                     if (!string.IsNullOrEmpty(card.Badge))
-                    {
-                        var badge = top;
-                        if (showCondition) badge.width *= .5f;
-                        NeiSkin.ScaledSlotValue(badge, card.Badge!, 6 * z, TextAnchor.UpperLeft);
-                        top.xMin = badge.xMax;
-                    }
-                    if (showCondition) NeiSkin.PlanCondition(top, card.Condition!, TextAnchor.UpperRight);
-                    if (canvas.Folded.Contains(i)) NeiSkin.TreeFrame(new Rect(icon.x + 3*z, icon.y + 19*z, 4*z, 4*z), "plan_tree_folded", Color.white);
+                        NeiSkin.ScaledSlotValue(top, card.Badge!, 6 * z, TextAnchor.UpperLeft);
+                    if (fold.width > 0) NeiSkin.TreeFrame(fold, "plan_tree_folded", Color.white);
                     var itemHit = RecipeListLayout.VisibleHit(frame, viewport, viewport.position);
                     RegisterPlanItemTarget(itemHit, item?.BrowseId, PropertyQuery(n.Amount.Ingredient), bookmark,
                         n.Amount.IsRequirement ? null : n.Amount.ItemId);
-                    if (hit == i) HoverPlanItem(itemHit, card, item);
                 }
                 else
                 {
                     string symbol = n.Role == PlanPreviewModel.Kind.Craft ? "plan_tree_craft" : n.Role == PlanPreviewModel.Kind.Stored ? "plan_tree_stock" : "plan_tree_missing";
                     NeiSkin.TreeFrame(icon, symbol, Color.white);
-                    if (hit == i) Tip(card.Title, card.Note);
                 }
                 NeiSkin.ScaledSlotValue(SlotConditionLayout.PlanTreeCount(frame, icon, z), state.Counts[i],
                     6 * z, TextAnchor.LowerRight);
             }
+            var markers = canvas.Indicators(clip.size);
+            NeiSkin.BookmarkTint(markers.Horizontal, TreeLine);
+            NeiSkin.BookmarkTint(markers.Vertical, TreeLine);
         }
         finally { GUI.EndGroup(); }
+        if (hover.width > 0) HoverPlanNode(hover, state, hit, bookmark);
     }
 
     // GuiCraftingTree uses a four-character SI form.

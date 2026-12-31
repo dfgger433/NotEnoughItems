@@ -42,7 +42,7 @@ static int RunTests()
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
-        ("ingredient durability stays clear of counts, corner labels and alerts", IngredientDurability),
+        ("durability stays in tooltips while badges, counts and alerts fit on slots", IngredientDurability),
         ("long supported-item lists page through every candidate without gaps", SupportedItemsPagination),
         ("legacy bookmarks migrate and grouped quantities round-trip", BookmarkMigration),
         ("missing mod bookmarks keep their data through reload and clipboard import", MissingBookmarkTests.Run),
@@ -153,6 +153,7 @@ static int RunTests()
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
         ("native overlays follow the original recipe and keep pattern identity", RecipeDisplayApiTests.NativeOverlay),
+        ("recipe slot hovers expose editable durability, original indices and displayed quantities", RecipeDisplayApiTests.SlotTooltips),
         ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),
         ("one local pattern library safely replaces per-output files", PatternStorageTests.Run),
         ("bookmark JSON keeps groups together and migrates only the old cfg", BookmarkStorageTests.Run),
@@ -175,6 +176,8 @@ static int RunTests()
         ("shortage groups retain the complete bill, including unselected item and liquid requirements", OrderRequirementBookmarkTests.Run),
         ("missing bills separate external inputs from blocked intermediate outputs", LeafShortageTests.Run),
         ("plan previews summarize allocations and connect actual dependencies", PlanPreviewTests.Run),
+        ("plan tree clips wires and keeps folded and zoomed branches reachable", PlanTreeViewportTests.Run),
+        ("recipe slot and order tooltip providers compose without changing the plan", PlanTooltipApiTests.Run),
         ("order terminal validates units, navigation and the confirmed snapshot", OrderTerminalTests.Run),
         ("order planning does not add a cheat permission mode", NeiModeContract),
         ("Cheat mode stays with the current run and resets before the next one", TogetherCheatSmoke.RunLifetime),
@@ -395,14 +398,14 @@ static void IngredientDurability()
     foreach (float side in new[] { 16f, 20.7f, 22f, 29f, 32f, 48f })
     {
         var slot = new Rect(30, -12.5f, side, side);
-        var normal = new SlotConditionLayout(slot, true, false, false, false, false);
-        Check(normal.Condition.x == slot.x + 1 && Math.Abs(normal.Condition.xMax - (slot.xMax - 1)) < .001f &&
-            normal.Condition.y == slot.y + 1 && normal.Condition.yMax <= normal.AmountSlot.y + 1,
-            "Recipe and pattern percentages get the full top row, clear of the bottom count.");
-        var crowded = new SlotConditionLayout(slot, true, true, true, true, true);
+        var normal = new SlotConditionLayout(slot, true, true, false, false, false, false);
+        Check(normal.Corner.x == slot.x + 1 && Math.Abs(normal.Corner.xMax - (slot.xMax - 1)) < .001f &&
+            normal.Corner.y == slot.y + 1 && normal.Corner.yMax <= normal.AmountSlot.y + 1,
+            "Non-condition badges can use the entire top row, clear of the bottom count.");
+        var crowded = new SlotConditionLayout(slot, true, true, true, true, true, false);
         var count = new SlotQuantity(9999, false).LabelBounds(crowded.AmountSlot,
             new Vector2(side - 2f, crowded.AmountSlot.height - 2f));
-        var areas = new[] { crowded.Condition, crowded.Toggle, crowded.Corner, count,
+        var areas = new[] { crowded.Toggle, crowded.Corner, count,
             new Rect(slot.x + 1, slot.y + 1, 3, 3), new Rect(slot.xMax - 7, slot.y + 1, 6, 6) };
         for (int i = 0; i < areas.Length; i++)
         {

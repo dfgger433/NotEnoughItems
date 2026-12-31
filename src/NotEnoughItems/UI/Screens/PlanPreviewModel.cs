@@ -14,6 +14,25 @@ internal sealed class PlanPreviewModel
         internal string? Condition { get; set; }
         internal SlotDecoration Decoration { get; set; }
         internal double Stored, Craft, Missing, Startup;
+        internal long Batches;
+        internal string? RecipeId { get; private set; }
+        private int _lastProducer = -1;
+        private bool _ambiguous;
+
+        internal void AddSource(BookmarkChainBalanceStep step, bool producer)
+        {
+            if (producer)
+            {
+                // Outputs of one step are visited together, including duplicate slots.
+                if (_lastProducer == step.EntryIndex) return;
+                _lastProducer = step.EntryIndex;
+                Batches += step.Batches;
+            }
+            else if (Batches != 0) return;
+            if (_ambiguous) return;
+            if (RecipeId == null) RecipeId = step.Recipe.Id;
+            else if (RecipeId != step.Recipe.Id) { RecipeId = null; _ambiguous = true; }
+        }
 
         // The number on a warning slot is the shortfall, not the stock already assigned.
         internal SlotQuantity OrderQuantity => new(Missing > Epsilon ? Missing : Startup > Epsilon ? Startup : Stored + Craft, Amount.IsLiquid);
@@ -86,22 +105,30 @@ internal sealed class PlanPreviewModel
         {
             assignedTools.TryGetValue(output.ItemId, out double retained);
             double reserved = Math.Min(output.Quantity, retained);
-            if (reserved > 0) assignedTools[output.ItemId] = retained - reserved;
+            if (reserved > 0)
+            {
+                assignedTools[output.ItemId] = retained - reserved;
+                if (buckets.TryGetValue((output.ItemId.ToUpperInvariant(), output.IsLiquid, false, true), out var tool))
+                    tool.AddSource(step, producer: true);
+            }
             if (output.Quantity > reserved)
             {
                 var row = Row(output);
+                row.AddSource(step, producer: true);
                 row.Craft += output.Quantity - reserved;
                 row.Decoration = row.Decoration.Merge(SlotDecoration.Output(step.Recipe, output.ItemId));
             }
         }
         // A fully crafted intermediate has only an output row in the bill. Read its limits
         // from the consuming slots, preserving distinct requirements without splitting allocations.
-        foreach (var group in plan.Steps.SelectMany(step => step.Inputs)
-            .GroupBy(a => (a.BillItemId.ToUpperInvariant(), a.IsLiquid, a.IsRequirement, a.IsCatalyst)))
+        foreach (var group in plan.Steps.SelectMany(step => step.Inputs.Select(input => (step, input)))
+            .GroupBy(p => (p.input.BillItemId.ToUpperInvariant(), p.input.IsLiquid, p.input.IsRequirement, p.input.IsCatalyst)))
             if (buckets.TryGetValue(group.Key, out var row))
             {
-                row.Condition = InputConditions.Summary(group);
-                row.Decoration = SlotDecoration.Inputs(group).Merge(row.Decoration);
+                foreach (var pair in group) row.AddSource(pair.step, producer: false);
+                var inputs = group.Select(p => p.input);
+                row.Condition = InputConditions.Summary(inputs);
+                row.Decoration = SlotDecoration.Inputs(inputs).Merge(row.Decoration);
             }
         return buckets.Values
             .Where(row => row.Stored > Epsilon || row.Craft > Epsilon || row.Missing > Epsilon || row.Startup > Epsilon)

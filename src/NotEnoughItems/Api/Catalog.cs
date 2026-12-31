@@ -1480,7 +1480,7 @@ namespace NotEnoughItems
         public static void SetRecipeOverlay(string source, global::Recipe recipe, RecipeSlotOverlay? output = null,
             IReadOnlyDictionary<int, RecipeSlotOverlay>? inputs = null) => Catalog.SetRecipeOverlay(source, recipe, output, inputs);
 
-        /// <summary>Registers or replaces a tooltip provider for bookmark and order plans, before order-only providers.</summary>
+        /// <summary>Registers a tooltip provider for recipe slots and bookmark and order plans, before order-only providers.</summary>
         /// <param name="source">Stable provider ID, compared case-insensitively. Cleared by ClearSource and ReplaceSource.</param>
         /// <param name="provider">Called on Unity's main thread during hover repaint. Return null to keep the current text.</param>
         /// <exception cref="ArgumentException">The source is blank or the provider is null.</exception>

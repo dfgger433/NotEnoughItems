@@ -202,11 +202,22 @@ internal sealed partial class NeiWindow
         if (_orderPlan is not { } plan || _orderProduct is not { } id) { ResetOrderTerminal(); return; }
         var slot = new Rect(header.xMax - 30f, header.y, 30f, 30f);
         header.xMax = slot.x - 4f;
-        OrderHeading(header, L("order.plan"));
+        OrderHeading(header, L("order.plan") + " - " + L(_orderPreview.Tree ? "plan.view.tree" : "plan.view.list"));
         bool liquid = _catalog.TryGetItem(id, out var item) && item.IsLiquid;
         var target = new SlotQuantity(_orderQuantity, liquid);
-        ItemSlot(slot, id, diagram: true, interactive: false, iconOnly: true, amount: target,
-            details: liquid ? null : L("chain.tip.quantity", target.FullText));
+        NeiSkin.RecipeSlot(slot);
+        DrawItemSprite(OrderTerminalSkin.Pad(slot, 4), id, item, null, liquid: liquid);
+        NeiSkin.SlotLabels(slot, null, target, BookmarkSlotAlert.None, null);
+        if (Event.current.type == EventType.Repaint)
+        {
+            RegisterItemTarget(slot, id, null, null);
+            if (slot.Contains(Event.current.mousePosition))
+            {
+                var tip = PlanTooltip.Customize(Display(id), L(liquid ? "item.volume" : "chain.tip.quantity", target.FullText),
+                    id, _orderQuantity, id, _orderPatterns.Find(id)?.RecipeId, "target", _orderQuantity, 0, 0, 0, 0, liquid);
+                PlanHover(slot, tip.Title, tip.Details, item, null, null);
+            }
+        }
 
         Rect actions = new(body.x, body.yMax - 24f, body.width, 24f);
         bool complete = plan.Missing.Count == 0 && plan.Diagnostics.Count == 0 && plan.Steps.Count != 0;

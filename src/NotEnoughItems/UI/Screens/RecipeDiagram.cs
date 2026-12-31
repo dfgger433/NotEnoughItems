@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using UnityEngine;
 
@@ -117,7 +116,7 @@ internal sealed partial class NeiWindow
                 details: details, requirement: token, belowRequirement: display != null && input.MatchesAny && !input.Matches(display),
                 diagram: true,
                 candidates: input.MatchesAny ? eligible : null, candidateRequirement: input.MatchesAny ? title : null,
-                iconOnly: input.MatchesAny && display != null, requirementIngredient: input);
+                iconOnly: input.MatchesAny && display != null, requirementIngredient: input, recipeSlot: (recipe, index));
         }
 
         var outputRange = grid.VisibleOutputs(clip, recipe.Outputs.Count);
@@ -129,11 +128,9 @@ internal sealed partial class NeiWindow
                 continue;
             }
             var output = recipe.Outputs[i];
-            string? details = !output.IsLiquid && !output.BaseCondition.HasValue && output.Condition < 1f
-                ? L("recipe.condition", output.Condition.ToString("P0", CultureInfo.InvariantCulture))
-                : null;
             ItemSlot(grid.Output(i), output.BrowseId, amount: Amount(output.Amount, output.IsLiquid),
-                fallback: output.DisplayName, clipping: viewport, globalOffset: offset, details: details, diagram: true, output: output);
+                fallback: output.DisplayName, clipping: viewport, globalOffset: offset, diagram: true, output: output,
+                recipeSlot: (recipe, i));
         }
 
         if (plan.Choices.Count > 0 && TryExpandedInput(recipe, out int expanded, out var requirement))
@@ -147,8 +144,8 @@ internal sealed partial class NeiWindow
                 bool below = !requirement.Matches(candidate);
                 ItemSlot(slot, candidate.BrowseId,
                     clipping: viewport, globalOffset: offset, amount: DiagramAmount(requirement, candidate),
-                    details: ConditionDetails(below ? L("recipe.below_requirement") : null, requirement),
-                    belowRequirement: below, diagram: true, iconOnly: true);
+                    details: below ? L("recipe.below_requirement") : null, belowRequirement: below, diagram: true,
+                    iconOnly: true, recipeSlot: (recipe, expanded));
                 // A concrete choice keeps its own lookup and shortcut targets.
                 NeiSkin.SlotLabels(slot, requirement, warning: below);
             }

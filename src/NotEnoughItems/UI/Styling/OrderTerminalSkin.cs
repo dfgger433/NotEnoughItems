@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace NotEnoughItems;
@@ -66,6 +67,68 @@ internal readonly struct OrderTerminalSkin(bool dark)
         var style = Label(fontSize, centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, Ink, bold);
         style.wordWrap = wrap;
         GUI.Label(rect, text, style);
+    }
+
+    internal void ReportSwitch(Rect hit, bool tree, string tip)
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        bool hover = hit.Contains(Event.current.mousePosition);
+        NeiSkin.OrderTerminalFrame(hit, hover ? "order_tool_hover" : "order_tool_idle");
+        float x = Mathf.Round(hit.center.x - 7), y = Mathf.Round(hit.center.y - 6);
+        var ink = Ink;
+        if (tree)
+        {
+            for (int row = 0; row < 3; row++)
+            {
+                Fill(new Rect(x, y + row * 5, 3, 3), ink);
+                Fill(new Rect(x + 5, y + row * 5, 9, 2), ink);
+            }
+        }
+        else
+        {
+            Fill(new Rect(x + 5, y, 5, 4), ink);
+            Fill(new Rect(x + 7, y + 4, 1, 3), ink);
+            Fill(new Rect(x + 2, y + 6, 11, 1), ink);
+            for (int i = 0; i < 2; i++)
+            {
+                Fill(new Rect(x + 2 + 10 * i, y + 7, 1, 2), ink);
+                Fill(new Rect(x + 10 * i, y + 9, 5, 4), ink);
+            }
+        }
+        if (hover) GUI.tooltip = tip;
+    }
+
+    internal void ReportGrid(Rect area, PlanMaterialLayout layout, float scroll)
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        Color32 divider = dark ? new(38, 39, 48, 255) : new(102, 109, 137, 255);
+        Fill(area, divider);
+        var well = dark ? new Color32(78, 80, 93, 255) : new Color32(155, 161, 182, 255);
+        int first = (int)(scroll / layout.Pitch) * layout.Columns;
+        int end = Mathf.CeilToInt((scroll + area.height) / layout.Pitch) * layout.Columns;
+        for (int i = first; i < end; i++) Fill(layout.Cell(i, scroll), well);
+        Fill(new Rect(0, 0, area.width, 1), divider);
+        Fill(new Rect(0, 0, 1, area.height), divider);
+        Fill(new Rect(0, area.height - 1, area.width, 1), Shell);
+        Fill(new Rect(area.width - 1, 0, 1, area.height), Shell);
+    }
+
+    internal void ReportAmounts(Rect cell, Rect icon, string[] lines, BookmarkSlotAlert alert)
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        if (alert == BookmarkSlotAlert.Missing) Fill(cell, new Color32(255, 42, 42, 90));
+        else if (alert == BookmarkSlotAlert.BlockedUpstream) Fill(cell, new Color32(255, 186, 44, 82));
+        float pitch = Math.Min(13, (cell.height - 2) / Math.Max(1, lines.Length));
+        Rect line = new(cell.x + 3, cell.center.y - pitch * lines.Length / 2, icon.x - cell.x - 7, pitch);
+        if (line.width <= 0) return;
+        foreach (string text in lines)
+        {
+            var style = Label(Math.Min(11, pitch - 1), TextAnchor.MiddleRight, dark ? Ink : new Color32(31, 32, 48, 255), false);
+            Content.text = text;
+            while (style.fontSize > 7 && style.CalcSize(Content).x > line.width) style.fontSize--;
+            GUI.Label(line, Content, style);
+            line.y += pitch;
+        }
     }
 
     internal static void Badge(Rect cell, float u, string text, bool lowerLeft = false)
