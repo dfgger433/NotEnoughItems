@@ -155,6 +155,70 @@ internal static class RecipeDisplayApiTests
         }
     }
 
+    internal static void SlotTooltips()
+    {
+        using var window = new Inspector();
+        var stock = new RecipeIngredient("stock", 2, minimumCondition: .375f).WithOverlay(new(conditionCost: .1f));
+        var tool = new RecipeIngredient("file", isCatalyst: true, minimumCondition: .6f)
+            .WithOverlay(new(-20, badge: "T", tooltipExtra: "file wear"));
+        var property = new RecipeIngredient("", 2, qualityId: "cut", minimumCondition: .2f);
+        var result = new RecipeOutput("plate", 3).WithOverlay(new(20, .9f, badge: "+20%", tooltipExtra: "polished"));
+        var row = new Row("stamp", "press", [stock, stock, tool, property],
+            [new RecipeOutput("oil", 15, isLiquid: true), result, new RecipeOutput("offcut", condition: .625f)]);
+        var decoration = Window.Assembly.GetType("NotEnoughItems.SlotDecoration", true)!;
+        string? Badge(object slot)
+        {
+            var value = decoration.GetMethod("For", BindingFlags.Static | BindingFlags.NonPublic, [slot.GetType()])!.Invoke(null, [slot]);
+            return (string?)decoration.GetProperty("Badge", Instance)!.GetValue(value);
+        }
+        Check(Badge(stock) == null && Badge(result) == null && Badge(tool) == "T" &&
+            Badge(tool.WithOverlay(new(badge: "≥60%"))) == null && Badge(result.WithOverlay(new(badge: "Rare"))) == "Rare",
+            "Only durability moves off icons; preserve unrelated provider badges on either side.");
+        var inputs = ((int Index, double Amount)[])window.Call("DisplayInputs", row)!;
+        Check(inputs.SequenceEqual([(0, 4d), (2, 1d), (3, 2d)]), "The tool retains its original index after merging stock.");
+        var repair = new global::Recipe { index = 1, isRepair = true,
+            items = [new RecipeItem(.25f) { specific = true, specificId = "file", destroyItem = true }],
+            result = new RecipeResult { id = "file", amount = 1, resultCondition = .8f } };
+        var repairRow = (Row)typeof(Row).GetMethod("FromNative", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [repair, 1, new Dictionary<string, CatalogItem>()])!;
+        var repairTip = ((string Title, string Details))window.Call("RecipeSlotTooltip", repairRow, 0, false,
+            "item:file", "File", "Repair", null, false)!;
+        Check(repairTip.Title == "File" && repairTip.Details.Contains("25%") && repairTip.Details.Contains("<80%"),
+            "A repair input shows its own minimum and the exclusive upper bound from its result.");
+        (string Title, string Details) Hover(int index, bool output, string id, double? amount, bool preview = false) =>
+            ((string, string))window.Call("RecipeSlotTooltip", row, index, output, id, "Slot", "Base", amount, preview)!;
+        var seen = new List<PlanTooltipContext>();
+        try
+        {
+            RecipeApi.RegisterPlanTooltip(Owner, context =>
+            {
+                seen.Add(context);
+                return new PlanTooltipOverlay(title: "Custom", details: context.Role == "tool" ? "" : "Replace");
+            });
+            Check(Hover(inputs[0].Index, false, stock.BrowseId, inputs[0].Amount) == ("Custom", "Replace") &&
+                seen.Single() is { Role: "input", SlotIndex: 0, ItemId: "item:stock", Quantity: 4, IsLiquid: false } &&
+                seen[0].Details.Contains("37.5%") && seen[0].Details.Contains("-10%"), "Supply both the threshold and wear before replacement.");
+            Check(Hover(inputs[1].Index, false, tool.BrowseId, null) == ("Custom", "") &&
+                seen[1] is { Role: "tool", SlotIndex: 2, Quantity: 1 } && seen[1].Details.Contains("60%") &&
+                seen[1].Details.Contains("-20%\nfile wear"), "A retained tool allows removing all recipe notes.");
+            Hover(1, true, result.BrowseId, 3);
+            Check(seen[2] is { Role: "output", SlotIndex: 1, Quantity: 3, ItemId: "item:plate" } &&
+                seen[2].Details == "Base\n90% → 100% (+20%)\npolished", "A clamped product keeps its original change exactly once.");
+            Hover(0, true, "liquid:oil", 15);
+            Hover(2, true, "item:offcut", null);
+            Check(seen[3] is { IsLiquid: true, Quantity: 15, Details: "Base" } && seen[4].Details.Contains("62.5%"),
+                "Only solids report condition; preserve fractional condition without an overlay.");
+            Hover(3, false, "item:knife", null, preview: true);
+            Hover(3, false, "item:knife", null);
+            Check(seen[5].ItemId == property.BrowseId && seen[5].Title.Contains("cut") && seen[6].ItemId == "item:knife" &&
+                seen.Skip(5).All(context => context.SlotIndex == 3 && context.Details.Contains("20%")),
+                "Rotating requirements and concrete choices retain the same slot, not the same tooltip subject.");
+            Check(seen.Count == 7 && seen.All(context => context is { RecipeId: "stamp", TargetId: null, TargetQuantity: 0,
+                Stored: 0, Craft: 0, Missing: 0, Startup: 0 }), "Each recipe hit invokes providers once without order data.");
+        }
+        finally { RecipeApi.RemovePlanTooltip(Owner); }
+    }
+
     internal static void AtomicReplacement()
     {
         using var window = new Inspector();
