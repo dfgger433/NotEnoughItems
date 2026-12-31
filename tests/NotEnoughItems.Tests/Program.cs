@@ -234,6 +234,8 @@ static int RunTests()
         ("bookmark counts override catalog defaults without changing right-click or container limits", SharedSlotGiveAmount),
         ("multi-digit quantities parse, clamp and survive config reload", CatalogQuantityTests.Run),
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
+        ("frame spawning is opt-in and does not change the selected pickup mode", FrameSpawnConfig),
+        ("spawn runs resume in order, stop at capacity and never retry cancelled or failed writes", SpawnRuns),
         ("missing-material spawning is opt-in and the setting persists", MissingSpawnOptIn),
         ("requiring the crafting panel is opt-in, persists and only blocks backpack crafting", RequireCraftingPanelOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
@@ -1691,6 +1693,62 @@ static void SharedSlotGiveAmount()
             "Uncounted and right-click liquid requests already specify container counts.");
     }
     finally { Item.GlobalItems = previous; }
+}
+
+static void SpawnRuns()
+{
+    var expected = new List<(int, int)>();
+    var actual = new List<(int, int)>();
+    int[] counts = [137, 1, 65];
+    var instant = new SpawnCursor(counts);
+    instant.Advance((r, i) => { expected.Add((r, i)); return true; });
+    var sliced = new SpawnCursor(counts);
+    bool Place(int row, int index) { actual.Add((row, index)); return true; }
+    sliced.Advance(Place, deadline: 0);
+    Check(sliced.Delivered == 1, "An expired time budget must still allow exactly one root to avoid starvation.");
+    sliced.Advance(Place, limit: 32);
+    Check(sliced.Delivered == 33, "Limit fast items as well as slow items per frame.");
+    for (int i = 0; i < 30; i++) sliced.Advance(Place, limit: 7);
+    Check(sliced.State == SpawnCursor.Outcome.Complete && sliced.Delivered == 203 && sliced.Total == 203 &&
+        actual.SequenceEqual(expected) && actual[136] == (0, 136) && actual[137] == (1, 0) && actual.Last() == (2, 64),
+        "No duplicate, missing or reordered runs after crossing 64 or a row boundary.");
+
+    int attempts = 0;
+    var full = new SpawnCursor([86, int.MaxValue, 1]);
+    full.Advance((_, _) => attempts++ < 86);
+    full.Advance((_, _) => throw new InvalidOperationException());
+    Check(full.State == SpawnCursor.Outcome.Full && attempts == 87 && full.Delivered == 86 && full.Total == int.MaxValue + 87L,
+        "Do not truncate, overflow, keep placing, or count the rejected item.");
+    var cancelled = new SpawnCursor([int.MaxValue]);
+    cancelled.Advance((_, _) => true, limit: 73);
+    cancelled.Cancel();
+    cancelled.Advance((_, _) => throw new InvalidOperationException());
+    Check(cancelled.State == SpawnCursor.Outcome.Cancelled && cancelled.Delivered == 73, "Cancel retains only accepted items.");
+    var failed = new SpawnCursor([9]);
+    try { failed.Advance((_, i) => i == 4 ? throw new IOException() : true); }
+    catch (IOException) { }
+    failed.Advance((_, _) => throw new InvalidOperationException());
+    Check(failed.State == SpawnCursor.Outcome.Failed && failed.Delivered == 4, "Never retry a partially failed write.");
+}
+
+static void FrameSpawnConfig()
+{
+    var path = Path.Combine(AppContext.BaseDirectory, $"nei-frame-spawn-{Guid.NewGuid():N}.cfg");
+    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+    var bind = typeof(Plugin).GetMethod("BindFrameSpawn", flags)!;
+    BepInEx.Configuration.ConfigEntry<bool> Reload() => (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null,
+        [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
+    try
+    {
+        var entry = Reload();
+        Check(!entry.Value && entry.Definition.Key == "FrameSpawn", "Opt-in only on existing and clean installs.");
+        entry.Value = true;
+        entry = Reload();
+        Check(entry.Value, "Persist the opt-in.");
+        entry.Value = false;
+        Check(!Reload().Value, "Persist the opt-out.");
+    }
+    finally { File.Delete(path); }
 }
 
 static void SpawnModeConfig()

@@ -10,7 +10,7 @@ namespace NotEnoughItems;
 internal enum SpawnMode { Nei, SpawnToPlayer }
 
 /// <summary>Optional sandbox actions routed to the local game or the server-authorized NEI channel.</summary>
-internal static class NeiActions
+internal static partial class NeiActions
 {
     internal enum LocalMode
     {
@@ -120,6 +120,7 @@ internal static class NeiActions
 
     private static void ResetMode()
     {
+        CancelSpawn();
         _enabledWorld = null;
         _enabledBody = null;
         _enabledSession = default;
@@ -182,6 +183,7 @@ internal static class NeiActions
 
     private static string SpawnBookmarkBatch(bool chain, PlanSpawn plan, bool singleSlot = false)
     {
+        if (_pending != null) return _pending.Message();
         string action = chain ? "chain.spawn" : "bookmark.spawn";
         if (!singleSlot && Plugin.Instance?.DebugSpawnMissingMaterials != true)
         {
@@ -207,32 +209,27 @@ internal static class NeiActions
             if (session.Access != CheatAccess.Offline)
             {
                 // Together's inventory-only packet stops on the first refusal, even for non-chain groups.
-                error = Submit(session, camera.body, batch, inventoryOnly: true, out int given, out _, out bool sent);
+                error = Submit(session, camera.body, batch, inventoryOnly: true, out long given, out _, out bool sent, !singleSlot);
                 if (error != null) return given == 0 ? error : Text("chain.spawn.partial", given, error);
+                if (_pending != null) return _pending.Message();
                 if (sent) return Text("item.give_submitted");
                 return Text(given < batch.Sum(row => (long)row.Amount) ? "chain.spawn.full" : "chain.spawn.complete", given);
             }
 
             // Resolve every prefab before creating anything. A factory can still fail
             // at runtime; report what was delivered and stop rather than retrying.
-            var prepared = new List<(MissingMaterialSpawn Row, string PrefabId, bool Custom)>();
+            var prepared = new List<SpawnRow>(batch.Count);
             foreach (var row in batch)
             {
                 error = PrepareGive(row.Item, out var prefabId, out bool custom);
                 if (error != null) return error;
-                prepared.Add((row, prefabId, custom));
+                prepared.Add(new(row.Item, row.Amount, prefabId, custom, PrepareTemplate(row.Data)));
             }
-            int delivered = 0;
-            foreach (var (row, prefabId, custom) in prepared)
-            {
-                error = GiveOffline(camera, row.Item, row.Amount, prefabId, custom, out int given, out _, inventoryOnly: true, data: row.Data);
-                delivered += given;
-                if (error != null) return Text("chain.spawn.partial", delivered, error);
-                if (given < row.Amount) return Text("chain.spawn.full", delivered);
-            }
-            if (NeiDiagnostics.Enabled)
-                NeiDiagnostics.CaptureAction(action, $"phase=complete batch={prepared.Count} delivered={delivered}");
-            return Text("chain.spawn.complete", delivered);
+            var work = new SpawnBatch(camera.body, prepared, camera, !singleSlot);
+            try { StartBatch(work); }
+            catch (Exception errorDuringWrite) when (work.Cursor.State == SpawnCursor.Outcome.Failed)
+            { LogFailure("Spawn batch", errorDuringWrite); }
+            return work.Message();
         }
         catch (Exception error)
         {
@@ -248,6 +245,7 @@ internal static class NeiActions
     {
         dropped = 0;
         submitted = false;
+        if (_pending != null) return _pending.Message();
         if (!Enabled)
             return Text("actions.error.cheat_mode_required");
         var blocked = GetContext(out var camera, out var session);
@@ -311,24 +309,14 @@ internal static class NeiActions
         throw new InvalidOperationException("The item factory did not return an item.");
     }
 
-    private static Item CreateContainedItem(string id, Vector2 position, bool multiplayer)
-    {
-        if (!Catalog.Shared.TryGetItem("item:" + id, out var entry) || entry.IsVirtual || entry.Kind != CatalogItemKind.Item ||
-            PrepareGive(entry, out var prefab, out bool custom) != null)
-            throw new InvalidOperationException("Unavailable item in saved container.");
-        var item = CreateItem(entry, prefab, custom, position);
-        if (multiplayer && item.id == TemporaryBottleId) UnityEngine.Object.Destroy(item.gameObject, TemporaryBottleLifetime);
-        return item;
-    }
-
     internal static Item CreateGiveItem(CatalogItem entry, string prefabId, bool custom, Vector2 position,
-        BookmarkItemData? data, Func<string, bool>? networkLiquid = null)
+        BookmarkItemState.SpawnTemplate? template, bool multiplayer)
     {
         var item = CreateItem(entry, prefabId, custom, position);
         try
         {
-            if (data != null)
-                BookmarkItemState.Apply(item, data.Open(), id => CreateContainedItem(id, position, networkLiquid != null), networkLiquid);
+            if (template != null)
+                template.Restore(item, position);
             else if (entry.IsLiquid)
             {
                 if (!item.TryGetComponent<WaterContainerItem>(out var bottle))
@@ -341,7 +329,7 @@ internal static class NeiActions
                 if (item.TryGetComponent<AmmoScript>(out var ammo) && ammo.itemType == AmmoScript.AmmoItemType.Magazine)
                     ammo.rounds = ammo.maxRounds;
             }
-            if (entry.IsLiquid || (networkLiquid != null && item.id == TemporaryBottleId))
+            if (entry.IsLiquid || (multiplayer && item.id == TemporaryBottleId))
                 UnityEngine.Object.Destroy(item.gameObject, TemporaryBottleLifetime);
             return item;
         }
@@ -353,7 +341,7 @@ internal static class NeiActions
     }
 
     private static string? GiveOffline(PlayerCamera camera, CatalogItem entry, int amount, string prefabId, bool custom,
-        out int delivered, out int dropped, bool inventoryOnly = false, BookmarkItemData? data = null)
+        out int delivered, out int dropped, BookmarkItemData? data)
     {
         var world = WorldGeneration.world;
         var body = camera.body;
@@ -364,21 +352,18 @@ internal static class NeiActions
         try
         {
             // Follow `spawn … player` in single-player without opening or writing to the console.
-            bool vanilla = !inventoryOnly && UsesVanillaPickup(Plugin.Instance?.ItemSpawnMode ?? SpawnMode.Nei, entry.Kind);
+            bool vanilla = UsesVanillaPickup(Plugin.Instance?.ItemSpawnMode ?? SpawnMode.Nei, entry.Kind);
+            var template = PrepareTemplate(data);
+            var inventory = vanilla ? null : new SpawnInventory(body);
+            inventory?.Scan();
             Vector2 playerPosition = vanilla ? (Vector2)body.transform.position : default;
             MarkCheat(world);
             DeliverToCapacity(amount, index =>
             {
                 var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, index, vanilla);
-                var item = CreateGiveItem(entry, prefabId, custom, position, data);
+                var item = CreateGiveItem(entry, prefabId, custom, position, template, false);
                 instance = item.gameObject;
-
-                if (inventoryOnly && !TryStowCraftOutput(body, item!))
-                {
-                    UnityEngine.Object.Destroy(instance);
-                    return false;
-                }
-                if (!inventoryOnly && !(vanilla ? TryVanillaPickup(body, item!) : TryStow(body, item!))) leftNearby++;
+                if (!(vanilla ? TryVanillaPickup(body, item!) : inventory!.Stow(item!, explicitPlacement: false))) leftNearby++;
                 instance = null; // This instance is now with the player or deliberately left nearby.
                 return true;
             }, out delivered);
@@ -544,7 +529,7 @@ internal static class NeiActions
     }
 
     private static string? Submit(CheatSession session, Body body, IReadOnlyList<MissingMaterialSpawn> batch, bool inventoryOnly,
-        out int given, out int dropped, out bool submitted)
+        out long given, out int dropped, out bool submitted, bool requiresDebug = false)
     {
         given = dropped = 0;
         submitted = false;
@@ -552,7 +537,7 @@ internal static class NeiActions
         {
             var packet = CheatPermission.Encode(batch.Select(row => new CheatPermission.Row(row.Item.Id, row.Amount, row.Item.IsLiquid, row.Data)), inventoryOnly);
             if (packet == null) return Text(batch.Any(row => row.Data != null) ? "bookmark.data.network_invalid" : "actions.error.invalid_multiplayer_item");
-            return TogetherCheats.Submit(session.Transport, body, packet, out given, out dropped, out submitted)
+            return TogetherCheats.Submit(session.Transport, body, packet, batch, out given, out dropped, out submitted, requiresDebug)
                 ? null : Text("actions.error.submit_failed");
         }
         catch (Exception error)

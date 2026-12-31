@@ -4,6 +4,18 @@
 
 ---
 
+## 0.19.0
+
+### English
+
+- Large bookmark spawns reuse saved item and container data, scan fewer inventory slots and defer stock refreshes. Hosts reuse validated batch data.
+- Items settings now offer an optional, default-off switch to spread your own bookmark spawns across frames in single-player or as host. Watch progress and press Esc to stop. Items already added are kept, and excess items never drop on the ground.
+
+### 中文
+
+- 批量刷取复用书签物品和嵌套容器数据，减少空槽查找和库存刷新。房主复用联机批次中已校验的数据。
+- 「物品」页新增默认关闭的「分帧刷取书签物品」。单机玩家和房主本人可查看进度，按 Esc 取消余下部分。已入包物品保留，放不下时停止，不掉落到地上。
+
 ## 0.18.2
 
 ### English

@@ -399,6 +399,10 @@ internal sealed partial class NeiWindow
             InvalidateBookmarkView();
         }
         if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.save_bookmark_data"), L("options.items.save_bookmark_hint"));
+        row.y += 30;
+        if (NeiSkin.Checkbox(row, L("options.items.frame_spawn"), _plugin.FrameSpawn))
+            _plugin.FrameSpawn = !_plugin.FrameSpawn;
+        if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.frame_spawn"), L("options.items.frame_spawn_hint"));
         row.y += 32;
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));

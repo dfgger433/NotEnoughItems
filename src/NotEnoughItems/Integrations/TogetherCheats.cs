@@ -102,7 +102,8 @@ internal static class TogetherCheats
         return _permissionUntil > Time.realtimeSinceStartup ? CheatAccess.GrantedClient : CheatAccess.Unavailable;
     }
 
-    internal static bool Submit(object? transport, Body body, byte[] packet, out int given, out int dropped, out bool submitted)
+    internal static bool Submit(object? transport, Body body, byte[] packet, IReadOnlyList<MissingMaterialSpawn> batch,
+        out long given, out int dropped, out bool submitted, bool requiresDebug)
     {
         given = dropped = 0;
         submitted = false;
@@ -110,11 +111,9 @@ internal static class TogetherCheats
             return false;
         if (_server)
         {
-            try { return Deliver(api, player, packet, remote: false, out given, out dropped); }
-            finally { Plugin.Instance?.QueueInventoryRefresh(PlayerCamera.main); }
+            return Deliver(api, player, packet, remote: false, out given, out dropped, requiresDebug);
         }
-        if (CheatPermission.Decode(packet, out _) is not { } rows ||
-            rows.Any(row => row.Liquid && !api.SupportsLiquid(row.Id))) return false;
+        if (batch.Any(row => row.Item.IsLiquid && !api.SupportsLiquid(row.Item.Id))) return false;
         api.SendRequest(packet);
         submitted = true;
         return true;
@@ -178,67 +177,69 @@ internal static class TogetherCheats
         }
     }
 
-    private static bool Deliver(TogetherCheatApi api, object player, byte[] packet, bool remote, out int given, out int dropped)
+    private static bool Deliver(TogetherCheatApi api, object player, byte[] packet, bool remote, out long given, out int dropped,
+        bool requiresDebug = false)
     {
         given = dropped = 0;
         var world = WorldGeneration.world;
         var body = api.Body(player);
+        var trees = new Dictionary<BookmarkItemData, JObject>();
         if (!world || world.generatingWorld || world.cutsceneActive || !body || !body!.alive || !body.conscious ||
             body.gameObject.scene != world.gameObject.scene || (remote && !api.Loaded(player)) || !api.CanRegisterWorldItem ||
-            CheatPermission.Decode(packet, out bool chain) is not { } rows) return false;
+            CheatPermission.DecodeBatch(packet, out bool chain, trees) is not { } rows) return false;
 
         // Resolve IDs against the host catalog, including every nested item, before the first spawn.
         bool SupportsLiquid(string id) => NeiActions.IsRegisteredLiquid(id) && api.SupportsLiquid(id);
-        var prepared = new List<(CheatPermission.Row Row, CatalogItem Entry, string Prefab, bool Custom)>();
+        var prepared = new List<NeiActions.SpawnRow>(rows.Count);
+        var templates = new Dictionary<BookmarkItemData, BookmarkItemState.SpawnTemplate>();
         foreach (var row in rows)
         {
             if (ResolveEntry(Catalog.Shared, row.Id, row.Liquid) is not { } entry ||
-                (row.Liquid && !api.SupportsLiquid(row.Id)) || NeiActions.PrepareGive(entry, out var prefab, out bool custom) != null ||
-                (row.Data != null && !CheckContents(row.Data.Open()))) return false;
-            prepared.Add((row, entry, prefab, custom));
+                (row.Liquid && !api.SupportsLiquid(row.Id)) || NeiActions.PrepareGive(entry, out var prefab, out bool custom) != null) return false;
+            BookmarkItemState.SpawnTemplate? template = null;
+            if (row.Data is { } data && !templates.TryGetValue(data, out template))
+                templates[data] = template = NeiActions.PrepareTemplate(data, SupportsLiquid, trees[data])!;
+            string expected = entry.CompatibilityBaseBrowseId ?? "item:" + prefab;
+            Func<GameObject, bool> validate = instance => CanSync(api, instance, expected);
+            Func<GameObject, bool> register = instance => RegisterContents(api, instance, row.Data != null);
+            prepared.Add(new(entry, row.Amount, prefab, custom, template,
+                instance => PublishWorldItem(instance, validate, register, UnityEngine.Object.Destroy)));
         }
 
-        NeiActions.MarkCheat(world);
-        foreach (var (row, entry, prefab, custom) in prepared)
+        if (chain)
         {
-            for (int i = 0; i < row.Amount; i++)
+            var batch = new NeiActions.SpawnBatch(body, prepared, remote ? null : PlayerCamera.main, requiresDebug);
+            try { NeiActions.StartBatch(batch); }
+            finally { given = batch.Cursor.Delivered; }
+            return true;
+        }
+        var inventory = remote ? null : new NeiActions.SpawnInventory(body);
+        try
+        {
+            inventory?.Scan();
+            NeiActions.MarkCheat(world);
+            foreach (var row in prepared)
+            for (int i = 0; i < row.Count; i++)
             {
                 var position = NeiActions.SpawnPosition(body.transform.position, i, vanilla: false);
-                var item = NeiActions.CreateGiveItem(entry, prefab, custom, position, row.Data, SupportsLiquid);
-                if (!PublishWorldItem(item.gameObject, instance => CanSync(api, instance, entry.CompatibilityBaseBrowseId ?? "item:" + prefab),
-                    instance => RegisterContents(api, instance, row.Data != null), UnityEngine.Object.Destroy)) return false;
-                if (chain)
-                {
-                    try { if (!NeiActions.TryStowCraftOutput(body, item)) return true; }
-                    finally
-                    {
-                        if (item && !item.transform.IsChildOf(body.transform)) UnityEngine.Object.Destroy(item.gameObject);
-                    }
-                }
+                var item = row.Create(position);
+                if (!row.Publish!(item.gameObject)) return false;
                 // A remote forced pickup can snap back. Guests pick up ordinary gives on the ground.
-                else if (remote || !NeiActions.TryStow(body, item)) dropped++;
+                if (remote || !inventory!.Stow(item, explicitPlacement: false)) dropped++;
                 given++;
             }
+            return true;
         }
-        return true;
+        finally { if (!remote) Plugin.Instance?.QueueInventoryRefresh(PlayerCamera.main); }
     }
 
     private static CatalogItem? ResolveEntry(Catalog catalog, string id, bool liquid) =>
         catalog.TryGetItem(Catalog.ItemKey(id, liquid), out var item) && !item.IsVirtual &&
         item.Kind == (liquid ? CatalogItemKind.Liquid : CatalogItemKind.Item) && item.Id == id ? item : null;
 
-    private static bool CheckContents(JObject data)
-    {
-        foreach (JObject child in (JArray)data["contents"]!)
-        {
-            if (ResolveEntry(Catalog.Shared, (string)child["id"]!, false) is not { } entry ||
-                NeiActions.PrepareGive(entry, out _, out _) != null || !CheckContents(child)) return false;
-        }
-        return true;
-    }
-
     private static bool CanSync(TogetherCheatApi api, GameObject item, string expected) =>
-        item.TryGetComponent<Item>(out var root) && string.Equals("item:" + root.id, expected, StringComparison.OrdinalIgnoreCase) &&
+        item.TryGetComponent<Item>(out var root) && expected.StartsWith("item:", StringComparison.OrdinalIgnoreCase) &&
+        expected.AsSpan(5).Equals(root.id.AsSpan(), StringComparison.OrdinalIgnoreCase) &&
         item.GetComponentsInChildren<WaterContainerItem>(true).All(container => container.stack == null ||
             container.stack.All(liquid => liquid != null && api.SupportsLiquid(liquid.liquidId)));
 

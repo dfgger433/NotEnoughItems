@@ -28,6 +28,7 @@
     <Compile Include="OrderShortageBookmarkTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Shortages.cs" />
     <Compile Include="MissingBookmarkTests.cs" />
     <Compile Include="$(NeiSourceDir)Bookmarks/BookmarkItemData.cs" />
+    <Compile Include="$(NeiSourceDir)Integrations/SpawnCursor.cs" />
     <Compile Include="LocalizationTests.cs;$(NeiSourceDir)Localization/NeiText.cs" />
     <Compile Include="ResourcePackTests.cs;$(NeiSourceDir)UI/Styling/NeiResourcePacks.cs" />
     <Content Include="../../Lang/en_us.json;../../Lang/zh_cn.json" Link="Lang/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

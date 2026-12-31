@@ -28,7 +28,9 @@ internal static class BookmarkItemState
         TypeNameHandling = TypeNameHandling.None, DateParseHandling = DateParseHandling.None, MaxDepth = 48
     });
 
-    // Match only save components already present on this prefab. Never resolve or construct types from a bookmark.
+    // These descriptors are keyed by actual component types, never by a name supplied by a bookmark.
+    private static readonly Dictionary<Type, List<string>?> ComponentKeys = new();
+
     private static IEnumerable<(string Key, MonoBehaviour Component)> Components(Item item)
     {
         var counts = new Dictionary<Type, int>();
@@ -36,11 +38,14 @@ internal static class BookmarkItemState
         {
             if (!component) continue;
             var type = component.GetType();
-            if (!type.IsDefined(typeof(Saveable), false) ||
-                type.GetCustomAttribute<JsonObjectAttribute>()?.MemberSerialization != MemberSerialization.OptIn) continue;
+            if (!ComponentKeys.TryGetValue(type, out var keys))
+                ComponentKeys[type] = keys = type.IsDefined(typeof(Saveable), false) &&
+                    type.GetCustomAttribute<JsonObjectAttribute>()?.MemberSerialization == MemberSerialization.OptIn ? new() : null;
+            if (keys == null) continue;
             counts.TryGetValue(type, out int index);
             counts[type] = index + 1;
-            yield return (type.FullName + ":" + index, component);
+            if (keys.Count == index) keys.Add(type.FullName + ":" + index);
+            yield return (keys[index], component);
         }
     }
 
@@ -91,14 +96,19 @@ internal static class BookmarkItemState
 
     internal static (float? Weight, float? PerItem) RestoreContainerLimits(Container container, JObject snapshot)
     {
+        var saved = ReadLimits(snapshot);
+        ApplyLimits(container, saved);
+        return saved;
+    }
+
+    private static (float? Weight, float? PerItem) ReadLimits(JObject snapshot)
+    {
         static float? Limit(JToken? value) =>
             value?.Type is JTokenType.Integer or JTokenType.Float && (double)value is >= 0 and <= float.MaxValue
                 ? (float)value : null;
 
         var limits = snapshot["container"] as JObject;
-        var saved = (Limit(limits?["maxWeight"]), Limit(limits?["maxWeightPerItem"]));
-        ApplyLimits(container, saved);
-        return saved;
+        return (Limit(limits?["maxWeight"]), Limit(limits?["maxWeightPerItem"]));
     }
 
     internal static void ApplyLimits(Container container, (float? Weight, float? PerItem) saved)
@@ -121,13 +131,17 @@ internal static class BookmarkItemState
         StartingItems.TryGetValue(item, out var saved) ? saved.Limits : default;
 
     private static void PrepareSpawn(Item item, JObject data)
+        => RememberSpawn(item, ReadLimits(data), data["components"]!["WaterContainerItem:0"] != null);
+
+    private static void RememberSpawn(Item item, (float? Weight, float? PerItem) limits, bool bottle)
     {
         // Both CanHoldItem and LoadItem read these limits. Set them before the first
         // child, on the spawned instance only, including nested and empty containers.
-        var limits = item.container is { } container ? RestoreContainerLimits(container, data) : default;
+        if (item.container is { } container) ApplyLimits(container, limits);
+        else limits = default;
         var values = new SpawnValues(item, limits);
         StartingItems.Add(item, values);
-        if (data["components"]!["WaterContainerItem:0"] != null) StartingBottles.Add(item, values);
+        if (bottle) StartingBottles.Add(item, values);
     }
 
     internal static void Install(Harmony harmony)
@@ -154,38 +168,52 @@ internal static class BookmarkItemState
         ___item.condition = saved.Condition;
     }
 
-    internal static void RestoreFields(Item item, JObject data)
+    internal static void RestoreFields(Item item, JObject data) => new SavedFields(data).Restore(item);
+
+    private sealed class SavedFields(JObject data)
     {
-        if (item.id != (string?)data["id"]) throw new InvalidDataException("Item prefab does not match snapshot.");
-        item.condition = (float)data["condition"]!;
-        item.label = (string?)data["label"];
-        item.colorSwatch = (int)data["swatch"]!;
-        item.favourited = (bool)data["favourited"]!;
-        item.wetTime = (float)data["wetTime"]!;
-        item.decayMultiplier = (float)data["decayMultiplier"]!;
-        item.nameAppend = (string?)data["nameAppend"];
+        internal readonly string Id = (string)data["id"]!;
+        private readonly string? _label = (string?)data["label"], _suffix = (string?)data["nameAppend"];
+        private readonly float _condition = (float)data["condition"]!, _wet = (float)data["wetTime"]!, _decay = (float)data["decayMultiplier"]!;
+        private readonly int _swatch = (int)data["swatch"]!;
+        private readonly bool _favorite = (bool)data["favourited"]!;
+
+        internal void Restore(Item item)
+        {
+            if (item.id != Id) throw new InvalidDataException("Item prefab does not match snapshot.");
+            item.condition = _condition;
+            item.label = _label;
+            item.colorSwatch = _swatch;
+            item.favourited = _favorite;
+            item.wetTime = _wet;
+            item.decayMultiplier = _decay;
+            item.nameAppend = _suffix;
+        }
     }
 
     // Never populate arbitrary components or invoke save providers from a network request.
-    private static void RestoreNetworkComponents(Item item, JObject components, Func<string, bool> supportsLiquid)
+    private static Action<Item> NetworkComponents(JObject components, Func<string, bool> supportsLiquid)
     {
-        if (components["AmmoScript:0"] is JObject ammoState && ammoState["rounds"] != null)
+        int? rounds = components["AmmoScript:0"]?["rounds"] is { } ammoValue ? ReadRounds(ammoValue, int.MaxValue) : null;
+        int? magazine = components["GunScript:0"]?["roundsInMag"] is { } gunValue ? ReadRounds(gunValue, int.MaxValue) : null;
+        var liquids = components["WaterContainerItem:0"] is JObject liquidState
+            ? ReadLiquids(liquidState["stack"] as JArray ?? throw new InvalidDataException("Missing contents."), supportsLiquid) : null;
+        return item =>
         {
-            if (!item.TryGetComponent<AmmoScript>(out var ammo)) throw new InvalidDataException("Missing ammunition component.");
-            ammo.rounds = ReadRounds(ammoState["rounds"]!, ammo.maxRounds);
-        }
-        if (components["GunScript:0"] is JObject gunState && gunState["roundsInMag"] != null)
-        {
-            if (!item.TryGetComponent<GunScript>(out var gun)) throw new InvalidDataException("Missing gun component.");
-            gun.roundsInMag = ReadRounds(gunState["roundsInMag"]!, gun.magCapacity);
-        }
-        if (components["WaterContainerItem:0"] is JObject liquidState)
-        {
-            if (!item.TryGetComponent<WaterContainerItem>(out var bottle) || liquidState["stack"] is not JArray stack)
-                throw new InvalidDataException("Missing liquid container or contents.");
-            RestoreNetworkLiquids(bottle, stack, supportsLiquid);
-            // Filling updates condition. RestoreFields below keeps the saved condition.
-        }
+            if (rounds is int count)
+            {
+                if (!item.TryGetComponent<AmmoScript>(out var ammo) || count > ammo.maxRounds) throw new InvalidDataException("Invalid ammunition.");
+                ammo.rounds = count;
+            }
+            if (magazine is int loaded)
+            {
+                if (!item.TryGetComponent<GunScript>(out var gun) || loaded > gun.magCapacity) throw new InvalidDataException("Invalid magazine.");
+                gun.roundsInMag = loaded;
+            }
+            if (liquids == null) return;
+            if (!item.TryGetComponent<WaterContainerItem>(out var bottle)) throw new InvalidDataException("Missing liquid container.");
+            Fill(bottle, liquids);
+        };
     }
 
     private static int ReadRounds(JToken value, int capacity) =>
@@ -193,69 +221,113 @@ internal static class BookmarkItemState
             ? count : throw new InvalidDataException("Invalid ammunition count.");
 
     private static void RestoreNetworkLiquids(WaterContainerItem bottle, JArray stack, Func<string, bool> supportsLiquid)
+        => Fill(bottle, ReadLiquids(stack, supportsLiquid));
+
+    private static (string Id, float Amount)[] ReadLiquids(JArray stack, Func<string, bool> supportsLiquid)
     {
-        if (!float.IsFinite(bottle.Capacity) || bottle.Capacity <= 0 || stack.Count > byte.MaxValue)
-            throw new InvalidDataException("Invalid liquid container.");
-        bottle.DrainAll();
-        foreach (var part in stack)
+        if (stack.Count > byte.MaxValue) throw new InvalidDataException("Invalid liquid container.");
+        var result = new (string, float)[stack.Count];
+        for (int i = 0; i < stack.Count; i++)
         {
-            if (part is not JObject liquid || liquid["liquidId"]?.Type != JTokenType.String ||
+            if (stack[i] is not JObject liquid || liquid["liquidId"]?.Type != JTokenType.String ||
                 liquid["amount"]?.Type is not (JTokenType.Integer or JTokenType.Float) ||
                 (string?)liquid["liquidId"] is not { Length: > 0 } id || !supportsLiquid(id))
                 throw new InvalidDataException("Unavailable liquid.");
             float amount = (float)liquid["amount"]!;
-            if (!float.IsFinite(amount) || amount <= 0 || amount > bottle.SpaceLeft || bottle.AddLiquid(id, amount) != amount)
-                throw new InvalidDataException("Invalid liquid amount.");
+            if (!float.IsFinite(amount) || amount <= 0) throw new InvalidDataException("Invalid liquid amount.");
+            result[i] = (id, amount);
         }
+        return result;
+    }
+
+    private static void Fill(WaterContainerItem bottle, (string Id, float Amount)[] liquids)
+    {
+        if (!float.IsFinite(bottle.Capacity) || bottle.Capacity <= 0) throw new InvalidDataException("Invalid liquid container.");
+        bottle.DrainAll();
+        foreach (var (id, amount) in liquids)
+            if (amount > bottle.SpaceLeft || bottle.AddLiquid(id, amount) != amount)
+                throw new InvalidDataException("Invalid liquid amount.");
     }
 
     internal static void Apply(Item item, JObject data, Func<string, Item>? createChild = null, Func<string, bool>? networkLiquid = null)
     {
+        if (createChild != null)
+        {
+            new SpawnTemplate(data, id => _ => createChild(id), networkLiquid).Restore(item, default);
+            return;
+        }
+        // Inactive previews cannot run providers or create children.
+        RestoreFields(item, data);
         var components = (JObject)data["components"]!;
-        if (networkLiquid != null)
-        {
-            RestoreNetworkComponents(item, components, networkLiquid);
-            RestoreFields(item, data);
-        }
-        else
-        {
-            RestoreFields(item, data);
-            if (components.HasValues)
-            {
-                var serializer = Serializer();
-                foreach (var (key, component) in Components(item))
-                {
-                    if (components[key] is not JObject state) continue;
-                    if (createChild == null && component.GetType().Assembly != typeof(Item).Assembly) continue;
-                    using var reader = state.CreateReader();
-                    serializer.Populate(reader, component);
-                }
-            }
-        }
-        // Inactive tooltip previews must not run mod callbacks or spawn real children.
-        if (createChild == null) return;
-        PrepareSpawn(item, data);
-        if (data["contents"] is JArray { Count: > 0 } contents) LoadContents(item, contents, createChild, networkLiquid);
-        if (networkLiquid == null && data["providers"] is JObject { Count: > 0 } saved) RestoreProviders(item, saved);
+        if (components.HasValues) Populate(item, components, Serializer(), preview: true);
     }
 
-    private static void LoadContents(Item item, JArray contents, Func<string, Item> createChild, Func<string, bool>? networkLiquid)
+    private static void Populate(Item item, JObject components, JsonSerializer serializer, bool preview)
     {
-        foreach (JObject child in contents)
+        foreach (var (key, component) in Components(item))
         {
-            if (!item.container) throw new InvalidDataException("Missing container.");
-            var nested = createChild((string)child["id"]!);
-            try
+            if (components[key] is not JObject state || (preview && component.GetType().Assembly != typeof(Item).Assembly)) continue;
+            using var reader = state.CreateReader();
+            serializer.Populate(reader, component);
+        }
+    }
+
+    // Each node owns one read-only snapshot. Only opaque mod components need the
+    // save serializer, which must still produce independent mutable state per copy.
+    internal sealed class SpawnTemplate
+    {
+        private readonly SavedFields _fields;
+        private readonly (float? Weight, float? PerItem) _limits;
+        private readonly bool _bottle;
+        private readonly Action<Item>? _network;
+        private readonly JObject? _components, _providers;
+        private readonly JsonSerializer? _serializer;
+        private readonly (Func<Vector2, Item> Create, SpawnTemplate State)[] _children;
+
+        internal SpawnTemplate(JObject data, Func<string, Func<Vector2, Item>> resolve, Func<string, bool>? networkLiquid)
+        {
+            _fields = new SavedFields(data);
+            _limits = ReadLimits(data);
+            var components = (JObject)data["components"]!;
+            _bottle = components["WaterContainerItem:0"] != null;
+            if (networkLiquid != null) _network = NetworkComponents(components, networkLiquid);
+            else
             {
-                Apply(nested, child, createChild, networkLiquid);
-                if (networkLiquid != null && !item.container.CanHoldItem(nested)) throw new InvalidDataException("Invalid contents.");
-                item.container.LoadItem(nested);
-                if (nested.transform.parent != item.container.transform) throw new InvalidDataException("Container rejected item.");
+                if (components.HasValues) (_components, _serializer) = (components, Serializer());
+                if (data["providers"] is JObject { Count: > 0 } saved) _providers = saved;
             }
-            catch
+            _children = ((JArray)data["contents"]!).Cast<JObject>().Select(child =>
+                (resolve((string)child["id"]!), new SpawnTemplate(child, resolve, networkLiquid))).ToArray();
+        }
+
+        internal void Restore(Item item, Vector2 position)
+        {
+            _network?.Invoke(item); // Filling a bottle changes condition; restore saved fields afterwards.
+            _fields.Restore(item);
+            if (_components != null) Populate(item, _components, _serializer!, preview: false);
+            RememberSpawn(item, _limits, _bottle);
+            if (_children.Length != 0) LoadChildren(item, position);
+            if (_providers != null) RestoreProviders(item, _providers);
+        }
+
+        private void LoadChildren(Item item, Vector2 position)
+        {
+            foreach (var (create, state) in _children)
             {
-                UnityEngine.Object.Destroy(nested.gameObject);
-                throw;
+                if (!item.container) throw new InvalidDataException("Missing container.");
+                var nested = create(position);
+                try
+                {
+                    state.Restore(nested, position);
+                    if (_network != null && !item.container.CanHoldItem(nested)) throw new InvalidDataException("Invalid contents.");
+                    item.container.LoadItem(nested);
+                    if (nested.transform.parent != item.container.transform) throw new InvalidDataException("Container rejected item.");
+                }
+                catch
+                {
+                    UnityEngine.Object.Destroy(nested.gameObject);
+                    throw;
+                }
             }
         }
     }
@@ -268,7 +340,7 @@ internal static class BookmarkItemState
             null, new object[] { camera.body, camera, WorldGeneration.world }, null)!;
         foreach (var pair in providers)
             if (saved[pair.Key] is JObject info)
-                pair.Value.Restore(item, item.id, info["payload"]!, (int)info["version"]!, context);
+                pair.Value.Restore(item, item.id, info["payload"]!.DeepClone(), (int)info["version"]!, context);
         typeof(SaveRestoreContext).GetMethod("ExecuteDeferred", Internal | BindingFlags.Instance)?.Invoke(context, null);
     }
 }

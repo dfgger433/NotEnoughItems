@@ -258,6 +258,24 @@ internal static class BookmarkStorageTests
         edit["wetTime"] = 123;
         edit["label"] = "edited";
         var saved = BookmarkBook.FromJson(json.ToString()).Entries.Single().ActiveData(true)!;
+        var templateType = state.GetNestedType("SpawnTemplate", BindingFlags.NonPublic)!;
+        Func<string, Func<UnityEngine.Vector2, Item>> neverCreate = _ => throw new InvalidOperationException();
+        var template = Activator.CreateInstance(templateType, Instance | BindingFlags.Public, null,
+            [saved.Open(), neverCreate, null], null)!;
+        var restore = templateType.GetMethod("Restore", Instance)!.CreateDelegate<Action<Item, UnityEngine.Vector2>>(template);
+        for (int i = 0; i < 137; i++)
+        {
+            var copy = New<Item>();
+            copy.id = "bag";
+            var container = New<Container>();
+            typeof(Item).GetField("cont", Instance | BindingFlags.Public)!.SetValue(copy, container);
+            restore(copy, default);
+            Check(copy.condition == .35f && copy.label == "edited" && container.maxWeight == 30.5f,
+                "A shared batch template creates independent items and container limits beyond 64 copies.");
+            copy.condition = 0;
+            copy.label = "changed";
+            container.maxWeight = 0;
+        }
         foreach (bool? chain in new bool?[] { null, false, true })
         {
             var data = chain == null ? saved : CheatPermission.Decode(

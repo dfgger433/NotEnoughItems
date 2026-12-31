@@ -262,6 +262,19 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void OnLanguageChanged(object sender, EventArgs args) => Catalog.Shared.Invalidate();
 
+    private ConfigEntry<bool> _frameSpawn = null!;
+    internal bool FrameSpawn
+    {
+        get => _frameSpawn.Value;
+        set
+        {
+            _frameSpawn.Value = value;
+            if (!value) NeiActions.CancelSpawn();
+        }
+    }
+
+    internal void SpawnStatus(string text) => _window.DisplayStatus(text);
+
     internal SpawnMode ItemSpawnMode
     {
         get => _spawnMode.Value == SpawnMode.SpawnToPlayer ? SpawnMode.SpawnToPlayer : SpawnMode.Nei;
@@ -313,7 +326,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void RefreshChangedInventory()
     {
-        if (_inventoryRefreshFrame < 0 || _inventoryRefreshFrame == Time.frameCount) return;
+        if (NeiActions.Spawning || _inventoryRefreshFrame < 0 || _inventoryRefreshFrame == Time.frameCount) return;
         var camera = _inventoryRefreshCamera;
         var body = _inventoryRefreshBody;
         if (camera && camera == PlayerCamera.main && body && camera.body == body && camera.dragItem) return;
@@ -328,8 +341,16 @@ public sealed class Plugin : BaseUnityPlugin
         {
             GameSurface.RefreshContainerRows(camera!);
             if (refreshRecipes) GameSurface.RefreshWearableRows(camera!);
-            _window.RefreshBookmarkStock();
-            _window.RefreshOrderStock();
+            if (Time.unscaledTime >= _nextRefresh && _active != GameSurface.Kind.Closed)
+            {
+                _nextRefresh = Time.unscaledTime + 1.3f;
+                _window.RefreshCatalog(Logger); // Also refreshes bookmark and order stock.
+            }
+            else
+            {
+                _window.RefreshBookmarkStock();
+                _window.RefreshOrderStock();
+            }
         }
         catch (Exception error) { Logger.LogWarning("Could not refresh the changed inventory: " + error.Message); }
 
@@ -347,6 +368,9 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal static ConfigEntry<SpawnMode> BindSpawnMode(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnMode",
         SpawnMode.Nei, "Single-player cheat delivery. Nei stows without replacing gear; SpawnToPlayer uses vanilla automatic pickup.");
+
+    internal static ConfigEntry<bool> BindFrameSpawn(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawn", false,
+        "Spread your single-player or host inventory-only bookmark spawns over multiple frames. Escape cancels the remaining items.");
 
     internal static ConfigEntry<int> BindSpawnAmount(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnAmount", 1,
         new ConfigDescription("Shared quantity for left-click item giving in Cheat mode and bookmark quantity shortcuts.",
@@ -378,6 +402,7 @@ public sealed class Plugin : BaseUnityPlugin
         _debugLogging.SettingChanged += OnDebugLoggingChanged;
         _allowCheats.SettingChanged += OnAllowCheatsChanged;
         _spawnMode = BindSpawnMode(Config);
+        _frameSpawn = BindFrameSpawn(Config);
         _scale = Config.Bind("NotEnoughItems", "Scale", 1f, new ConfigDescription("Sidebar scale multiplier.", new AcceptableValueRange<float>(0.7f, 1.4f)));
         _toggle = Config.Bind("NotEnoughItems", "Toggle", KeyCode.O, "Show or hide the NEI overlay on the open surface.");
         _recipes = Config.Bind("NotEnoughItems", "RecipesKey", KeyCode.R, "Look up recipes for the hovered item.");
@@ -496,6 +521,7 @@ public sealed class Plugin : BaseUnityPlugin
         _pointerCapture = false;
         if (!_enabled.Value)
         {
+            NeiActions.CancelSpawn();
             _backpackOrder = null;
             _active = GameSurface.Kind.Closed;
             _host = null;
@@ -515,6 +541,8 @@ public sealed class Plugin : BaseUnityPlugin
         TogetherCraftCapability.Update(Logger);
         if (_window != null) _window.FlushDebugSnapshot();
         ReadInput();
+        if (_active == GameSurface.Kind.Closed) NeiActions.CancelSpawn();
+        else NeiActions.TickSpawn();
     }
 
     internal void ReadInput()
@@ -531,6 +559,13 @@ public sealed class Plugin : BaseUnityPlugin
         if (!_enabled.Value && !togglePressed) return;
         DetectSurface();
         if (_active == GameSurface.Kind.Closed) return;
+        if (NeiActions.Spawning && Input.GetKeyDown(KeyCode.Escape))
+        {
+            _escapeDown = true;
+            CaptureKey();
+            NeiActions.CancelSpawn();
+            return;
+        }
         // Read a new binding before its old or new action (including the overlay toggle) can run.
         if (_window.CaptureShortcutBinding())
         {
@@ -558,7 +593,7 @@ public sealed class Plugin : BaseUnityPlugin
             if (_enabled.Value) DetectSurface();
         }
         if (!_enabled.Value) return;
-        if (Time.unscaledTime >= _nextRefresh)
+        if (!NeiActions.Spawning && _inventoryRefreshFrame < 0 && Time.unscaledTime >= _nextRefresh)
         {
             _nextRefresh = Time.unscaledTime + 1.3f;
             _window.RefreshCatalog(Logger);
@@ -938,6 +973,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void OnDisable()
     {
+        NeiActions.CancelSpawn();
         OrderApi.Detach(_window);
         FlushDebugDragRelease();
         NeiDiagnostics.SetSink(null);

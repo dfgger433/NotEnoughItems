@@ -71,8 +71,9 @@ internal sealed record BookmarkItemData
             Rounds(components["AmmoScript:0"], "rounds", "maxRounds") ?? Rounds(components["GunScript:0"], "roundsInMag", "magCapacity"));
     }
 
-    private static JObject Read(string json)
+    internal static JObject Read(string json)
     {
+        if (json.Length > MaxLength) throw new InvalidDataException("Item snapshot too large.");
         using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = MaxJsonDepth };
         var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         if (reader.Read()) throw new InvalidDataException("Trailing snapshot data.");

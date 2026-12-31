@@ -91,7 +91,11 @@ internal static class CheatPermission
         foreach (JObject child in (JArray)item["contents"]!) StripLocalProviders(child);
     }
 
-    internal static List<Row>? Decode(byte[] packet, out bool chain)
+    internal static List<Row>? Decode(byte[] packet, out bool chain) => DecodeBatch(packet, out chain, null);
+
+    // Keep the validated trees only for the duration of host preparation. They never
+    // become part of bookmark identity or get passed to a remote save provider.
+    internal static List<Row>? DecodeBatch(byte[] packet, out bool chain, Dictionary<BookmarkItemData, JObject>? trees)
     {
         chain = packet.Length > 0 && packet[0] == Chain;
         if (packet.Length is < 10 or > MaxPacketBytes || packet[0] is not (Give or Chain)) return null;
@@ -110,9 +114,11 @@ internal static class CheatPermission
                 string id = Encoding.ASCII.GetString(reader.ReadBytes(length));
                 int size = reader.ReadUInt16();
                 if (size > stream.Length - stream.Position) return null;
-                var data = size == 0 ? null : BookmarkItemData.Parse("item:" + id, Utf8.GetString(reader.ReadBytes(size)));
+                var snapshot = size == 0 ? null : BookmarkItemData.Read(Utf8.GetString(reader.ReadBytes(size)));
+                var data = snapshot == null ? null : BookmarkItemData.FromObject("item:" + id, snapshot);
                 var row = new Row(id, amount, kind == 1, data);
-                if (!budget.Accept(row, data?.Open())) return null;
+                if (!budget.Accept(row, snapshot)) return null;
+                if (data != null) trees?.TryAdd(data, snapshot!);
                 rows.Add(row);
             }
             return rows;

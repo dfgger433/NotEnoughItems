@@ -1182,7 +1182,7 @@ internal sealed partial class NeiWindow
                 _debugLastTip = key;
         }
     }
-    private void DisplayStatus(string text)
+    internal void DisplayStatus(string text)
     {
         _status = text;
         _statusUntil = Time.unscaledTime + 3.5f;
