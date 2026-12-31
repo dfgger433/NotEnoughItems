@@ -13,6 +13,7 @@ public sealed class OrderPattern
         Source = pattern.Source;
         RecipeId = pattern.RecipeId;
         ResolvedRecipeId = pattern.Resolve(catalog)?.Id;
+        ManualOnly = pattern.ManualOnly;
     }
 
     /// <summary>Typed output browse ID.</summary>
@@ -23,6 +24,8 @@ public sealed class OrderPattern
     public string RecipeId { get; }
     /// <summary>Current recipe ID after matching the formula, or null if unavailable.</summary>
     public string? ResolvedRecipeId { get; }
+    /// <summary>True when the player has excluded this pattern from orders and automatic crafting.</summary>
+    public bool ManualOnly { get; }
 }
 
 /// <summary>A material, retained tool, requirement or product in a plan snapshot.</summary>

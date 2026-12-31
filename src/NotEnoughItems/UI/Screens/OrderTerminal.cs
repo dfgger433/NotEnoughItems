@@ -171,14 +171,22 @@ internal sealed partial class NeiWindow
             case OrderDraftResult.NoProducer:
                 NoOrderProducer(id);
                 break;
+            case OrderDraftResult.ManualOnly:
+                Status(L("order.manual_required", Display(id)));
+                break;
         }
     }
 
-    private enum OrderDraftResult { Amount, ChoosePattern, NoProducer }
+    private enum OrderDraftResult { Amount, ChoosePattern, NoProducer, ManualOnly }
 
     private OrderDraftResult BeginOrderDraft(string id, string source)
     {
         var pattern = _orderPatterns.Find(id);
+        if (pattern?.ManualOnly == true)
+        {
+            ResetOrderTerminal();
+            return OrderDraftResult.ManualOnly;
+        }
         if (pattern?.Resolve(_catalog) == null)
         {
             ResetOrderTerminal();
@@ -217,7 +225,7 @@ internal sealed partial class NeiWindow
         _orderTextRect = default;
         if (_orderPage == OrderPage.Library) { DrawPatternLibrary(_orderLibraryLayout); return; }
         // The catalog can refresh while the amount or plan page is still open.
-        if (_orderProduct is not { } product || _orderPatterns.Resolve(product, _catalog) == null)
+        if (_orderProduct is not { } product || _orderPatterns.FindAutomatic(product)?.Resolve(_catalog) == null)
         {
             ResetOrderTerminal();
             Status(L("order.pattern_unavailable"));

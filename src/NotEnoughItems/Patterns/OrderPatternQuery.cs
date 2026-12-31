@@ -28,7 +28,7 @@ internal sealed class OrderPatternRow
     internal bool IsLiquid => OutputId.StartsWith("liquid:", StringComparison.OrdinalIgnoreCase);
     internal Recipe? Recipe { get; }
     internal double StoredAmount { get; }
-    internal bool IsCraftable => Recipe != null;
+    internal bool IsCraftable => Recipe != null && !Pattern.ManualOnly;
 
     private readonly CatalogItem? _item;
     private readonly string _text, _source;

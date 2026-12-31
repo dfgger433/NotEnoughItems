@@ -165,6 +165,16 @@ internal static class PatternOrderTests
             Prop<string>(link, "ItemId") == "item:ingot" && Prop<double>(link, "Quantity") == 4), "Shares exact planned allocations, reuses tools, and keeps stock snapshots read-only.");
         Check(!Rows(Plan("item:gear", 1, new() { ["ingot"] = 2, ["tool"] = 1 }), "Missing").Any(), "Stock covers every input without crafting a dependency.");
 
+        Check((bool)Call(lib, "TrySetManualOnly", "item:ingot", true, null)! && (bool)Call(lib, "Reload")!,
+            "Manual-only restriction persists.");
+        plan = Plan("item:gear", 5, onHand, new() { ["ore"] = 20 });
+        Check(route.Length == 1 && Prop<Formula>(route[0], "Recipe") == gear && Rows(plan, "Diagnostics").Length == 0,
+            "Do not expand a manual-only input, even with enough ore to smelt it.");
+        Expect(plan, "ExternalShortages", "item:ingot", 4);
+        Check(Rows(Plan("item:gear", 1, onHand), "Missing").Length == 0 && route.Length == 1,
+            "Existing stock of a manual-only input can still fund a consumer.");
+        Check(Rows(Plan("liquid:sludge"), "Steps").Length == 1 && !(bool)Call(lib, "RequiresManualCraft", "liquid:sludge", smelt, catalog)!,
+            "A separately encoded coproduct of the same recipe is independent.");
         Check(Delete("item:ingot") && (bool)Call(lib, "Reload")!, "Deleting an encoded output persists.");
         plan = Plan("item:gear");
         Check(Rows(plan, "Steps").Length == 1, "Neither an unencoded catalog alternative nor encoding a coproduct enables a producer.");

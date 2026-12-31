@@ -4,6 +4,16 @@
 
 ---
 
+## 0.16.0
+
+### English
+
+- Right-click a pattern and check Manual to reserve it for hand crafting. Orders and bookmark automation cannot craft it. Orders can still use existing stock and list any shortfall as an external material.
+
+### 中文
+
+- 右键样板可勾选「仅手动」。下单和书签自动制作不能执行该样板，其他订单仍可使用已有库存，缺口列为外部材料。
+
 ## 0.15.7
 
 ### English

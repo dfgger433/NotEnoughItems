@@ -147,6 +147,7 @@ internal static class PatternOrderPlanner
             var resultAllocation = new Allocation();
             if (roots != null) AllocateLots(roots.SelectMany(s => s.Outputs), id, quantity, null, null, resultAllocation);
             else if (library.Find(id) == null) Issue(null, BookmarkChainDiagnosticCode.MissingRecipe, "order.diag.no_pattern", id);
+            else if (library.Find(id)?.ManualOnly == true) Issue(null, BookmarkChainDiagnosticCode.MissingRecipe, "order.manual_only", id);
 
             AssignRemainingCoproducts();
             EstimateMissingDraws();
@@ -194,7 +195,7 @@ internal static class PatternOrderPlanner
 
         private List<Step>? Produce(string key, double requested, RecipeIngredient? constraint, Step? consumer)
         {
-            var pattern = library.Find(key);
+            var pattern = library.FindAutomatic(key);
             if (pattern == null) return null;
             var recipe = Resolve(key, pattern);
             if (recipe == null)
@@ -449,7 +450,7 @@ internal static class PatternOrderPlanner
             });
 
             CatalogItem? RawFavorite() => favorites == null ? null : Candidates(ingredient).FirstOrDefault(c =>
-                favorites.Contains(c.BrowseId) && CanSubstitute(c.BrowseId, ingredient) && library.Find(c.BrowseId) == null &&
+                favorites.Contains(c.BrowseId) && CanSubstitute(c.BrowseId, ingredient) && library.FindAutomatic(c.BrowseId) == null &&
                 !WouldLoop(step.Primary, c.BrowseId) && !ActiveOutput(c.BrowseId, ingredient));
 
             void UseStock(CatalogItem item)
@@ -503,7 +504,7 @@ internal static class PatternOrderPlanner
             if (_products.TryGetValue(key, out var lots)) AllocateLots(lots, key, units, ingredient, step, allocation);
             double remaining = units - allocation.Supplied;
             // A repair cannot manufacture its own damaged input.
-            if (produce && !ingredient.RepairBelow.HasValue && remaining > Epsilon && library.Find(key) != null)
+            if (produce && !ingredient.RepairBelow.HasValue && remaining > Epsilon && library.FindAutomatic(key) != null)
             {
                 // Roll back the entire reverse conversion, not the real stock already credited
                 // to this slot. Stop unwinding at the repeated product unless a choice can retry.
@@ -559,7 +560,7 @@ internal static class PatternOrderPlanner
             }
             if (remaining > 0 && _products.TryGetValue(key, out var products))
                 foreach (var lot in products) UseLot(lot);
-            if (remaining > 0 && produce && library.Find(key) is { } pattern && Resolve(key, pattern) is { } recipe &&
+            if (remaining > 0 && produce && library.FindAutomatic(key) is { } pattern && Resolve(key, pattern) is { } recipe &&
                 recipe.Outputs.FirstOrDefault(o => Ids.Equals(o.BrowseId, key) && Allows(input, o) && o.Amount > 0) is { } output && Uses(output.Condition) > 0)
             {
                 List<Step>? made = null;
@@ -762,7 +763,7 @@ internal static class PatternOrderPlanner
                     string key = input.BrowseId;
                     var reserved = input.IsCatalyst ? _reservedTools : _reservedMaterials;
                     if (reserved.Add(key) && _trialDepth > 0) _undo.Add(() => reserved.Remove(key));
-                    if (library.Find(key) is { } pattern && Resolve(key, pattern) is { } producer &&
+                    if (library.FindAutomatic(key) is { } pattern && Resolve(key, pattern) is { } producer &&
                         !_mappedRecipes.Contains(producer) && producer.Outputs.Any(o => o.Amount > 0 &&
                             Ids.Equals(o.BrowseId, key) && Allows(input, o))) pending.Push(producer);
                 }
@@ -787,7 +788,7 @@ internal static class PatternOrderPlanner
                     if (_products.TryGetValue(id, out var lots))
                         usable += lots.Where(lot => lot.For(step, ingredient) && Allows(ingredient, lot.Output))
                             .Sum(lot => lot.Free * Capacity(lot.Output.Condition));
-                    bool canProduce = library.Find(id) is { } p && Resolve(id, p) is { } recipe && !_active.Contains(recipe) &&
+                    bool canProduce = library.FindAutomatic(id) is { } p && Resolve(id, p) is { } recipe && !_active.Contains(recipe) &&
                         (_probeDepth == 0 || canExecute == null || canExecute(recipe)) &&
                         recipe.Outputs.Any(o => o.Amount > 0 && Ids.Equals(o.BrowseId, id) && Allows(ingredient, o));
                     return (Item: candidate, Fraction: usable / (wear > 0 ? step.Batches : Cost(ingredient, candidate, units)), CanProduce: canProduce);

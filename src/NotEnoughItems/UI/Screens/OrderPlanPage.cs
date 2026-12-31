@@ -32,7 +32,7 @@ internal sealed partial class NeiWindow
     internal OrderPlan? PreviewOrder(string id, int quantity)
     {
         var library = QueryPatterns;
-        if (library.Find(id) is not { } pattern || pattern.Resolve(_catalog) == null) return null;
+        if (library.FindAutomatic(id) is not { } pattern || pattern.Resolve(_catalog) == null) return null;
         var review = BuildOrderPlan(library, pattern.OutputId, quantity);
         return new OrderPlan(pattern.OutputId, quantity, review.Plan, review.Block, review.AutoMaterials);
     }
@@ -44,6 +44,7 @@ internal sealed partial class NeiWindow
         var library = _orderMode ? _orderPatterns : RecipePatternLibrary.ReadSnapshot(
             _orderPatterns?.DirectoryPath ?? RecipePatternLibrary.LocalDirectory);
         if (library.Find(id) is not { } pattern) return "missing_pattern";
+        if (pattern.ManualOnly) return "manual_only";
         if (pattern.Resolve(_catalog) == null) return "unresolved_pattern";
         var review = chooseQuantity ? null : BuildOrderPlan(library, pattern.OutputId, quantity);
         if (!_orderMode)

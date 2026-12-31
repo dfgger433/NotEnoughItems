@@ -205,11 +205,16 @@ internal sealed partial class NeiWindow
             return valid;
         }
 
+        // Use the selected output, not every coproduct of the recipe. Recheck the live
+        // library at each batch, without reading the file again while crafting.
+        bool ManualOnly(BookmarkChainBalanceStep step) =>
+            QueryPatterns.RequiresManualCraft(route[step.EntryIndex].Id, step.Recipe, _catalog);
+
         IEnumerator Run()
         {
             if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.entry", $"phase=coroutine_start from_bookmarks={fromBookmarks} page={NeiDiagnostics.Value(page)} route_count={route.Count}");
             bool restoreTerminal = false;
-            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, route, backpack, topUp, favorites, patternRequest,
+            var job = BookmarkCrafting.Execute(planOrder, Status, ContextValid, route, backpack, topUp, favorites, ManualOnly, patternRequest,
                 returnToTerminal ? () => restoreTerminal = true : null);
             try
             {

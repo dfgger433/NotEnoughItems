@@ -1,2 +1,2 @@
-Orders now count uses by quality value and share the remaining supply across qualities on the same item. Single-player orders prefer eligible favorites without counting the same item more than once.
-下单按性质数值计算可用次数，同一件物品的多个性质共享剩余用量。单人下单优先使用合格的收藏材料，不再重复计算所需件数。
+Right-click a pattern and check Manual to reserve it for hand crafting. Orders and bookmark automation cannot craft it. Orders can still use existing stock and list any shortfall as an external material.
+右键样板可勾选「仅手动」。下单和书签自动制作不能执行该样板，其他订单仍可使用已有库存，缺口列为外部材料。

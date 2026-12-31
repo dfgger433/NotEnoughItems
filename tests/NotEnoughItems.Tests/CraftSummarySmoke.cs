@@ -94,7 +94,7 @@ internal static class CraftSummarySmoke
             var request = Activator.CreateInstance(requestType, instanceFlags, null,
                 ["liquid:water", 120d, 120d, 0d, true, false, null, -1, 0d], null)!;
             var execute = crafting.GetMethod("Execute", staticFlags)!;
-            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, true, false, null, target, null])!).Dispose();
+            void Queue(object? target) => ((IDisposable)execute.Invoke(null, [null, null, null, null, true, false, null, null, target, null])!).Dispose();
             var starts = new List<OrderExecution>();
             var ends = new List<OrderExecution>();
             OrderApi.OrderStarted += starts.Add;

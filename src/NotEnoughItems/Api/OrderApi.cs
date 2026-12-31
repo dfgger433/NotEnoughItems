@@ -41,7 +41,7 @@ public static class OrderApi
     /// <summary>Calculates a fresh plan without opening the terminal or changing its draft.</summary>
     /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
     /// <param name="quantity">Requested new units, or mL for liquids.</param>
-    /// <returns>Null for unavailable service, invalid input or unresolved pattern. Incomplete plans include shortages.</returns>
+    /// <returns>Null for unavailable service, invalid input, unresolved or manual-only pattern. Incomplete plans include shortages.</returns>
     public static OrderPlan? PreviewOrder(string? outputId, int quantity) =>
         Validate(outputId, quantity, out var id) == null ? Window?.PreviewOrder(id, quantity) : null;
 

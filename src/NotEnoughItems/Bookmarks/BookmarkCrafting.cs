@@ -19,7 +19,8 @@ internal static class BookmarkCrafting
 
     internal static IEnumerator Execute(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
         Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
-        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, BookmarkChainBalanceAmount? patternRequest = null,
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, Func<BookmarkChainBalanceStep, bool> manualOnly,
+        BookmarkChainBalanceAmount? patternRequest = null,
         Action? onSuccess = null)
     {
         int order = Interlocked.Increment(ref _orderSequence);
@@ -34,7 +35,7 @@ internal static class BookmarkCrafting
             summary.PatternRequest = patternRequest;
             OrderApi.Execution(order, patternRequest, "started", 0, null);
         }
-        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, summary);
+        var core = ExecuteCore(planOrder, completed, contextValid, route, backpack, topUp, favorites, manualOnly, summary);
         return CaptureSummary(core, summary);
     }
 
@@ -94,7 +95,8 @@ internal static class BookmarkCrafting
 
     private static IEnumerator ExecuteCore(Func<bool, BookmarkChainBalanceResult> planOrder, Action<string> completed,
         Func<bool> contextValid, IReadOnlyList<BookmarkChainBalanceEntry> route,
-        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, CraftSummary summary)
+        bool backpack, bool topUp, IReadOnlyCollection<string> favorites, Func<BookmarkChainBalanceStep, bool> manualOnly,
+        CraftSummary summary)
     {
         string L(string key, params object[] args) => NeiText.Get(key, Plugin.Instance?.Chinese == true, args);
         int order = summary.OrderId;
@@ -160,6 +162,13 @@ internal static class BookmarkCrafting
             completed(L(topUp ? "bookmark.craft.stock_covers_order" : "bookmark.craft.no_steps"));
             yield break;
         }
+        // Only check scheduled steps: stocked items need no production permission.
+        if (plan.Steps.FirstOrDefault(manualOnly) is { } restricted)
+        {
+            summary.StopEarly("manual_only");
+            completed(L("order.manual_required", restricted.Recipe.Name));
+            yield break;
+        }
         // Don't spend the prerequisites of a repair that lacks a damaged copy.
         if (plan.Steps.FirstOrDefault(s => s.Inputs.Any(i => i.Ingredient?.RepairBelow != null &&
             BookmarkChainStatus.IsShort(i))) is { } blocked)
@@ -213,7 +222,7 @@ internal static class BookmarkCrafting
                     Log("phase=stop reason=order_limit");
                     break;
                 }
-                reason = CanCraft(native, out string? checkFailure);
+                reason = CanCraft(step, native, out string? checkFailure);
                 if (reason.Length != 0)
                 {
                     summary.Stop(checkFailure ?? "can_craft_failed");
@@ -234,7 +243,7 @@ internal static class BookmarkCrafting
                             && made > 0 && Time.realtimeSinceStartup < syncDeadline)
                         {
                             yield return new WaitForSecondsRealtime(TogetherPollInterval);
-                            reason = CanCraft(native, out checkFailure);
+                            reason = CanCraft(step, native, out checkFailure);
                             if (reason.Length != 0) break;
                         }
                         if (NeiDiagnostics.Enabled)
@@ -369,9 +378,14 @@ internal static class BookmarkCrafting
             return session.Matches(current) && (session.Offline || TogetherCrafting.IsPlayable(current));
         }
 
-        string CanCraft(global::Recipe recipe, out string? failure)
+        string CanCraft(BookmarkChainBalanceStep step, global::Recipe recipe, out string? failure)
         {
             if (!ValidSession()) failure = "context_changed";
+            else if (manualOnly(step))
+            {
+                failure = "manual_only";
+                return L("order.manual_required", step.Recipe.Name);
+            }
             else if (!GameSurface.CanOpenCrafting(recipe) || (together != null && recipe.index > ushort.MaxValue))
                 failure = "recipe_no_longer_available";
             else if (camera.body.skills.INT < recipe.INT) failure = "intelligence_too_low";

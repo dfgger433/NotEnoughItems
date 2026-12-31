@@ -17,6 +17,7 @@ internal static class PatternStorageTests
         try
         {
             SingleLibrary(Path.Combine(root.FullName, "fresh"));
+            ManualOnly(Path.Combine(root.FullName, "manual"));
             Migration(Path.Combine(root.FullName, "old"));
             PartialMigration(Path.Combine(root.FullName, "damaged-old"));
             Recovery(Path.Combine(root.FullName, "damaged-new"));
@@ -47,6 +48,33 @@ internal static class PatternStorageTests
             "Both typed outputs must round-trip in one file, replacing only the selected recipe.");
         var document = JObject.Parse(File.ReadAllText(path));
         Check((int?)document["format"] == 2 && ((JArray)document["patterns"]!).Count == 2, "Expected a versioned collection.");
+    }
+
+    private static void ManualOnly(string dir)
+    {
+        var lib = new RecipePatternLibrary(dir);
+        Save(lib, Press, Solid);
+        Save(lib, Press, Liquid);
+        var old = lib.Patterns;
+        var stale = RecipePatternLibrary.ReadSnapshot(dir);
+        Check(stale.Patterns.All(p => !p.ManualOnly) && !lib.TrySetManualOnly("item:unknown", true, out _),
+            "Old records default to automatic and editing cannot create a pattern.");
+        Check(lib.TrySetManualOnly(" ITEM:GEAR ", true, out _) && !ReferenceEquals(lib.Patterns, old) && old.All(p => !p.ManualOnly) &&
+            !stale.TrySetManualOnly(Liquid, true, out _) && stale.Find(Liquid)?.ManualOnly == false,
+            "Publish a fresh snapshot only after the atomic write succeeds.");
+        lib = new RecipePatternLibrary(dir);
+        Save(lib, Lathe, Solid);
+        Check(lib.Reload() && lib.Find(Solid) is { ManualOnly: true, RecipeId: "lathe" } && lib.Find(Liquid)?.ManualOnly == false,
+            "Replacing the selected output retains its restriction, not the coproduct's.");
+        Check(lib.TryDelete(Solid, out _), "Delete the restricted pattern.");
+        Save(lib, Press, Solid);
+        Check(lib.Find(Solid)?.ManualOnly == false, "A newly encoded pattern starts unrestricted.");
+        var path = Path.Combine(dir, Active);
+        var data = JObject.Parse(File.ReadAllText(path));
+        data["patterns"]![0]!["manualOnly"] = "false";
+        File.WriteAllText(path, data.ToString());
+        Check(!lib.Reload() && lib.Find(Solid) == null && lib.Find(Liquid) != null && !lib.TrySetManualOnly(Liquid, true, out _),
+            "Never silently enable a malformed record or overwrite a damaged library.");
     }
 
     private static void Migration(string dir)

@@ -28,6 +28,14 @@ internal static class PatternAvailabilityTests
             var active = Rows(OrderPatternView.Terminal).Single();
             Check(active.Recipe == original && active.StoredAmount == 5, "Installed patterns show stock and the exact encoded recipe.");
 
+            Check(library.TrySetManualOnly(id, true, out _) && Rows(OrderPatternView.Terminal).Count == 0 &&
+                Rows(OrderPatternView.Management).Single() is { IsCraftable: false, Recipe: not null, StoredAmount: 5 } &&
+                library.RequiresManualCraft(id, original, catalog) && !library.RequiresManualCraft(id, alternate, catalog),
+                "Only the matching formula is excluded from automation; its details and stock remain available.");
+            CheckBlockedPlan(catalog, root, id);
+            Check(library.TrySetManualOnly(id, false, out _) && Rows(OrderPatternView.Terminal).Single().Recipe == original,
+                "Turning off manual crafting immediately restores the terminal row.");
+
             catalog.ClearSource(provider);
             // Do this before a library reload so the same cached row sees the revision change.
             Check(Rows(OrderPatternView.Terminal).Count == 0 && query.TotalCount == 0 && query.HasSavedPatterns,

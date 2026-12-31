@@ -12,12 +12,15 @@ using Newtonsoft.Json.Linq;
 namespace NotEnoughItems;
 
 /// <summary>A single typed output and the particular recipe encoded to produce it.</summary>
-internal sealed class RecipePattern(string outputId, string source, string recipeId, string signature)
+internal sealed class RecipePattern(string outputId, string source, string recipeId, string signature, bool manualOnly = false)
 {
     internal string OutputId { get; } = outputId;
     internal string Source { get; } = source;
     internal string RecipeId { get; } = recipeId;
     internal string Signature { get; } = signature;
+    internal bool ManualOnly { get; } = manualOnly;
+
+    internal RecipePattern WithManualOnly(bool value) => new(OutputId, Source, RecipeId, Signature, value);
 
     private Catalog? _catalog;
     private int _revision;
@@ -154,6 +157,12 @@ internal sealed class RecipePatternLibrary
     internal RecipePattern? Find(string outputId) => !string.IsNullOrWhiteSpace(outputId) &&
         _byOutput.TryGetValue(outputId.Trim(), out var pattern) ? pattern : null;
 
+    // Orders treat manual inputs like external materials, including in candidate and cycle probes.
+    internal RecipePattern? FindAutomatic(string outputId) => Find(outputId) is { ManualOnly: false } pattern ? pattern : null;
+
+    internal bool RequiresManualCraft(string outputId, Recipe recipe, Catalog catalog) =>
+        Find(outputId) is { ManualOnly: true } pattern && ReferenceEquals(pattern.Resolve(catalog), recipe);
+
     // Availability is a catalog projection, never a storage or migration filter.
     internal Recipe? Resolve(string outputId, Catalog catalog) => Find(outputId)?.Resolve(catalog);
 
@@ -261,12 +270,15 @@ internal sealed class RecipePatternLibrary
             return false;
         }
         var pattern = new RecipePattern(output.BrowseId, recipe.Source, recipe.Id, RecipePattern.Fingerprint(recipe));
-        return TryChange(id, pattern, out error);
+        return TryChange(id, pattern, null, out error);
     }
 
-    internal bool TryDelete(string outputId, out string error) => TryChange(outputId?.Trim() ?? string.Empty, null, out error);
+    internal bool TryDelete(string outputId, out string error) => TryChange(outputId?.Trim() ?? string.Empty, null, null, out error);
 
-    private bool TryChange(string outputId, RecipePattern? replacement, out string error)
+    internal bool TrySetManualOnly(string outputId, bool value, out string error) =>
+        TryChange(outputId?.Trim() ?? string.Empty, null, value, out error);
+
+    private bool TryChange(string outputId, RecipePattern? replacement, bool? manualOnly, out string error)
     {
         lock (StorageGate)
         {
@@ -274,7 +286,13 @@ internal sealed class RecipePatternLibrary
             if (!_loaded) Reload();
             if (Issues.Count != 0) { error = "Repair and reload the pattern library before editing: " + Issues[0]; return false; }
             var next = new Dictionary<string, RecipePattern>(_byOutput, StringComparer.OrdinalIgnoreCase);
-            if (replacement != null) next[outputId] = replacement;
+            if (replacement != null)
+                next[outputId] = Find(outputId)?.ManualOnly == true ? replacement.WithManualOnly(true) : replacement;
+            else if (manualOnly.HasValue)
+            {
+                if (!next.TryGetValue(outputId, out var pattern)) { error = "Unknown pattern output."; return false; }
+                next[outputId] = pattern.WithManualOnly(manualOnly.Value);
+            }
             else if (!next.Remove(outputId)) { error = "Unknown pattern output."; return false; }
             try
             {
@@ -291,10 +309,16 @@ internal sealed class RecipePatternLibrary
 
     private string WriteAtomic(Dictionary<string, RecipePattern> next, string? expectedHash)
     {
-        var records = new JArray(next.Values.OrderBy(p => p.OutputId, StringComparer.OrdinalIgnoreCase).Select(p => new JObject
+        var records = new JArray();
+        foreach (var p in next.Values.OrderBy(p => p.OutputId, StringComparer.OrdinalIgnoreCase))
         {
-            ["output"] = p.OutputId, ["source"] = p.Source, ["recipe"] = p.RecipeId, ["signature"] = p.Signature
-        }));
+            var record = new JObject
+            {
+                ["output"] = p.OutputId, ["source"] = p.Source, ["recipe"] = p.RecipeId, ["signature"] = p.Signature
+            };
+            if (p.ManualOnly) record["manualOnly"] = true;
+            records.Add(record);
+        }
         var bytes = Utf8.GetBytes(new JObject { ["format"] = Format, ["patterns"] = records }.ToString(Formatting.Indented));
         if (bytes.Length > MaximumBytes) throw new InvalidDataException("Pattern library is too large.");
         string hash = RecipePattern.Hash(bytes);
@@ -362,11 +386,16 @@ internal sealed class RecipePatternLibrary
 
     private static RecipePattern ReadPattern(JToken entry, bool legacy)
     {
-        if (entry is not JObject json || json.Count != (legacy ? 5 : 4)) throw new InvalidDataException("Invalid pattern record.");
+        if (entry is not JObject json) throw new InvalidDataException("Invalid pattern record.");
+        var manualOnly = json["manualOnly"];
+        if (manualOnly != null && (legacy || manualOnly.Type != JTokenType.Boolean))
+            throw new InvalidDataException("Invalid manualOnly flag.");
+        if (json.Count != (legacy || manualOnly != null ? 5 : 4)) throw new InvalidDataException("Invalid pattern record.");
         if (legacy) RequireFormat(json, LegacyFormat);
         string output = Field(json, "output"), signature = Field(json, "signature");
         if (!IsOutput(output) || !IsHash(signature)) throw new InvalidDataException("Invalid output or recipe signature.");
-        return new RecipePattern(output, Field(json, "source"), Field(json, "recipe"), signature.ToLowerInvariant());
+        return new RecipePattern(output, Field(json, "source"), Field(json, "recipe"), signature.ToLowerInvariant(),
+            (bool?)manualOnly ?? false);
     }
 
     private static void Add(Dictionary<string, RecipePattern> loaded, RecipePattern pattern)

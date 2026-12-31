@@ -78,6 +78,14 @@ internal static class OrderApiTests
             block = "player_unavailable";
             Check(Rejected(id, 1, "player_unavailable"), "Both requests need an available player.");
             block = null;
+            Check(library!.GetType().GetMethod("TrySetManualOnly", Instance)!.Invoke(library, [id, true, null]) is true &&
+                OrderApi.GetPatterns().Single(p => p.OutputId == id) is { ManualOnly: true, ResolvedRecipeId: "press" } &&
+                !panel.ManualOnly && OrderApi.PreviewOrder(id, 1) == null && Rejected(id, 1, "manual_only") &&
+                Get("_orderMode") is false && plans.Count == 0, "Manual patterns are visible but cannot open either API draft.");
+            Check(type.GetMethod("BeginOrderDraft", Instance)!.Invoke(window, [id, "middle"])?.ToString() == "ManualOnly" &&
+                Get("_orderProduct") == null && Get("_awaitingOrderPattern") == null &&
+                library.GetType().GetMethod("TrySetManualOnly", Instance)!.Invoke(library, [id, false, null]) is true,
+                "Middle click cannot redirect to the encoder or quantity selector for a manual pattern.");
             Check(Rejected("liquid:panel", 1, "missing_pattern") && OrderApi.PreviewOrder("liquid:panel", 1) == null &&
                 Get("_open") is false && Get("_orderMode") is false, "Do not substitute a solid or open the recipe chooser.");
             var preview = OrderApi.PreviewOrder(" ITEM:PANEL ", 3)!;

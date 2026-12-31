@@ -107,7 +107,8 @@ internal sealed partial class NeiWindow
     {
         IReadOnlyList<OrderPatternRow> Query(string search) => _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock,
             search, sort, descending, pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
-            ruleSort, ruleSort != null ? _catalog.BrowseItems : null, _orderPatternView);
+            ruleSort, ruleSort != null ? _catalog.BrowseItems : null,
+            _managedPattern != null ? OrderPatternView.Management : _orderPatternView);
 
         var rows = Query(_patternSearch);
         if (_patternToReveal is not { } id) return rows;
@@ -314,7 +315,7 @@ internal sealed partial class NeiWindow
 
     private void DrawStorageCell(Rect rect, float u, OrderPatternRow row, bool hover, bool management)
     {
-        if (!row.IsCraftable)
+        if (row.Recipe == null)
         {
             TerminalSkin.Caption(rect, "?", 11 * u, centered: true, bold: true);
             if (hover) Tip(row.DisplayName, PatternUnavailableDetails(row));
@@ -329,9 +330,11 @@ internal sealed partial class NeiWindow
         if (row.StoredAmount > 0)
             NeiSkin.ScaledSlotValue(OrderTerminalSkin.Pad(rect, u), stock.Fit(value => value.Length <= 5),
                 5 * u, row.IsLiquid ? TextAnchor.LowerLeft : TextAnchor.LowerRight, bold: true);
+        else if (row.Pattern.ManualOnly) OrderTerminalSkin.Badge(rect, u, L("order.manual_badge"));
         else if (!management) OrderTerminalSkin.Badge(rect, u, L("order.craft_badge"));
         if (!hover) return;
         string info = L("order.stock", stock.FullText) + "\n" + row.Recipe!.Name;
+        if (row.Pattern.ManualOnly) info += "\n" + L("order.manual_only");
         if (!string.IsNullOrEmpty(decoration.Details)) info += "\n" + decoration.Details;
         var materials = DirectMaterials(row.Recipe);
         if (materials.Length > 0) info += "\n" + L("order.pattern_inputs") + "\n" + string.Join("\n", materials.Select(MaterialDetails));
@@ -411,12 +414,23 @@ internal sealed partial class NeiWindow
             TerminalSkin.Caption(diagram, details, 6 * u, centered: true, wrap: true);
             if (diagram.Contains(Event.current.mousePosition)) Tip(row.DisplayName, details);
         }
-        if (NeiSkin.Button(new Rect(area.x, actions.y, half, actions.height), L("order.delete")))
+        float buttonWidth = (actions.width - 2 * gap) * .29f;
+        var manual = Rect.MinMaxRect(actions.x + buttonWidth + gap, actions.y, actions.xMax - buttonWidth - gap, actions.yMax);
+        if (manual.Contains(Event.current.mousePosition)) Tip(L("order.manual_only"), L("order.manual_hint"));
+        if (NeiSkin.Checkbox(manual, L("order.manual_toggle"), row.Pattern.ManualOnly))
+        {
+            bool enabled = !row.Pattern.ManualOnly;
+            bool saved = _orderPatterns.TrySetManualOnly(id, enabled, out string error);
+            TracePatternAction("manual_only", saved ? (enabled ? "on" : "off") : "write_failed", id, row.Pattern.RecipeId, row.Pattern.Source);
+            if (!saved) DisplayStatus(L("order.write_failed", error));
+            return;
+        }
+        if (NeiSkin.Button(new Rect(actions.x, actions.y, buttonWidth, actions.height), L("order.delete")))
         {
             _confirmPatternDelete = true;
             TracePatternAction("delete", "confirm", id, row.Pattern.RecipeId, row.Pattern.Source);
         }
-        if (NeiSkin.Button(new Rect(actions.xMax - half, actions.y, half, actions.height), L("order.change_recipe")))
+        if (NeiSkin.Button(new Rect(actions.xMax - buttonWidth, actions.y, buttonWidth, actions.height), L("order.change_recipe")))
         {
             bool choose = _catalog.GetRecipesProducing(id).Count != 0;
             TracePatternAction("replace", choose ? "choose_recipe" : "no_producer", id, row.Pattern.RecipeId, row.Pattern.Source);
