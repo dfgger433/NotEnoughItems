@@ -91,7 +91,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         var slots = recipe.items.Select(SlotKey).ToArray();
         var selected = SelectInputs(recipe);
         if (selected == null) return;
-        Require(selected.Count == slots.Length && CraftRecipeCheck.ValidMatches(recipe, selected, _inputs.Keys.ToList()));
+        Require(selected.Count == slots.Length && CraftRecipeCheck.ValidMatches(recipe, selected, _inputs.Keys.ToList(), body));
 
         // Shared vessels and tools must match their previous debit, not just the
         // state seen during selection. A destroyed item cannot serve a second slot.
@@ -492,16 +492,17 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
     private bool Delivered(RecipeResult result)
     {
         var carried = ToContainer ? null : new HashSet<Item>(body.GetAllItemsThorough());
-        bool Present(Item item) => carried?.Contains(item) ?? CraftOutputStorage.IsStored(body, item);
+        bool Present(Item item) => (Fast || item.gameObject.activeInHierarchy) &&
+            (carried?.Contains(item) ?? CraftOutputStorage.IsStored(body, item));
         // Membership, not parented-to-body alone or a nearby collider, proves native stock can see it.
         foreach (var obj in _created)
-            if (!obj || !obj.activeInHierarchy || !obj.TryGetComponent<Item>(out var item) || !Present(item) ||
+            if (!obj || !obj.TryGetComponent<Item>(out var item) || !Present(item) ||
                 item.Stats == null || !float.IsFinite(item.condition) || (item.Stats.destroyAtZeroCondition && !(item.condition > 0f)) ||
                 (!ToContainer && item.TryGetParentContainer(out var container) &&
                     !FitsAfterPlacement(container.AboveHoldingWeight(), item.totalWeight, container.maxWeightPerItem)) ||
                 (!result.isLiquid && (item.id != result.id || (Fast && !SolidConditionMatches(item, result))))) return false;
         if (!result.isLiquid) return CompleteDelivery(result, _created.Count, 0);
-        if (_filled.Values.Any(change => !change.Item || !change.Item.gameObject.activeInHierarchy || !Present(change.Item))) return false;
+        if (_filled.Values.Any(change => !change.Item || !Present(change.Item))) return false;
         double volume = _filled.Sum(change => (double)change.Key.AmountOf(result.id) - change.Value.Before);
         if (ToContainer || Fast)
         {
@@ -629,12 +630,13 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
     {
         private readonly string _id = item.id;
         private readonly Transform _parent = item.transform.parent;
+        private readonly bool _active = item.gameObject.activeInHierarchy;
         private readonly float _condition = item.condition;
         private readonly List<LiquidStack>? _stack = item.TryGetComponent<WaterContainerItem>(out var vessel) && vessel.stack != null
             ? CopyLiquidStack(vessel.stack) : null;
         internal bool Consumed;
 
-        internal bool Matches(Item target) => target && target.gameObject.activeInHierarchy && target.id == _id &&
+        internal bool Matches(Item target) => target && target.gameObject.activeInHierarchy == _active && target.id == _id &&
             target.transform.parent == _parent && target.condition == _condition &&
             (_stack == null || (target.TryGetComponent<WaterContainerItem>(out var vessel) && SameLiquids(_stack, vessel.stack)));
 

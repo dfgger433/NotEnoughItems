@@ -31,6 +31,9 @@ internal sealed class TogetherBatchMode
         internal readonly byte[] Signature = signature;
         internal readonly bool Fast = fast, Container = container;
         internal List<Item>? Matched;
+
+        internal bool ValidMatches(List<Item> items, List<Item> pool) =>
+            CraftRecipeCheck.ValidMatches(Recipe, items, pool, Fast ? Owner : null);
     }
 
     internal static bool Fast => _scope?.Fast == true;
@@ -98,7 +101,7 @@ internal sealed class TogetherBatchMode
         {
             if (ReferenceEquals(__0, mode.Recipe) && mode.Owner && mode.Owner.alive && mode.Owner.conscious &&
                 mode.Owner.skills.INT >= __0.INT && CraftRecipeCheck.Matches(__0, mode.Signature) &&
-                CraftRecipeCheck.ValidMatches(__0, __result, __1))
+                mode.ValidMatches(__result, __1))
             {
                 mode.Matched = new(__result);
                 return;
@@ -110,11 +113,11 @@ internal sealed class TogetherBatchMode
 
     internal static bool Ready(Body owner, RecipeResult result) => _scope is { Matched: { } items } mode &&
         mode.Owner == owner && ReferenceEquals(result, mode.Recipe.result) && CraftRecipeCheck.Matches(mode.Recipe, mode.Signature) &&
-        CraftRecipeCheck.ValidMatches(mode.Recipe, items, items);
+        mode.ValidMatches(items, items);
 
     internal static bool CanSpend(List<Item> matched) => _scope is { Matched: { } items } mode &&
         items.SequenceEqual(matched) && CraftRecipeCheck.Matches(mode.Recipe, mode.Signature) &&
-        CraftRecipeCheck.ValidMatches(mode.Recipe, items, matched);
+        mode.ValidMatches(items, matched);
 
     private sealed class Packet(object? transport, byte[] data)
     {

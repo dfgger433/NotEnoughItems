@@ -61,11 +61,30 @@ internal static class CraftRecipeCheck
         return hash.ComputeHash(stream.ToArray());
     }
 
+    // A backpack can hide its contents from the scene while the owner's inventory still lists them.
+    // Keep the exact allocation and never accept an inactive world item or another player's stock.
+    private static bool ValidAllocation<T>(List<T> matched, List<T> pool, Func<T, bool> active,
+        Func<List<T>>? inventory) where T : notnull
+    {
+        var selected = new HashSet<T>(matched);
+        if (!selected.SetEquals(pool)) return false;
+        HashSet<T>? carried = null;
+        foreach (var item in selected)
+        {
+            if (active(item)) continue;
+            if (inventory == null) return false;
+            carried ??= new HashSet<T>(inventory());
+            if (!carried.Contains(item)) return false;
+        }
+        return true;
+    }
+
     // Together already checked reach and matched each slot. Recheck the exact allocation, including
     // aggregate liquid and condition claims, before it lifts anything from the player's inventory.
-    internal static bool ValidMatches(global::Recipe recipe, List<Item> matched, List<Item> pool)
+    internal static bool ValidMatches(global::Recipe recipe, List<Item> matched, List<Item> pool, Body? fastOwner)
     {
-        if (matched.Count != recipe.items.Count || !new HashSet<Item>(matched).SetEquals(pool)) return false;
+        if (matched.Count != recipe.items.Count || !ValidAllocation(matched, pool,
+            static item => item && item.gameObject.activeInHierarchy, fastOwner ? fastOwner!.GetAllItemsThorough : null)) return false;
         var claims = new CraftSlotClaims<Item>();
         var liquids = new Dictionary<(Item, string), float>();
         var wear = new Dictionary<Item, float>();
@@ -74,7 +93,7 @@ internal static class CraftRecipeCheck
             var item = matched[i];
             var slot = recipe.items[i];
             bool destroy = !slot.isLiquid && slot.destroyItem;
-            if (!item || !item.gameObject.activeInHierarchy || !claims.CanUse(item, destroy) ||
+            if (!item || !claims.CanUse(item, destroy) ||
                 slot.GetMatchingItem([item], []) != item || !float.IsFinite(item.condition)) return false;
             claims.Take(item, destroy);
             if (slot.isLiquid)

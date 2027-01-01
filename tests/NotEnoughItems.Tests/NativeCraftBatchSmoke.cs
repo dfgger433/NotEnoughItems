@@ -42,6 +42,7 @@ internal static class NativeCraftBatchSmoke
     internal static void FastRecipe()
     {
         var guard = Plugin.GetType("NotEnoughItems.CraftRecipeCheck", true)!;
+        VerifyFastAllocation(guard);
         var sign = guard.GetMethod("Signature", Static)!.CreateDelegate<Func<global::Recipe, byte[]?>>();
         var matches = guard.GetMethod("Matches", Static)!.CreateDelegate<Func<global::Recipe, byte[]?, bool>>();
         var slot = new RecipeItem { specific = true, specificId = "fibre", destroyItem = true };
@@ -74,6 +75,24 @@ internal static class NativeCraftBatchSmoke
             "Reject incomplete, duplicate, empty and oversized allocations.");
         bytes[10] = 4;
         Check(Decode(bytes) == null, "Unknown mode flags cannot invoke a craft.");
+    }
+
+    private static void VerifyFastAllocation(Type guard)
+    {
+        var valid = guard.GetMethod("ValidAllocation", Static)!.MakeGenericMethod(typeof(int))
+            .CreateDelegate<Func<List<int>, List<int>, Func<int, bool>, Func<List<int>>?, bool>>();
+        const int grill = -49518, groundwater = -49480, other = 3;
+        int reads = 0;
+        List<int> Inventory() { reads++; return [grill, groundwater]; }
+        Check(valid([grill, groundwater], [groundwater, grill], _ => false, Inventory) && reads == 1,
+            "Fast water crafting can use the hidden grill and bottle listed in the same backpack.");
+        Check(!valid([grill, other], [grill, other], _ => false, Inventory) &&
+            !valid([grill, groundwater], [grill, other], _ => false, Inventory) &&
+            !valid([grill, groundwater], [grill, groundwater], _ => false, null),
+            "Inactive non-stock, a swapped allocation and hidden items without an owner must be rejected.");
+        Check(valid([grill, groundwater, groundwater, other], [grill, groundwater, other], id => id == other, Inventory) &&
+            valid([other], [other], _ => true, null),
+            "Reach-checked active items and repeated claims on a carried vessel remain eligible for slot checks.");
     }
 
     internal static void Routing()

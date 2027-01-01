@@ -199,7 +199,7 @@ internal static class TogetherCraftDelivery
 
             var carried = external ? null : new HashSet<Item>(owner.GetAllItemsThorough());
             foreach (var item in outputs)
-                if (!item || !item.gameObject.activeInHierarchy || !Matches(result, item) ||
+                if (!item || (!TogetherBatchMode.Fast && !item.gameObject.activeInHierarchy) || !Matches(result, item) ||
                     !(external ? CraftOutputStorage.IsStored(owner, item) : carried!.Contains(item) &&
                         (!item.TryGetParentContainer(out var container) || (!container.AboveHoldingWeight() &&
                             item.totalWeight <= container.maxWeightPerItem)))) return;
