@@ -4,6 +4,30 @@
 
 ---
 
+## 1.0.0
+
+### English
+
+- This rebuild keeps the 1.0.0 version number and includes all five previews from 1.1.0-dev through 1.2.2-dev. Update the package even if you already have the original 1.0.0.
+- **Back up `Patterns/` before updating.** On first load NEI migrates patterns, bookmarks and item favorites into `Data/patterns.json`, `Data/bookmarks.json` and `Data/favorites.json` beside the DLL. It archives the originals after a successful migration. Back up `Data/` from then on.
+- Favorites now cover items and liquids only. Recipe hearts and co-product scrolling are gone. Existing preferred routes still guide material selection but can no longer be edited. Reload bookmarks, favorites and patterns separately in Debug settings instead of the pattern manager or order terminal.
+- Orders and bookmarks craft in recipe batches and list intermediate products. The old debug Fast Mode setting has no effect. Items settings now separate the total frame-spawn threshold from the per-frame count (1–1000, default 64), with labels on the left and inputs on the right.
+- The global `NeiApi` lets mods manage bookmarks, material choices, favorites and patterns, look up recipes, extend searches and tooltips, draw interactive overlays and add controls to Mods settings. Orders still require confirmation. Unloading a provider preserves player data.
+- APIs reject ambiguous recipes and stop writes if the bookmark file changes externally. `BookmarkApi.TrySetFavoriteRoute` returns `item_only`; snapshots no longer expose `FavoriteRoutes` or `LegacyFavoriteRecipes`. Added provider diagnostics, bilingual guides and integration examples.
+- Automatic builds stay on the `-dev` Pre-release channel. Latest requires a standalone release declaration in the commit body, manual selection of `stable` and protected approval. Major versions require separate approval and advance one at a time.
+
+### 中文
+
+- 本次重建沿用 1.0.0 版本号，合并了从 1.1.0-dev 到 1.2.2-dev 的五次开发版改动。已安装原版 1.0.0 的玩家也需要更新安装包。
+- **升级前请备份整个 `Patterns/` 目录。** 首次加载时，样板、书签和物品收藏会分别迁入 DLL 旁的 `Data/patterns.json`、`Data/bookmarks.json` 和 `Data/favorites.json`。迁移成功后归档原件，今后请备份 `Data/`。
+- 收藏只保存物品和液体。配方爱心和滚轮切换副产物功能已移除，旧书签中的首选路线仅用于内部选料，不能再编辑。书签、收藏和样板改在「设置 → 调试」分别重载，样板管理和下单终端不再显示重载按钮。
+- 订单和书签按配方逐批制作，清单列出中间品，旧的调试快速模式不再生效。「设置 → 物品」可分别设置分帧刷取的总件数阈值和每帧数量（1–1000，默认 64），标签靠左、输入框靠右。
+- 通过全局 `NeiApi`，模组可管理书签、选材、收藏和样板，查询配方，扩展搜索和悬浮框，绘制交互界面并添加「模组」设置项。下单仍需玩家确认，卸载扩展不删除玩家数据。
+- 接口拒绝无法区分的同名配方，书签文件被外部修改时暂停写入。`BookmarkApi.TrySetFavoriteRoute` 固定返回 `item_only`，快照不再提供 `FavoriteRoutes` 和 `LegacyFavoriteRecipes`。补充来源诊断、中英文指南和接入示例。
+- 自动构建仍为带 `-dev` 后缀的 Pre-release。设为 Latest 需在提交正文中单独声明版本、手动选择 `stable` 并通过受保护环境审批。主版本每次只能升一级，且需另行授权。
+
+---
+
 ## 1.2.2-dev
 
 ### English
@@ -73,20 +97,6 @@
 - 模组可扩展目录和样板搜索、自定义悬浮框、绘制交互界面，并在「模组」设置页添加开关和循环选项。卸载扩展不删除玩家数据。
 - 书签和样板接口拒绝写入无法区分的同名配方。书签文件被外部改动时，接口停止写入，保留磁盘和内存中的数据。
 - 调试日志补充 API 模块、注册来源与 ID、操作结果、拒绝原因和回调异常类型。发布包附带 API 指南和可编译的接入示例。
-
----
-
-## 1.0.0
-
-### English
-
-- Version 1.0.0 uses recipe batches for orders and bookmarks and lists intermediate products. The old debug Fast Mode setting has no effect.
-- Automatic GitHub builds now carry the -dev suffix and are marked Pre-release. Latest stays on the stable release, with changes collected in one set of notes for each new stable version.
-
-### 中文
-
-- 进入 1.0.0。订单和书签按配方逐批制作并列出中间品，旧的调试快速模式不再生效。
-- GitHub 自动构建统一带 -dev 后缀并标为 Pre-release。Latest 保留给正式版，每次正式发布会汇总上一正式版以来的改动。
 
 ---
 

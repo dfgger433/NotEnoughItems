@@ -1,2 +1,2 @@
-Formal releases now require the explicit stable workflow channel and protected approval; automatic builds remain -dev Pre-releases and never replace Latest.
-正式版现在必须使用明确的 stable 工作流通道并通过受保护审批；自动构建仍为 -dev Pre-release，不会替换 Latest。
+The 1.0.0 rebuild includes all five previews. Back up Patterns/ before updating and Data/ after migration. Item and liquid favorites now have their own file, reload controls are in Debug, and frame spawning defaults to 64 items per frame with an adjustable limit. Orders and bookmarks use recipe batches. Mods gain new APIs, diagnostics and bilingual guides. Only approved stable builds replace Latest.
+本次 1.0.0 重建汇总五次开发版改动。升级前请备份 Patterns/，迁移后备份 Data/。物品与液体收藏独立存储，重载入口集中到调试设置，分帧刷取默认每帧 64 件且可调。订单和书签按配方逐批制作。新增模组扩展接口、诊断和双语指南，只有通过审批的正式版才能替换 Latest。
