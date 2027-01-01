@@ -211,7 +211,7 @@ internal static partial class NeiDiagnostics
         if (!_sessionStarted)
         {
             _sessionStarted = true;
-            EmitLine("INFO", "session", "state=started");
+            EmitLine("INFO", "session", _file?.SessionStart() ?? "state=started");
         }
         if (Enabled) EmitLine(level, area, text);
     }

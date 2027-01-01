@@ -10,19 +10,38 @@ internal static partial class NeiDiagnostics
 {
     private static DebugFile? _file;
 
-    internal static void StartFile(string? modDirectory, Action<string> created, Action<string> warn)
+    internal static void StartFile(string? modDirectory, Action<string> created, Action<string> warn,
+        string neiVersion, Func<string> describeContext)
     {
         if (_file != null) return;
-        var file = new DebugFile(modDirectory, created, warn);
+        var file = new DebugFile(modDirectory, created, warn, neiVersion, describeContext);
         SetSink(file.Write);
         _file = file;
     }
 
-    private sealed class DebugFile(string? modDirectory, Action<string> created, Action<string> warn) : IDisposable
+    internal static string RuntimeContext(string gameVersion, string unityVersion, string platform) =>
+        $"game_version={Value(gameVersion)} unity_version={Value(unityVersion)} platform={Value(platform)}";
+
+    internal static string SpawnSettings(string mode, bool frameSpawn, int threshold) =>
+        FormattableString.Invariant($"spawn_mode={mode} frame_spawn={frameSpawn} frame_spawn_threshold={threshold}");
+
+    internal static string CraftSettings(bool fastCraft, int throttleThreshold, int batchesPerSecond) =>
+        FormattableString.Invariant($"fast_craft={fastCraft} craft_throttle_threshold={throttleThreshold} craft_batches_per_second={batchesPerSecond}");
+
+    private sealed class DebugFile(string? modDirectory, Action<string> created, Action<string> warn,
+        string neiVersion, Func<string> describeContext) : IDisposable
     {
         private StreamWriter? _writer;
         private string? _path;
         internal bool Failed { get; private set; }
+
+        internal string SessionStart()
+        {
+            // Keep the build identifier and the first event even if Unity cannot supply its runtime details.
+            string start = "state=started nei_version=" + Value(neiVersion);
+            try { return ClipLine(start + " " + describeContext()); }
+            catch (Exception error) { return start + " context_error=" + error.GetType().Name; }
+        }
 
         internal void Write(string entry)
         {

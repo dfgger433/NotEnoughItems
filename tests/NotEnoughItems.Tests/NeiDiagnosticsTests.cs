@@ -125,13 +125,15 @@ internal static class NeiDiagnosticsTests
             Check(!NeiDiagnostics.Enabled && !NeiDiagnostics.Write("test.file", "default off") &&
                 !Directory.Exists(debugDirectory), "File diagnostics are disabled by default.");
 
-            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add);
+            int descriptions = 0;
+            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add, "7.8.9", () => { descriptions++; return "context"; });
             Check(NeiDiagnostics.Enabled && !Directory.Exists(debugDirectory) && paths.Count == 0 && warnings.Count == 0,
                 "Enabling only registers the file sink; it does not create debug or announce a path.");
 
             NeiDiagnostics.SetSink(null);
             Check(!NeiDiagnostics.Enabled && !Directory.EnumerateFileSystemEntries(modDirectory).Any() &&
-                paths.Count == 0 && warnings.Count == 0, "Closing without a record creates neither the debug directory nor a log.");
+                paths.Count == 0 && warnings.Count == 0 && descriptions == 0,
+                "Closing without a record neither samples runtime settings nor creates the debug directory or a log.");
         });
     }
 
@@ -144,7 +146,17 @@ internal static class NeiDiagnosticsTests
             var paths = new List<string>();
             var warnings = new List<string>();
 
-            NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add);
+            int descriptions = 0;
+            bool fastCraft = false;
+            string DescribeContext()
+            {
+                descriptions++;
+                return NeiDiagnostics.RuntimeContext("beta\n2", "2022.3", "WindowsPlayer") +
+                    " " + NeiDiagnostics.SpawnSettings("Nei", true, 50) +
+                    " " + NeiDiagnostics.CraftSettings(fastCraft, 1000, 5);
+            }
+            NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add, "7.8.9", DescribeContext);
+            fastCraft = true;
             Check(NeiDiagnostics.Write("test.file", "调试\r单\n行\r\n完成"), "The first real event is accepted.");
             Check(paths.Count == 1, "The first event announces exactly one path.");
             string firstPath = paths[0];
@@ -155,7 +167,11 @@ internal static class NeiDiagnosticsTests
 
             string[] firstLines = ReadUtf8Lines(firstPath);
             Check(firstLines.Length == 11, "Embedded CR/LF must not add physical lines to the event or snapshot rows.");
-            CheckRecord(firstLines[0], 1, "INFO", "[session] state=started");
+            const string context = "game_version=\"beta\\u000A2\" unity_version=\"2022.3\" platform=\"WindowsPlayer\"" +
+                " spawn_mode=Nei frame_spawn=True frame_spawn_threshold=50";
+            const string throttle = "craft_throttle_threshold=1000 craft_batches_per_second=5";
+            CheckRecord(firstLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.9\" {context} fast_craft=True {throttle}");
+            Check(descriptions == 1, "Runtime details are captured once, at the first event, not when logging is enabled.");
             CheckRecord(firstLines[1], 2, "DEBUG", @"[test.file] 调试\r单\n行\r\n完成");
             CheckRecord(firstLines[2], 3, "DEBUG", "[test.dump] snapshot=1 part=1");
             Check(firstLines[3] == @"    物品\r甲\n乙\r\n丙" && firstLines[4] == "    " + longRow && firstLines[5] == "    " + longRow,
@@ -170,7 +186,8 @@ internal static class NeiDiagnosticsTests
             Check(!NeiDiagnostics.Enabled && !NeiDiagnostics.Write("test.file", "after close"), "Closing disables output.");
             Check(firstBytes.SequenceEqual(File.ReadAllBytes(firstPath)), "A write after closing cannot append to the first file.");
 
-            NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add);
+            fastCraft = false;
+            NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add, "7.8.10", DescribeContext);
             Check(paths.Count == 1 && Directory.GetFiles(debugDirectory).Length == 1,
                 "Re-enabling stays lazy even if a previous log exists.");
             Check(NeiDiagnostics.Write("test.file", "重新开启"), "A new session accepts records.");
@@ -183,7 +200,8 @@ internal static class NeiDiagnosticsTests
 
             string[] secondLines = ReadUtf8Lines(secondPath);
             Check(secondLines.Length == 3, "The second session contains only its own start, event and stop.");
-            CheckRecord(secondLines[0], 1, "INFO", "[session] state=started");
+            CheckRecord(secondLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.10\" {context} fast_craft=False {throttle}");
+            Check(descriptions == 2, "Reopening samples the current build and settings again.");
             CheckRecord(secondLines[1], 2, "DEBUG", "[test.file] 重新开启");
             CheckRecord(secondLines[2], 3, "INFO", "[session] state=stopped");
             Check(paths.Count == 2 && warnings.Count == 0 && firstBytes.SequenceEqual(File.ReadAllBytes(firstPath)),
@@ -197,7 +215,8 @@ internal static class NeiDiagnosticsTests
         {
             var paths = new List<string>();
             var warnings = new List<string>();
-            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add);
+            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add, "7.8.9",
+                () => throw new InvalidOperationException("runtime unavailable"));
 
             NeiDiagnostics.Capture("test.capture", () => throw new InvalidOperationException("formatter failure"));
             NeiDiagnostics.Dump("test.dump", FailingRows());
@@ -210,6 +229,7 @@ internal static class NeiDiagnosticsTests
                 "Capture exceptions and limits belong to the log rather than the file I/O warning callback.");
             string[] lines = ReadUtf8Lines(paths[0]);
             Check(lines.Length == 65, "One capture error, one snapshot error and one limit are logged in addition to accepted captures and session boundaries.");
+            CheckRecord(lines[0], 1, "INFO", "[session] state=started nei_version=\"7.8.9\" context_error=InvalidOperationException");
             CheckRecord(lines[1], 2, "WARN", "[test.capture] capture_failed error=\"formatter failure\"");
             CheckRecord(lines[2], 3, "WARN", "[test.dump] snapshot=1 rows=0 result=capture_failed error=\"snapshot failure\"");
             CheckRecord(lines[^2], 64, "WARN", "[limit] event_limit=60 window_seconds=5 channel=inventory.drag.release first_suppressed_area=inventory.drag.release");
@@ -233,7 +253,7 @@ internal static class NeiDiagnosticsTests
             var warnings = new List<string>();
             var previousSink = new List<string>();
             NeiDiagnostics.SetSink(previousSink.Add);
-            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add);
+            NeiDiagnostics.StartFile(modDirectory, paths.Add, warnings.Add, "7.8.9", () => "context");
             int previousCount = previousSink.Count;
 
             Check(NeiDiagnostics.Enabled && warnings.Count == 0 && paths.Count == 0,
