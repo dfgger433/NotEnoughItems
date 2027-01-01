@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.6
+
+### English
+
+- When viewing container contents with U, use the mouse wheel to scroll one row at a time or drag the scrollbar instead of flipping pages. Going back restores your scroll position.
+
+### 中文
+
+- 按 U 查看容器内容时，超出一屏的物品改为用滚轮逐行浏览，也可以拖动右侧滚动条。返回容器时会恢复之前的滚动位置。
+
 ## 0.21.5
 
 ### English

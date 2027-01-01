@@ -163,7 +163,7 @@ static int RunTests()
         ("edited bookmark values survive spawning and native initialization", BookmarkStorageTests.EditedSpawnValues),
         ("legacy gravity bag previews recover chip upgrades by UID without stacking bonuses", () => BookmarkStorageTests.LegacyContainerPreview(SavedGravityBag())),
         ("container contents and hover follow the selected snapshot only in usage lookups", BookmarkStorageTests.ContainerLookup),
-        ("container pages keep empty cells in place", RecipeMethodsTests.ContainerGridKeepsEmptyCells),
+        ("container grids scroll by row and keep empty cells in place", RecipeMethodsTests.ContainerGridScrolls),
         ("order mode encodes the hovered recipe with the bookmark shortcut", OrderPatternEncodingTests.Run),
         ("order terminal searches and sorts encoded patterns", OrderPatternQueryTests.Run),
         ("unavailable patterns stay in management and return to ordering when their provider is restored", PatternAvailabilityTests.Run),

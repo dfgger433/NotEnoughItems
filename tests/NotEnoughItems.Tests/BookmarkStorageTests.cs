@@ -470,7 +470,7 @@ internal static class BookmarkStorageTests
         Call("LookupShortcut", id, true, SnapshotData(container));
         Call("GetRecipeMethods");
         Check(Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 2 },
-            "The built plugin paginates the two distinct flask variants, not the three underlying items.");
+            "The built plugin shows the two distinct flask variants, not the three underlying items.");
         var a = SnapshotData(full);
         var b = SnapshotData(empty);
         CheckPinnedSnapshot(a, b);
@@ -485,13 +485,15 @@ internal static class BookmarkStorageTests
         Check(((Array)Call("GetRecipeMethods")!).Length == 1 && Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 1 },
             "U shows the actual contents even when the container has no other uses.");
         Field("_method").SetValue(window, RecipeMethods.ContainerId);
-        Field("_recipeIndex").SetValue(window, 12);
+        var scroll = new UnityEngine.Vector2(0, 42.5f);
+        Field("_recipeScroll").SetValue(window, scroll);
         Call("RegisterItemTarget", rect, id, null, b);
         var tip = (string)Call("SnapshotDetails", Hovered())!;
         Check(tip.Contains("empty") && !tip.Contains("12.5mL"), "The same ID and slot must not pin the previous tooltip.");
         Call("LookupShortcut", id, true, Hovered());
         Check(Field("_lookupContents").GetValue(window) is string[] { Length: 0 }, "Empty flasks have no liquid uses.");
-        Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1 &&
+        Check(Equals(Field("_recipeScroll").GetValue(window), UnityEngine.Vector2.zero) &&
+            ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1 &&
             Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 0 },
             "Changing only the snapshot opens an empty grid without stale contents.");
         Call("LookupShortcut", id, false, b);
@@ -501,7 +503,7 @@ internal static class BookmarkStorageTests
         Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1,
             "Returning from R restores the empty vessel's U tab.");
         Call("Back");
-        Check(ReferenceEquals(Field("_lookupData").GetValue(window), a) && Equals(Field("_recipeIndex").GetValue(window), 12) &&
+        Check(ReferenceEquals(Field("_lookupData").GetValue(window), a) && Equals(Field("_recipeScroll").GetValue(window), scroll) &&
             Equals(Field("_method").GetValue(window), RecipeMethods.ContainerId), "Return to the original snapshot, tab and grid position.");
         var tab = ((Array)Call("GetRecipeMethods")!).GetValue(0)!;
         Check(Equals(tab.GetType().GetProperty(nameof(RecipeMethod.TabIconItemId), Instance)!.GetValue(tab), "gravbag"),

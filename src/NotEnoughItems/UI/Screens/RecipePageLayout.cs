@@ -110,14 +110,37 @@ internal readonly struct RecipePanelLayout
         !Back.Contains(pointer) && !Close.Contains(pointer);
 }
 
-/// <summary>Keep the same grid on every container page, including an empty one.</summary>
-internal readonly struct ContainerGrid(Rect area, float cell, int count)
+/// <summary>A continuous grid with at least one viewport of framed cells.</summary>
+internal readonly struct ContainerGrid
 {
-    private readonly int _columns = Math.Max(1, (int)(area.width / cell));
-    internal int PageSize => _columns * Math.Max(1, (int)(area.height / cell));
-    internal int Pages => Math.Max(1, (count + PageSize - 1) / PageSize);
-    internal int Occupied(int page) => Math.Min(PageSize, count - page * PageSize);
-    internal Rect Cell(int index) => TooltipPlacement.CenteredGridCell(area, cell, _columns, PageSize, index);
+    internal readonly Rect Clip;
+    internal readonly TerminalScrollGeometry Scrollbar;
+    private readonly int _columns, _rows;
+    private readonly float _cell;
+    internal float Height => _rows * _cell;
+
+    internal ContainerGrid(Rect area, float cell, int count)
+    {
+        _cell = cell;
+        int rowsThatFit = Math.Max(1, (int)(area.height / cell));
+        int columns = Math.Max(1, (int)(area.width / cell));
+        // Only reserve the scrollbar lane if the full-width grid overflows.
+        Clip = count > columns * rowsThatFit ? RecipePanelLayout.ScrollClip(area) : area;
+        _columns = Math.Max(1, (int)(Clip.width / cell));
+        _rows = Math.Max(rowsThatFit, 1 + (count - 1) / _columns);
+        Scrollbar = new TerminalScrollGeometry(area, Height);
+    }
+
+    internal (int First, int End) VisibleCells(float scroll)
+    {
+        int first = (int)(scroll / _cell);
+        int end = Math.Min(_rows, (int)Math.Ceiling((scroll + Clip.height) / _cell));
+        return (first * _columns, end * _columns);
+    }
+
+    // Local to the clipped group so partially visible cells can share ItemSlot's hit clipping.
+    internal Rect Cell(int index, float scroll) => TooltipPlacement.CenteredGridCell(
+        new Rect(0, -scroll, Clip.width, Clip.height), _cell, _columns, _rows * _columns, index);
 }
 
 /// <summary>Greedily fit complete recipes on a page. An oversized recipe gets a page of its own.</summary>

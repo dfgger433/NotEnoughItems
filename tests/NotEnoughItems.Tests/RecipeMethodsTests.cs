@@ -92,23 +92,38 @@ internal static class RecipeMethodsTests
             "Production lookups and the public usage index keep their original order.");
     }
 
-    internal static void ContainerGridKeepsEmptyCells()
+    internal static void ContainerGridScrolls()
     {
         var area = new Rect(10, 20, 125, 65);
         var empty = new ContainerGrid(area, 30, 0);
         var partial = new ContainerGrid(area, 30, 3);
         var full = new ContainerGrid(area, 30, 8);
-        var overflow = new ContainerGrid(area, 30, 9);
-        Check(empty.PageSize == 8 && empty.Pages == 1 && empty.Occupied(0) == 0 &&
-            partial.Occupied(0) == 3 && full.Pages == 1 && full.Occupied(0) == 8 &&
-            overflow.Pages == 2 && overflow.Occupied(0) == 8 && overflow.Occupied(1) == 1,
-            "Unused cells belong to the grid, not the contents or an extra page.");
+        Check(!empty.Scrollbar.Enabled && !partial.Scrollbar.Enabled && !full.Scrollbar.Enabled &&
+            empty.VisibleCells(0) == (0, 8) && partial.VisibleCells(0) == (0, 8) && full.VisibleCells(0) == (0, 8),
+            "An empty, partial or exactly full container keeps all frames without a scrollbar.");
         for (int i = 0; i < 8; i++)
         {
-            var expected = new Rect(12.5f + i % 4 * 30, 22.5f + i / 4 * 30, 30, 30);
-            Check(empty.Cell(i) == expected && partial.Cell(i) == expected && full.Cell(i) == expected && overflow.Cell(i) == expected,
-                "An empty container and a short last page keep every cell in the same position.");
+            var expected = new Rect(2.5f + i % 4 * 30, 2.5f + i / 4 * 30, 30, 30);
+            Check(empty.Clip == area && empty.Cell(i, 0) == expected && partial.Cell(i, 0) == expected && full.Cell(i, 0) == expected,
+                "Unused cells keep the same centered positions as occupied cells.");
         }
+
+        var overflow = new ContainerGrid(area, 30, 9);
+        Check(overflow.Scrollbar.Enabled && overflow.Clip.xMax <= overflow.Scrollbar.Hit.xMin &&
+            overflow.Scrollbar.MaxScroll == 25 && overflow.Cell(8, 25).yMax == area.height,
+            "One extra slot reserves the lane, reflows into three columns and stays fully reachable.");
+
+        var grid = new ContainerGrid(area, 30, 10000);
+        var bar = grid.Scrollbar;
+        float next = bar.Wheel(0, 3, 30);
+        Check(next == 30 && grid.VisibleCells(0) == (0, 9) && grid.VisibleCells(next) == (3, 12) &&
+            grid.Cell(3, next) == grid.Cell(0, 0), "The wheel advances one row, keeping overlapping rows visible.");
+        Check(grid.VisibleCells(27) == (0, 12) && grid.Cell(0, 27).yMin == -27 && grid.Cell(9, 27).yMax > area.height,
+            "A partial drag includes both clipped edge rows, not the entire container.");
+        float last = bar.MaxScroll;
+        Check(bar.Wheel(0, -1, 30) == 0 && bar.Wheel(last, 1, 30) == last && bar.Wheel(last, -1, 30) == last - 30 &&
+            grid.VisibleCells(last) == (9993, 10002) && grid.Cell(9999, last).yMax == area.height,
+            "Stop at either end without wrapping, keeping the final item and two blank frames aligned.");
     }
 
     internal static void MethodNavigationIsIndependentOfRecipePages()

@@ -62,44 +62,55 @@ internal sealed partial class NeiWindow
     private void DrawContainerContents(RecipePanelLayout panel, RecipeMethod[] methods, int selected)
     {
         if (_containerSlots is not { } slots || _item is not { } id) return;
-        var area = panel.Content;
-        float cell = Mathf.Min(29f * IconScale, area.width, area.height);
+        var header = panel.Pages;
+        var source = new Rect(header.x, header.y, header.height, header.height);
+        ItemSlot(source, id, diagram: true, itemData: _lookupData);
+        if (_containerSlots != slots) return;
+        var caption = Rect.MinMaxRect(source.xMax + 4f, header.y, header.xMax, header.yMax);
+        NeiSkin.CenteredPanelCaption(caption, string.IsNullOrWhiteSpace(_containerLabel) ? Display(id) : _containerLabel!);
+
+        float cell = Mathf.Min(29f * IconScale, panel.Content.width - RecipePanelLayout.ScrollbarAllowance, panel.Content.height);
         if (cell < 9f) return;
-        if (area.height >= 2 * cell + 5f)
+        var grid = new ContainerGrid(panel.Content, cell, slots.Count);
+        var bar = grid.Scrollbar;
+        var e = Event.current;
+        if (e.type == EventType.ScrollWheel && e.delta.y != 0 && GUI.enabled && GUIUtility.hotControl == 0 && !_dragRecipeScroll)
         {
-            var source = new Rect(area.x, area.y, cell, cell);
-            ItemSlot(source, id, diagram: true, itemData: _lookupData);
-            if (_containerSlots != slots) return;
-            var caption = Rect.MinMaxRect(source.xMax + 4f, area.y, area.xMax, source.yMax);
-            NeiSkin.CenteredPanelCaption(caption, string.IsNullOrWhiteSpace(_containerLabel) ? Display(id) : _containerLabel!);
-            area.yMin = source.yMax + 5f;
+            if (panel.CanScrollPage(e.mousePosition, grid.Height))
+            {
+                _recipeScroll.y = bar.Wheel(_recipeScroll.y, e.delta.y, cell);
+                e.Use();
+            }
+            else if (!bar.Enabled && SwitchMethodOnWheel(panel, methods, selected, e)) return;
+        }
+        if (bar.Enabled)
+            _recipeScroll.y = DrawTerminalScrollbar(bar, _recipeScroll.y, ref _dragRecipeScroll, ref _recipeScrollGrabOffset);
+        else
+        {
+            _recipeScroll.y = 0;
+            _dragRecipeScroll = false;
         }
 
-        var grid = new ContainerGrid(area, cell, slots.Count);
-        int pages = grid.Pages;
-        int delta = DrawPageArrows(panel, pages > 1);
-        var e = Event.current;
-        if (e.type == EventType.ScrollWheel && e.delta.y != 0 && GUI.enabled && GUIUtility.hotControl == 0)
+        var (first, end) = grid.VisibleCells(_recipeScroll.y);
+        GUI.BeginGroup(grid.Clip);
+        try
         {
-            delta = panel.PageWheelDirection(e.mousePosition, e.delta.y, pages, area.height);
-            if (delta != 0) e.Use();
-            else if (pages == 1 && SwitchMethodOnWheel(panel, methods, selected, e)) return;
+            for (int i = first; i < end; i++)
+            {
+                var rect = grid.Cell(i, _recipeScroll.y);
+                if (i >= slots.Count)
+                {
+                    if (e.type == EventType.Repaint) NeiSkin.RecipeSlot(rect);
+                    continue;
+                }
+                var slot = slots[i];
+                string? details = slot.Count > 1 && e.type == EventType.Repaint && rect.Contains(e.mousePosition)
+                    ? L("chain.tip.quantity", slot.Count) : null;
+                ItemSlot(rect, slot.Id, diagram: true, amount: slot.Quantity, itemData: slot.Data, details: details,
+                    clipping: grid.Clip, globalOffset: grid.Clip.position);
+                if (_containerSlots != slots) break;
+            }
         }
-        int page = Wrap(Math.Clamp(_recipeIndex / grid.PageSize, 0, pages - 1) + delta, pages);
-        _recipeIndex = page * grid.PageSize;
-        DrawPageTitle(panel, page + 1, pages);
-        int visible = grid.Occupied(page);
-        // Empty cells have a frame but no hover target, shortcut or click action.
-        if (e.type == EventType.Repaint)
-            for (int i = visible; i < grid.PageSize; i++) NeiSkin.RecipeSlot(grid.Cell(i));
-        for (int i = 0; i < visible; i++)
-        {
-            var slot = slots[_recipeIndex + i];
-            var cellRect = grid.Cell(i);
-            string? details = slot.Count > 1 && e.type == EventType.Repaint && cellRect.Contains(e.mousePosition)
-                ? L("chain.tip.quantity", slot.Count) : null;
-            ItemSlot(cellRect, slot.Id, diagram: true, amount: slot.Quantity, itemData: slot.Data, details: details);
-            if (_containerSlots != slots) break;
-        }
+        finally { GUI.EndGroup(); }
     }
 }
