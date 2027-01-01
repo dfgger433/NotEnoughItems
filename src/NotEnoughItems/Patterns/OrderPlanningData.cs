@@ -52,3 +52,63 @@ internal sealed class OrderPlanningData
         return matches;
     }
 }
+
+// One set per completed job, including alternatives tried and discarded. An absent
+// candidate becoming available can change the route just as losing a chosen one can.
+internal sealed class OrderStockChecks
+{
+    private readonly HashSet<Recipe> _seen = new();
+    private readonly Dictionary<string, List<RecipeIngredient>> _slots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _exactCondition = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void Observe(Recipe recipe, OrderPlanningData data)
+    {
+        if (!_seen.Add(recipe)) return;
+        foreach (var input in recipe.Inputs)
+        {
+            if (input.MatchesAny)
+            {
+                foreach (var item in data.Candidates(input)) Add(item.BrowseId, input, item);
+            }
+            else Add(input.BrowseId, input.ForRepair(recipe));
+        }
+
+        void Add(string id, RecipeIngredient input, CatalogItem? item = null)
+        {
+            if (!_slots.TryGetValue(id, out var slots)) _slots.Add(id, slots = new());
+            slots.Add(input);
+            // Wear can accumulate across slots; repairs also depend on the consumer's upper limit.
+            if (input.RepairBelow.HasValue || input.IsPartialMaterial || input.GetConditionCost(item) > 0)
+                _exactCondition.Add(id);
+        }
+    }
+
+    internal bool Matches(CraftStock before, CraftStock after)
+    {
+        foreach (var pair in _slots)
+        {
+            string id = pair.Key;
+            if (before.GetValueOrDefault(id) != after.GetValueOrDefault(id)) return false;
+            before.Conditions.TryGetValue(id, out var oldCopies);
+            after.Conditions.TryGetValue(id, out var newCopies);
+            if (oldCopies == null || newCopies == null)
+            {
+                if (oldCopies != newCopies) return false;
+                continue;
+            }
+            if (oldCopies.Count != newCopies.Count) return false;
+            if (oldCopies.SequenceEqual(newCopies)) continue;
+            // CraftConditions takes the lowest eligible copy first, not discovery order.
+            var left = oldCopies.OrderBy(x => x).ToArray();
+            var right = newCopies.OrderBy(x => x).ToArray();
+            for (int i = 0; i < left.Length; i++)
+            {
+                if (left[i].Equals(right[i])) continue;
+                if (_exactCondition.Contains(id) || (left[i] > 0) != (right[i] > 0)) return false;
+                foreach (var slot in pair.Value)
+                    if (slot.AcceptsCondition(left[i]) != slot.AcceptsCondition(right[i])) return false;
+            }
+        }
+        return true;
+    }
+}

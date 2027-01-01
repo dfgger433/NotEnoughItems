@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.3
+
+### English
+
+- Fixed repeated order change warnings when starting a craft. Unrelated inventory changes, reordered items and natural decay that leaves ordinary materials eligible no longer interrupt confirmation. Shortages, failed condition checks and changed plans still require review.
+
+### 中文
+
+- 修复点击「开始制作」时反复提示「订单有变化」的问题。无关物品的变化、同类物品顺序变化和不影响选料的普通材料自然损耗不再打断确认。材料不足、耐久跌破要求或制作计划改变时仍会要求复核。
+
 ## 0.21.2
 
 ### English

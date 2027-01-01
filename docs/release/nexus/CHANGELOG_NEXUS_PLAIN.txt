@@ -1,2 +1,2 @@
-Fixed U failing to open gravity bags and other containers with many items or deeply nested contents. You can inspect nested items and check liquid amounts and uses in bottles.
-修复重力袋等容器在物品过多或嵌套过深时按 U 提示「无法读取容器内容」的问题。可逐层查看物品，并查询瓶内液体的余量和用途。
+Fixed repeated order change warnings when starting a craft. Unrelated inventory changes, reordered items and natural decay that leaves ordinary materials eligible no longer interrupt confirmation. Shortages, failed condition checks and changed plans still require review.
+修复点击「开始制作」时反复提示「订单有变化」的问题。无关物品的变化、同类物品顺序变化和不影响选料的普通材料自然损耗不再打断确认。材料不足、耐久跌破要求或制作计划改变时仍会要求复核。

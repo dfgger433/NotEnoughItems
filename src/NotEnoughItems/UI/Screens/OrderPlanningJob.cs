@@ -20,6 +20,7 @@ internal sealed partial class NeiWindow
         internal readonly IReadOnlyList<RecipePattern> Patterns;
         internal readonly OrderPlanningData Data;
         internal readonly CraftStock Carried, Nearby;
+        internal readonly OrderStockChecks StockChecks = new();
         internal readonly HashSet<string> Favorites;
         internal readonly HashSet<Recipe>? Allowed;
         internal readonly bool Multiplayer;
@@ -50,10 +51,7 @@ internal sealed partial class NeiWindow
             Id == previous.Id && Quantity == previous.Quantity && ReferenceEquals(_body, previous._body) &&
             Multiplayer == previous.Multiplayer && Favorites.SetEquals(previous.Favorites) &&
             (Allowed == null ? previous.Allowed == null : previous.Allowed != null && Allowed.SetEquals(previous.Allowed)) &&
-            Same(Carried, previous.Carried) && Same(Nearby, previous.Nearby);
-
-        private static bool Same(CraftStock left, CraftStock right) => left.Count == right.Count &&
-            left.All(x => right.TryGetValue(x.Key, out int value) && value == x.Value) && left.SameConditions(right);
+            previous.StockChecks.Matches(previous.Carried, Carried) && previous.StockChecks.Matches(previous.Nearby, Nearby);
     }
 
     // The worker publishes only a completed allocation. OnGUI owns cancellation, validation,
@@ -76,7 +74,7 @@ internal sealed partial class NeiWindow
             {
                 Plan = await Task.Run(() => PatternOrderPlanner.Calculate(Inputs.Data, Inputs.Id, Inputs.Quantity,
                     Inputs.Carried, out Route, Inputs.Nearby, Inputs.Favorites, Inputs.Allowed == null ? null : Inputs.Allowed.Contains,
-                    token), token).ConfigureAwait(false);
+                    token, Inputs.StockChecks), token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error) { Error = error; }
@@ -139,9 +137,12 @@ internal sealed partial class NeiWindow
         }
         if (job.Phase != "preview" && !new OrderInputs(this, inputs.Id, quantity, inputs).Matches(inputs))
         {
+            if (job.Phase == "confirm") LogOrderStartRejected(inputs.Id, quantity, "snapshot", "inputs_changed");
             Status(L("order.review_changes"));
             return;
         }
+        // A cache hit takes a fresh snapshot but does not collect the worker's stock dependencies.
+        _lastOrderInputs = inputs;
         FinishPlanning(inputs, job.Phase, job.Plan, job.Route);
     }
 
@@ -151,7 +152,6 @@ internal sealed partial class NeiWindow
         string id = inputs.Id;
         int quantity = inputs.Quantity;
         var review = ReviewAllocation(plan, route, inputs.Multiplayer, inputs.Carried.Count, inputs.Nearby.Count, inputs.Revision);
-        _lastOrderInputs = inputs;
         if (phase == "preview")
         {
             ApplyOrderPlan(id, quantity, phase, review);

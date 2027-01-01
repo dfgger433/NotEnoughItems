@@ -36,7 +36,7 @@ internal static class PatternOrderPlanner
     internal static BookmarkChainBalanceResult Calculate(OrderPlanningData data, string outputId, int quantity,
         IReadOnlyDictionary<string, int>? available, out IReadOnlyList<BookmarkChainBalanceEntry> route,
         IReadOnlyDictionary<string, int>? nearby, IReadOnlyCollection<string>? favoriteMaterials,
-        Func<Recipe, bool>? canExecute, CancellationToken cancellation)
+        Func<Recipe, bool>? canExecute, CancellationToken cancellation, OrderStockChecks? stockChecks = null)
     {
         if (string.IsNullOrWhiteSpace(outputId)) throw new ArgumentException("An output ID is required.", nameof(outputId));
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
@@ -59,7 +59,7 @@ internal static class PatternOrderPlanner
 
         Calculation Start(HashSet<string>? preferred, bool craftFavorites)
         {
-            var calc = new Calculation(data, preferred, craftFavorites, canExecute == null ? null : Permitted, cancellation);
+            var calc = new Calculation(data, preferred, craftFavorites, canExecute == null ? null : Permitted, cancellation, stockChecks);
             calc.AddStock(available);
             calc.AddStock(nearby);
             return calc;
@@ -76,7 +76,7 @@ internal static class PatternOrderPlanner
     private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
 
     private sealed class Calculation(OrderPlanningData library, HashSet<string>? favorites,
-        bool craftFavorites, Func<Recipe, bool>? canExecute, CancellationToken cancellation)
+        bool craftFavorites, Func<Recipe, bool>? canExecute, CancellationToken cancellation, OrderStockChecks? stockChecks)
     {
         // Trials only append steps/links and allocate stock or existing lots. Journal these
         // few mutations instead of copying the whole inventory/plan for every candidate.
@@ -235,6 +235,7 @@ internal static class PatternOrderPlanner
                 return null;
             }
             double batches = Math.Ceiling((requested - Epsilon) / yield);
+            stockChecks?.Observe(recipe, library);
             if (recipe.IsRepair)
             {
                 // Repair is an upgrade, not a source of new copies. Leave any

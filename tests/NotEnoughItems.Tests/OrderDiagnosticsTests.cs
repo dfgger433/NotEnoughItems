@@ -116,14 +116,57 @@ internal static class OrderDiagnosticsTests
             Call(window, "QueueOrder", target, 3, "preview");
             Check(Has("[order.timing]", "reuse=True") && ReferenceEquals(approved, Field("_orderPlan").GetValue(window)),
                 "An unchanged input snapshot reuses the completed plan without a second worker.");
+            var cached = Field("_lastOrderInputs").GetValue(window)!;
+            var next = Activator.CreateInstance(cached.GetType(), Instance, null, [window, target, 3, cached], null)!;
+            Call(next.GetType().GetField("Carried", Instance)!.GetValue(next)!, "AddSolid", "item:sheet", 1f);
+            Check(!(bool)Call(next, "Matches", cached)!, "A reused preview still checks the original material dependencies on the next click.");
             catalog.RegisterItem(new CatalogItem("knife", qualities: [new CraftingQuality("cut", 1)]));
             Check(Queue() != null, "Catalog refresh invalidates the allocation even with the same product and quantity.");
             Call(window, "ClearOrderPlan");
+            catalog.RegisterItem(new CatalogItem("axe", qualities: [new CraftingQuality("cut", 1)]));
+            VerifyOrderStock(window, target);
             setSink(null);
             int count = lines.Count;
             Preview(); Cancel(false);
             Check(lines.Count == count, "Turning off diagnostics suppresses subsequent real plan and cancel actions.");
         }
         finally { setSink(null); dir.Delete(true); }
+    }
+
+    private static void VerifyOrderStock(object window, string target)
+    {
+        var inputs = window.GetType().GetNestedType("OrderInputs", BindingFlags.NonPublic)!;
+        var job = window.GetType().GetNestedType("PlanningJob", BindingFlags.NonPublic)!;
+        object Snapshot(object? previous, float food, float knife, float[] sheets, bool nearby = false)
+        {
+            var snapshot = Activator.CreateInstance(inputs, Instance, null, [window, target, 3, previous], null)!;
+            var carried = inputs.GetField("Carried", Instance)!.GetValue(snapshot)!;
+            Call(carried, "AddSolid", "item:food", food);
+            Call(nearby ? inputs.GetField("Nearby", Instance)!.GetValue(snapshot)! : carried, "AddSolid", "item:knife", knife);
+            foreach (float condition in sheets) Call(carried, "AddSolid", "item:sheet", condition);
+            return snapshot;
+        }
+
+        var before = Snapshot(null, .7f, .95f, [.8f, 1, 1, 1, 1, 1]);
+        var pending = Activator.CreateInstance(job, Instance, null, [before, "confirm"], null)!;
+        _ = Call(pending, "RunAsync");
+        Check(SpinWait.SpinUntil(() => (bool)job.GetField("Done", Instance)!.GetValue(pending)!, TimeSpan.FromSeconds(10)) &&
+            job.GetField("Plan", Instance)!.GetValue(pending) != null, "The confirmation fixture must finish planning.");
+        bool Matches(object current) => (bool)Call(current, "Matches", before)!;
+        Check(Matches(Snapshot(before, .6999f, .95f, [.8f, 1, 1, 1, 1, 1])),
+            "An unrelated perishable ticking during confirmation must not invalidate the order.");
+        Check(Matches(Snapshot(before, .7f, .9499f, [.7999f, 1, 1, 1, 1, 1])),
+            "Natural decay above the relevant conditions does not change eligibility or allocation.");
+        var alternative = Snapshot(before, .7f, .95f, [.8f, 1, 1, 1, 1, 1]);
+        Call(inputs.GetField("Carried", Instance)!.GetValue(alternative)!, "AddSolid", "item:axe", 1f);
+        Check(!Matches(alternative), "A previously absent candidate can change the selected material.");
+        Check(Matches(Snapshot(before, .7f, .95f, [1, 1, 1, 1, 1, .8f])),
+            "Discovery order of equal stock cannot affect the sorted planner inventory.");
+        Check(!Matches(Snapshot(before, .7f, .89999f, [.8f, 1, 1, 1, 1, 1])),
+            "A flexible tool dropping below the slot minimum must invalidate the order.");
+        Check(!Matches(Snapshot(before, .7f, .95f, [.8f, 1, 1, 1, 1])),
+            "Losing a required material must invalidate the order.");
+        Check(!Matches(Snapshot(before, .7f, .95f, [.8f, 1, 1, 1, 1, 1], nearby: true)),
+            "Moving a tool from carried to nearby must still invalidate the stock snapshot.");
     }
 }
