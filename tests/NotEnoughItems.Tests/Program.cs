@@ -231,6 +231,7 @@ static int RunTests()
         ("pinned craft orders distinguish offline, lobby and unverified sessions", NativeCraftBatchSmoke.Routing),
         ("batch throttling spans large orders and keeps dependencies available", NativeCraftBatchSmoke.Throttle),
         ("fast craft snapshots guard spends, yields and bounded Together requests", NativeCraftBatchSmoke.FastRecipe),
+        ("fast groundwater conversion uses native single fills with exact liquid debits", NativeCraftBatchSmoke.FastWater),
         ("offline craft batches require the full yield and copy liquid rollback state", NativeCraftBatchSmoke.Delivery),
         ("offline craft transaction hooks match installed native calls", NativeCraftBatchSmoke.NativeHooks),
         ("item and liquid cheat clicks preserve lookup and drag modifiers", BookmarkCheatClicks),

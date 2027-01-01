@@ -91,6 +91,48 @@ internal static class NativeCraftBatchSmoke
             "Fast debit validation rejects restored, skipped and non-finite condition changes.");
     }
 
+    internal static void FastWater()
+    {
+        var native = Batch.GetMethod("UsesNativeConversion", Static)!.CreateDelegate<Func<global::Recipe, bool>>();
+        var drain = Batch.GetMethod("DrainedStack", Static)!.CreateDelegate<Func<List<LiquidStack>, string, float, List<LiquidStack>>>();
+        var same = Batch.GetMethod("SameLiquids", Static)!.CreateDelegate<Func<List<LiquidStack>, List<LiquidStack>, bool>>();
+        var guard = Plugin.GetType("NotEnoughItems.CraftRecipeCheck", true)!;
+        var sign = guard.GetMethod("Signature", Static)!.CreateDelegate<Func<global::Recipe, byte[]?>>();
+        var matches = guard.GetMethod("Matches", Static)!.CreateDelegate<Func<global::Recipe, byte[]?, bool>>();
+        var recipe = new global::Recipe
+        {
+            index = 115, INT = 1,
+            items = [new RecipeItem(0) { quality = new CraftingQuality("heatsource", .1f), destroyItem = false },
+                new RecipeItem(50) { specific = true, isLiquid = true, specificId = "groundwater" }],
+            result = new RecipeResult { id = "water", amount = 1, isLiquid = true, resultCondition = 50 }
+        };
+        var key = sign(recipe);
+        Check(native(recipe) && matches(recipe, key), "A retained grill and a groundwater draw use one native fill per fast batch.");
+        var original = new List<LiquidStack> { new("groundwater", 850), new("oil", 1) };
+        var stack = original;
+        for (int batch = 1; batch <= 5; batch++)
+        {
+            var expected = drain(stack, "groundwater", 50);
+            Check(!same(expected, stack) && !same(expected, [new("groundwater", 850 - 50 * batch)]) &&
+                same(expected, [new("groundwater", 850 - 50 * batch), new("oil", 1)]),
+                "Only the exact groundwater debit is valid; neither a skipped draw nor loss of another liquid is safe.");
+            stack = expected;
+        }
+        Check(original[0].amount == 850 && stack[0].amount == 600 && drain([new("groundwater", 50)], "groundwater", 50).Count == 0,
+            "Five draws leave the rollback snapshot intact and a final exact draw can empty the bottle.");
+        recipe.items[1].minimumCondition = 25;
+        Check(!matches(recipe, key), "A change to the draw during native conversion must abort before commit.");
+        recipe.items[1].minimumCondition = 50;
+        recipe.items[0].destroyItem = true;
+        Check(!native(recipe), "A consumed ingredient cannot take the retained-tool path.");
+        recipe.items[0].destroyItem = false;
+        recipe.result.amount = 2;
+        Check(!native(recipe), "A multi-fill yield still needs direct delivery of all bottles.");
+        recipe.result.amount = 1;
+        recipe.result.isLiquid = false;
+        Check(!native(recipe), "Solid results stay on the direct path.");
+    }
+
     private static void VerifyFastAllocation(Type guard)
     {
         var valid = guard.GetMethod("ValidAllocation", Static)!.MakeGenericMethod(typeof(int))

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using CUCoreLib.Helpers;
 using HarmonyLib;
 using UnityEngine;
@@ -28,6 +29,8 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
     private bool _started, _selectionChecked, _rejected, _spawning, _committed, _wearablesChanged, _cleanupFailed;
     private bool _unsafeRecipe;
     private Dictionary<Item, ItemState>? _debits;
+    private byte[]? _conversionSignature;
+    private Action? _verifyConversion;
     private Item? _using;
 
     internal enum Result { InputsChanged, NotDelivered, Delivered, CleanupIncomplete, UnsafeRecipe }
@@ -49,7 +52,16 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         _pending = this;
         try
         {
-            if (Fast) MakeDirect();
+            // Choose the executor before touching stock. Never retry a rejected batch: a
+            // mod's UseItem hook may have effects that are not part of our snapshots.
+            if (Fast && UsesNativeConversion(recipe))
+            {
+                _conversionSignature = CraftRecipeCheck.Signature(recipe);
+                Require(_conversionSignature != null && body.skills.INT >= recipe.INT && Liquids.Registry.ContainsKey(recipe.result.id));
+                if (NeiDiagnostics.Enabled) NeiDiagnostics.Write("craft.offline", $"recipe={recipe.index} executor=native_conversion");
+                recipe.TryMake();
+            }
+            else if (Fast) MakeDirect();
             else recipe.TryMake();
         }
         catch (UnsafeRecipeException) { _unsafeRecipe = true; }
@@ -77,6 +89,38 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             NeiDiagnostics.Dump("craft.offline.inventory", NeiDiagnostics.Inventory(camera));
         }
         return outcome;
+    }
+
+    // Single-fill liquid conversions (e.g. boiling groundwater) can run the game's
+    // patched TryMake with the order's exact selection. Keep fast dispatch and delivery.
+    private static bool UsesNativeConversion(global::Recipe native) =>
+        native.result is { isLiquid: true, amount: 1 } && native.items is
+        [ { isLiquid: false, specific: false, destroyItem: false }, { isLiquid: true, specific: true } ];
+
+    private void PrepareConversion(List<Item> selected)
+    {
+        Require(CraftRecipeCheck.Matches(recipe, _conversionSignature) && selected.Count == 2 && selected[0] != selected[1]);
+        var tool = selected[0];
+        var bottle = selected[1];
+        var quality = recipe.items[0].quality;
+        var input = recipe.items[1];
+        float before = tool.condition;
+        float cost = quality.amount / Item.GetQualityThatMeetsCriteria(quality, tool.Stats.qualities).amount;
+        Require(float.IsFinite(before) && float.IsFinite(cost) && cost > 0f && before >= cost && before - cost < before);
+        Require(float.IsFinite(bottle.condition) && Liquids.Registry.ContainsKey(input.specificId));
+        var vessel = bottle.GetComponent<WaterContainerItem>();
+        var expected = DrainedStack(vessel.stack, input.specificId, input.minimumCondition);
+        var result = recipe.result;
+        _verifyConversion = () =>
+        {
+            Require(PlayerCamera.main.body == body && body.skills.INT >= recipe.INT && ReferenceEquals(recipe.result, result) &&
+                CraftRecipeCheck.Matches(recipe, _conversionSignature));
+            Require(!_inputs[tool].Consumed && _inputs[tool].SamePlacement(tool) && !tool.favourited &&
+                AcceptsUsedCondition(before, cost, tool.condition));
+            Require(!_inputs[bottle].Consumed && _inputs[bottle].SamePlacement(bottle) && !bottle.favourited && vessel &&
+                SameLiquids(expected, vessel.stack) && float.IsFinite(bottle.condition));
+            _debits = new() { [tool] = new ItemState(tool), [bottle] = new ItemState(bottle) };
+        };
     }
 
     private void MakeDirect()
@@ -147,14 +191,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             Require(NativeCraftSelection.Liquid(slot, item, new(), out string id, out float amount) &&
                 float.IsFinite(amount) && amount > 0f && Liquids.Registry.ContainsKey(id) &&
                 (pin == null || string.Equals(pin, "liquid:" + id, StringComparison.OrdinalIgnoreCase)));
-            var expected = CopyLiquidStack(vessel.stack);
-            Require(expected.Count(s => s.liquidId == id) == 1);
-            var liquid = expected.First(s => s.liquidId == id);
-            float remaining = liquid.amount - amount;
-            Require(remaining >= 0f && remaining < liquid.amount && expected.All(s => float.IsFinite(s.amount) && s.amount > 0f));
-            // Drain prunes sub-0.5 mL residues. A different liquid must not disappear.
-            if (remaining < .5f) expected.Remove(liquid);
-            else liquid.amount = remaining;
+            var expected = DrainedStack(vessel.stack, id, amount);
             slot.UseItem(item);
             Require(item && vessel && !_inputs[item].Consumed && SameLiquids(expected, vessel.stack) &&
                 float.IsFinite(item.condition) && item.condition == vessel.CurrentTotal / vessel.Capacity);
@@ -187,12 +224,31 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         float.IsFinite(before) && float.IsFinite(cost) && float.IsFinite(after) && cost >= 0f &&
         after <= before - cost;
 
+    private static List<LiquidStack> DrainedStack(List<LiquidStack> stack, string id, float amount)
+    {
+        var expected = CopyLiquidStack(stack);
+        Require(expected.Count(s => s.liquidId == id) == 1);
+        var liquid = expected.First(s => s.liquidId == id);
+        float remaining = liquid.amount - amount;
+        Require(remaining >= 0f && remaining < liquid.amount && expected.All(s => float.IsFinite(s.amount) && s.amount > 0f));
+        // Drain prunes sub-0.5 mL residues. A different liquid must not disappear.
+        if (remaining < .5f) expected.Remove(liquid);
+        else liquid.amount = remaining;
+        return expected;
+    }
+
     private static bool SameLiquids(List<LiquidStack> expected, List<LiquidStack> actual) =>
         expected.Count == actual.Count && expected.Select(s => (s.liquidId, s.amount)).SequenceEqual(actual.Select(s => (s.liquidId, s.amount)));
 
-    private static void Require(bool valid)
+    private static void Require(bool valid, [CallerMemberName] string check = "", [CallerLineNumber] int line = 0)
     {
-        if (!valid) throw new UnsafeRecipeException();
+        if (valid) return;
+        if (NeiDiagnostics.Enabled && _pending is { } batch)
+        {
+            var inputs = batch._inputs.Keys.Select(i => i ? NeiDiagnostics.Value(i.id) : "destroyed");
+            NeiDiagnostics.Write("craft.offline.reject", $"recipe={batch.Recipe.index} check={check} line={line} inputs={string.Join(",", inputs)}");
+        }
+        throw new UnsafeRecipeException();
     }
 
     internal static bool EnsureObserver()
@@ -250,6 +306,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         if (selected == null) return null;
         foreach (var item in selected)
             if (!batch._inputs.ContainsKey(item)) batch._inputs.Add(item, new ItemState(item));
+        if (batch._conversionSignature != null) batch.PrepareConversion(selected);
         if (batch.ToContainer)
         {
             // Snapshot before detaching inputs or spawning outputs. A consumed bag must
@@ -378,6 +435,8 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             result.SpawnResult(intelligence);
             return;
         }
+        batch._verifyConversion?.Invoke();
+        batch._verifyConversion = null;
         var debits = batch._debits;
         Require(ReferenceEquals(batch.Recipe.result, result) && (!batch.Fast || debits != null));
         if (!batch._selectionChecked || batch._rejected || batch._committed || batch._spawning) throw new NotDeliveredException();
@@ -400,6 +459,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             throw new NotDeliveredException(); // Do not reach TryMake's success/XP code.
         }
         if (debits != null) Require(batch.DebitsMatch(debits));
+        if (batch._conversionSignature != null) Require(CraftRecipeCheck.Matches(batch.Recipe, batch._conversionSignature));
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.Write("craft.offline.delivery", $"recipe={result.id} expected={result.amount} created={batch._created.Count} filled={batch._filled.Count} delivered=true");
         batch.Commit();
@@ -647,8 +707,10 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
             ? CopyLiquidStack(vessel.stack) : null;
         internal bool Consumed;
 
-        internal bool Matches(Item target) => target && target.gameObject.activeInHierarchy == _active && target.id == _id &&
-            target.transform.parent == _parent && target.condition == _condition &&
+        internal bool SamePlacement(Item target) => target && target.gameObject.activeInHierarchy == _active && target.id == _id &&
+            target.transform.parent == _parent;
+
+        internal bool Matches(Item target) => SamePlacement(target) && target.condition == _condition &&
             (_stack == null || (target.TryGetComponent<WaterContainerItem>(out var vessel) && SameLiquids(_stack, vessel.stack)));
 
         internal void Restore(Item target)

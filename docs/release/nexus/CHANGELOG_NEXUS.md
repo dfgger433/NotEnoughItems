@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.7
+
+### English
+
+- To address fast orders stopping on the first batch of water in single-player, recipes that use a tool to convert a specific liquid into one fill now use native crafting. Fast batching, material checks and delivery checks remain in place. Debug logs identify the failed check and selected inputs.
+
+### 中文
+
+- 针对单机快速下单在首批制水时停止的问题，使用工具将指定液体转为一份液体的配方改走原生制作流程，仍按快速模式分批执行并核对扣料和交付。调试日志会标明拒绝制作的检查位置和所选材料。
+
 ## 0.21.6
 
 ### English
