@@ -8,8 +8,9 @@ namespace NotEnoughItems;
 internal sealed class SpawnCursor
 {
     internal const int FrameLimit = 32;
+    internal const int DefaultFrameSpawnThreshold = 64;
 
-    internal bool NeedsFrames(bool enabled, int threshold = 0) => enabled && Total > 1 &&
+    internal bool NeedsFrames(bool enabled, int threshold = DefaultFrameSpawnThreshold) => enabled && Total > 1 &&
         (threshold <= 0 || Total >= threshold);
 
     internal enum Outcome { Running, Complete, Full, Cancelled, Failed }

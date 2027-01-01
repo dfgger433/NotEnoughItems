@@ -442,7 +442,7 @@
   "options.items.frame_spawn": "分帧刷取",
   "options.items.frame_spawn_hint": "默认开启。单机或房主本人一次刷取的总件数达到阈值时，所有入口都分帧处理，按 Esc 可取消余下部分。关闭后一次完成，大批量刷取可能卡顿。",
   "options.items.frame_spawn_threshold": "分帧刷取阈值",
-  "options.items.frame_spawn_threshold_hint": "一次请求开始分帧前的最少总件数。设为 0 表示开关开启时始终分帧；单件永远不会拆分。",
+  "options.items.frame_spawn_threshold_hint": "仅在开启分帧刷取时生效。单次刷取的总件数达到阈值（默认 64 件）时开始分帧。设为 0 时，多件刷取始终分帧；单件仍立即完成。",
   "options.items.spawn_nei": "NEI（默认）",
   "options.items.spawn_nei_details": "放入空槽或容器，不替换装备。",
   "options.items.spawn_note": "未拾取的物品留在附近。此选项仅影响单机实物；液体仍刷取装满的临时瓶。",

@@ -442,7 +442,7 @@
   "options.items.frame_spawn": "Spread spawns across frames",
   "options.items.frame_spawn_hint": "On by default. In single-player or as host, multi-item spawns for yourself at or above the threshold run across frames. Press Esc to cancel the rest. Turn this off to spawn everything at once; large batches may cause a pause.",
   "options.items.frame_spawn_threshold": "Frame-spawn threshold",
-  "options.items.frame_spawn_threshold_hint": "Minimum total items in one request before frame spawning starts. Zero always enables it when the switch is on; single items are never split.",
+  "options.items.frame_spawn_threshold_hint": "Only applies when spreading spawns across frames is on. Requests with at least this many items (64 by default) run across frames. Set to 0 for all multi-item requests. Single items spawn immediately.",
   "options.items.spawn_nei": "NEI (default)",
   "options.items.spawn_nei_details": "Uses free slots and containers. Keeps your gear.",
   "options.items.spawn_note": "Uncollected items stay nearby. This choice affects single-player items only; liquids still come in full temporary bottles.",

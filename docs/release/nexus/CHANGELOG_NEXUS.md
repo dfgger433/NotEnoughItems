@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.1
+
+### English
+
+- The batch threshold is visible and applies only when spreading spawns across frames is enabled. It defaults to 64 items. Saved values are preserved, including 0 for all multi-item requests.
+
+### 中文
+
+- 仅在开启「分帧刷取」时显示并应用数量阈值，默认整批达到 64 件才分帧。保留已保存的值，设为 0 时所有多件请求都分帧。
+
 ## 0.21.0
 
 ### English

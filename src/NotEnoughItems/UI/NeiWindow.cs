@@ -376,6 +376,7 @@ internal sealed partial class NeiWindow
                 }
                 if (_optionsTab == OptionsTab.Items)
                 {
+                    if (!_plugin.FrameSpawn) return null;
                     var row = NeiLayout.FirstOptionsRow(NeiLayout.OptionsContentBounds(bounds, Mathf.Max(.01f, _optionsZoom)));
                     row.y += 7 * NeiLayout.OptionsRowPitch + 2f;
                     var field = new Rect(row.xMax - 86f, row.y, 86f, row.height);

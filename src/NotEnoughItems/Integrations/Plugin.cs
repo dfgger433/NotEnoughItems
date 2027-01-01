@@ -403,10 +403,10 @@ public sealed class Plugin : BaseUnityPlugin
         SpawnMode.Nei, "Single-player cheat delivery. Nei stows without replacing gear; SpawnToPlayer uses vanilla automatic pickup.");
 
     internal static ConfigEntry<bool> BindFrameSpawn(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawn", true,
-        "Spread all multi-item spawns for yourself across frames in single-player or as host. Escape cancels the rest. When disabled, even large batches run immediately.");
+        "Spread multi-item spawns at or above the threshold across frames for yourself in single-player or as host. Escape cancels the rest. When disabled, even large batches run immediately.");
 
-    internal static ConfigEntry<int> BindFrameSpawnThreshold(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawnThreshold", 0,
-        new ConfigDescription("Minimum total items for frame-spawn scheduling. Zero always enables frame spawning when the switch is on; single items are never split.",
+    internal static ConfigEntry<int> BindFrameSpawnThreshold(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawnThreshold", SpawnCursor.DefaultFrameSpawnThreshold,
+        new ConfigDescription("Minimum total items per request when FrameSpawn is enabled. Zero spreads every multi-item request across frames. Ignored when FrameSpawn is disabled.",
             new AcceptableValueRange<int>(0, int.MaxValue)));
 
     internal static ConfigEntry<int> BindSpawnAmount(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnAmount", 1,

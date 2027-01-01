@@ -1,2 +1,2 @@
-Order previews, shortage bookmarks and confirmation use cancellable background planning and reuse unchanged plans. Frame spreading defaults on with one switch and a batch threshold of 0 for no minimum. Fixed fast crafting with hidden backpack items. Debug logs include versions, settings and order timings.
-下单预览、添加缺料书签和确认制作支持可取消的后台计算并复用未变的计划。分帧刷取统一开关，默认开启，整批件数阈值设为 0 时不限制。修复快速模式误拒背包内隐藏物品的问题。调试日志补全版本、设置和下单耗时。
+The batch threshold is visible and applies only when spreading spawns across frames is enabled. It defaults to 64 items. Saved values are preserved, including 0 for all multi-item requests.
+仅在开启「分帧刷取」时显示并应用数量阈值，默认整批达到 64 件才分帧。保留已保存的值，设为 0 时所有多件请求都分帧。

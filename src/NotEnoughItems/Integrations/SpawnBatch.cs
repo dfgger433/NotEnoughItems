@@ -172,8 +172,8 @@ internal static partial class NeiActions
 
     internal static bool StartBatch(SpawnBatch batch)
     {
-        bool sliced = batch.Camera && batch.Cursor.NeedsFrames(Plugin.Instance?.FrameSpawn == true,
-            Plugin.Instance?.FrameSpawnThreshold ?? 0);
+        bool sliced = batch.Camera && Plugin.Instance is { } plugin &&
+            batch.Cursor.NeedsFrames(plugin.FrameSpawn, plugin.FrameSpawnThreshold);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.Write("bookmark.spawn", $"phase=start total={batch.Cursor.Total} sliced={sliced} local={(bool)batch.Camera}");
         if (sliced)

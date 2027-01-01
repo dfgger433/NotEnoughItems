@@ -1737,14 +1737,14 @@ static void SpawnRuns()
 
 static void LargeSpawnRuns()
 {
-    foreach (int[] counts in new int[][] { [1], [2], [32, 32], [32, 33], [18069] })
+    foreach (int[] counts in new int[][] { [1], [2], [32, 31], [32, 32], [32, 33], [18069] })
     {
         var instant = new SpawnCursor(counts);
-        Check(instant.NeedsFrames(true) == (instant.Total > 1) &&
+        Check(instant.NeedsFrames(true) == (instant.Total >= 64) &&
             instant.NeedsFrames(true, 0) == (instant.Total > 1) &&
             instant.NeedsFrames(true, (int)Math.Min(int.MaxValue, instant.Total)) == (instant.Total > 1) &&
             !instant.NeedsFrames(true, (int)Math.Min(int.MaxValue, instant.Total + 1)) &&
-            !instant.NeedsFrames(false, 0),
+            !instant.NeedsFrames(false) && !instant.NeedsFrames(false, 0) && !instant.NeedsFrames(false, 2),
             $"Only enabled multi-item requests at or above the threshold may queue: total={instant.Total}.");
         instant.Write((_, _) => true, instant.NeedsFrames(false));
         Check(instant.State == SpawnCursor.Outcome.Complete && instant.Delivered == instant.Total,
@@ -1783,8 +1783,8 @@ static void FrameSpawnConfig()
     {
         var entry = Reload(out var mode, out var threshold);
         Check(entry.Value && entry.Definition.Key == "FrameSpawn", "A missing FrameSpawn key must default on.");
-        Check(threshold.Value == 0 && threshold.Definition.Key == "FrameSpawnThreshold",
-            "A missing FrameSpawnThreshold key must default to zero.");
+        Check(threshold.Value == 64 && threshold.Definition.Key == "FrameSpawnThreshold",
+            "A missing FrameSpawnThreshold key must default to 64.");
         mode.BoxedValue = Enum.Parse(mode.SettingType, "SpawnToPlayer");
         entry.Value = false;
         threshold.Value = 9;
@@ -1793,6 +1793,10 @@ static void FrameSpawnConfig()
         Check(threshold.Value == 9, "Persist the frame-spawn threshold independently of the switch.");
         entry.Value = true;
         Check(Reload(out mode, out threshold).Value && threshold.Value == 9 && mode.BoxedValue.ToString() == "SpawnToPlayer", "Re-enabling preserves pickup mode and threshold.");
+        threshold.Value = 0;
+        entry = Reload(out _, out threshold);
+        Check(threshold.Value == 0 && new SpawnCursor([2]).NeedsFrames(entry.Value, threshold.Value),
+            "An explicit zero must survive reload and schedule even a two-item request when enabled.");
     }
     finally { File.Delete(path); }
 }

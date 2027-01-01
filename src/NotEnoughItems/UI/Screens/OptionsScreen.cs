@@ -417,9 +417,17 @@ internal sealed partial class NeiWindow
             _plugin.FrameSpawn = !_plugin.FrameSpawn;
         if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.frame_spawn"), L("options.items.frame_spawn_hint"));
         row.y += 32;
-        int threshold = DrawFrameSpawnThreshold(row);
-        if (threshold != _plugin.FrameSpawnThreshold) _plugin.FrameSpawnThreshold = threshold;
-        row.y += 30;
+        if (_plugin.FrameSpawn)
+        {
+            int threshold = DrawFrameSpawnThreshold(row);
+            if (threshold != _plugin.FrameSpawnThreshold) _plugin.FrameSpawnThreshold = threshold;
+            row.y += 30;
+        }
+        else
+        {
+            if (FocusedEditor() == FrameSpawnThresholdControl) BlurTextEditor();
+            _frameSpawnThresholdDraft = null;
+        }
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));
         row.y = heading.yMax + 4;
