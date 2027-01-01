@@ -34,7 +34,7 @@ internal static partial class NeiActions
         {
             if (GetContext(out var camera, out _) != null || _pending != pending || camera != pending.Camera ||
                 camera.body != pending.Body || camera.dragItem || Plugin.Instance is not { IsCrafting: false } plugin ||
-                !pending.Cursor.NeedsFrames(plugin.FrameSpawn) ||
+                !pending.Cursor.NeedsFrames(plugin.FrameSpawn, plugin.FrameSpawnThreshold) ||
                 (pending.RequiresDebug && !plugin.DebugSpawnMissingMaterials))
             {
                 CancelSpawn();
@@ -172,7 +172,8 @@ internal static partial class NeiActions
 
     internal static bool StartBatch(SpawnBatch batch)
     {
-        bool sliced = batch.Camera && batch.Cursor.NeedsFrames(Plugin.Instance?.FrameSpawn == true);
+        bool sliced = batch.Camera && batch.Cursor.NeedsFrames(Plugin.Instance?.FrameSpawn == true,
+            Plugin.Instance?.FrameSpawnThreshold ?? 0);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.Write("bookmark.spawn", $"phase=start total={batch.Cursor.Total} sliced={sliced} local={(bool)batch.Camera}");
         if (sliced)

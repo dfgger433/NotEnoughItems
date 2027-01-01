@@ -363,7 +363,7 @@ internal sealed partial class NeiWindow
         if (ItemTooltipHit(local) || SupportedItemsHit(local) || ChainTipHit(local)) return null;
         if (!_plugin.IsCrafting && ModalOpen && ActiveInspectorHit(local))
         {
-            if (_options && _optionsTab is OptionsTab.Display or OptionsTab.Craft)
+            if (_options && _optionsTab is OptionsTab.Display or OptionsTab.Craft or OptionsTab.Items)
             {
                 var bounds = CurrentOptionsBounds;
                 var origin = bounds.position;
@@ -373,6 +373,13 @@ internal sealed partial class NeiWindow
                     var row = NeiLayout.FirstOptionsRow(NeiLayout.OptionsContentBounds(bounds, Mathf.Max(.01f, _optionsZoom)));
                     if (CraftOptionField(row, 0).Contains(pointerInPanel)) return CraftThresholdControl;
                     return CraftOptionField(row, 1).Contains(pointerInPanel) ? CraftRateControl : null;
+                }
+                if (_optionsTab == OptionsTab.Items)
+                {
+                    var row = NeiLayout.FirstOptionsRow(NeiLayout.OptionsContentBounds(bounds, Mathf.Max(.01f, _optionsZoom)));
+                    row.y += 7 * NeiLayout.OptionsRowPitch + 2f;
+                    var field = new Rect(row.xMax - 86f, row.y, 86f, row.height);
+                    return field.Contains(pointerInPanel) ? FrameSpawnThresholdControl : null;
                 }
                 return CurrentDisplayLayout(origin, _openOptionMenu).OutlineField.Contains(pointerInPanel) ? SlotOutlineControl : null;
             }
@@ -405,13 +412,14 @@ internal sealed partial class NeiWindow
         }
         _lastEditorName = null;
         _lastEditorId = 0;
-        _slotOutlineDraft = _craftThresholdDraft = _craftRateDraft = null;
+        _slotOutlineDraft = _craftThresholdDraft = _craftRateDraft = _frameSpawnThresholdDraft = null;
         _searchFocused = false;
     }
 
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl
-        or SlotOutlineControl or CraftThresholdControl or CraftRateControl or OrderAmountControl or OrderSearchControl or GroupControl;
+        or SlotOutlineControl or CraftThresholdControl or CraftRateControl or FrameSpawnThresholdControl
+        or OrderAmountControl or OrderSearchControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
     internal string? ItemAt(Vector2 pointer) => ItemTargetAt(pointer).Id;
 

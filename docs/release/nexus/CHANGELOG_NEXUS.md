@@ -4,6 +4,22 @@
 
 ---
 
+## 0.21.0
+
+### English
+
+- Order previews, shortage bookmarks and confirmation now use cancellable background planning. Unchanged orders reuse the preview after checking stock, condition, patterns, favorites and permissions.
+- One switch controls frame spreading for your own spawns in single player or as host. It defaults on and keeps saved choices. Set the minimum batch size in Items; 0 means no minimum. Turning it off also stops forced progress notices above 64 items.
+- Fixed fast crafting stopping on the first batch when ingredients were hidden inside the backpack. Inventory, recipe and debit checks remain in place.
+- Debug logs now include NEI, game and Unity versions, spawn and craft settings, and order timings and reuse.
+
+### 中文
+
+- 下单预览、添加缺料书签和确认制作支持可取消的后台计算。库存、耐久、样板、收藏和权限未变时可复用预览。
+- 单机及房主给自己刷取时使用统一分帧开关，默认开启并保留原有选择。在物品设置中可按整批总件数设置阈值，达到阈值才分帧，0 表示不限制。关闭后超过 64 件也不再强制分帧或提示。
+- 修复快速模式因背包内材料隐藏而在首批停止的问题，保留库存、配方和扣料检查。
+- 调试日志补充 NEI、游戏与 Unity 版本、刷取和制作设置，以及下单耗时和计划复用情况。
+
 ## 0.20.2
 
 ### English

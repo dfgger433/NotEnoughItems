@@ -383,6 +383,18 @@ internal sealed class GameSurface
             ReferenceEquals(Recipes.recipes[index], recipe) && Recipes.GetVisibleRecipes(null).Contains(recipe);
     }
 
+    internal static System.Collections.Generic.HashSet<global::Recipe> VisibleCrafts()
+    {
+        var camera = PlayerCamera.main;
+        if (!camera || !camera.body || camera.dragItem || !WorldGeneration.world ||
+            WorldGeneration.world.cutsceneActive || Recipes.recipes == null) return new();
+        var visible = new System.Collections.Generic.HashSet<global::Recipe>();
+        foreach (var recipe in Recipes.GetVisibleRecipes(null))
+            if (recipe != null && (uint)recipe.index < (uint)Recipes.recipes.Count &&
+                ReferenceEquals(Recipes.recipes[recipe.index], recipe)) visible.Add(recipe);
+        return visible;
+    }
+
     internal bool OpenCrafting(Kind kind, global::Recipe recipe)
     {
         var camera = PlayerCamera.main;

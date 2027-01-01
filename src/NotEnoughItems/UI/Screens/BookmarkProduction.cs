@@ -148,12 +148,13 @@ internal sealed partial class NeiWindow
         if (plan.Missing.Count != 0) return "missing_materials";
         if (plan.Diagnostics.Count != 0) return "plan_diagnostics";
         if (plan.Steps.Count == 0) return "no_steps";
+        var visible = GameSurface.VisibleCrafts();
         foreach (var step in plan.Steps)
         {
             entry = step.EntryIndex;
             if (step.Recipe.NativeRecipe is not { } native) return "non_native_recipe";
             if (!(camera.body.skills.INT >= native.INT)) return "insufficient_int";
-            if (!_plugin.CanOpenCrafting(native)) return "recipe_unavailable";
+            if (!visible.Contains(native)) return "recipe_unavailable";
         }
         entry = -1;
         return null;

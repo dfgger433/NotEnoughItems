@@ -96,7 +96,6 @@ namespace NotEnoughItems
             Code = code;
             _key = key;
             _args = args;
-            Message = NeiText.Get(key, chinese: false, args);
             ItemId = itemId;
             RecipeId = recipeId;
         }
@@ -108,7 +107,7 @@ namespace NotEnoughItems
         internal string DisplayMessage(bool chinese) => NeiText.Get(_key, chinese, _args);
 
         public BookmarkChainDiagnosticCode Code { get; }
-        public string Message { get; }
+        public string Message => DisplayMessage(false);
         public string ItemId { get; }
         public string RecipeId { get; }
     }

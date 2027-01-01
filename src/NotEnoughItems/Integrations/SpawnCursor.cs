@@ -9,7 +9,8 @@ internal sealed class SpawnCursor
 {
     internal const int FrameLimit = 32;
 
-    internal bool NeedsFrames(bool enabled) => enabled && Total > 1;
+    internal bool NeedsFrames(bool enabled, int threshold = 0) => enabled && Total > 1 &&
+        (threshold <= 0 || Total >= threshold);
 
     internal enum Outcome { Running, Complete, Full, Cancelled, Failed }
     private readonly IReadOnlyList<int> _counts;

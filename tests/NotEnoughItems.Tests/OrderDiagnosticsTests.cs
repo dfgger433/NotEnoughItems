@@ -90,6 +90,35 @@ internal static class OrderDiagnosticsTests
             Preview("item:many", 7);
             Check(Has("[order.plan]", "target=\"item:many\" quantity=7", "missing=36") && Detail("missing").Length == 16 &&
                 Detail("tool_slot").Length == 16 && Detail("step").Length == 1, "Large bills have independent bounded samples without hiding the executed step.");
+
+            Call(window, "ClearOrderPlan");
+            Field("_orderProduct").SetValue(window, target);
+            Field("_orderAmount").SetValue(window, "3");
+            object Queue()
+            {
+                Call(window, "QueueOrder", target, 3, "preview");
+                return Field("_pendingOrder").GetValue(window)!;
+            }
+            var cancelled = Queue();
+            Check(ReferenceEquals(cancelled, Queue()), "Repeated clicks cannot enqueue competing previews.");
+            Call(window, "StopPlanning");
+            var pending = Queue();
+            var done = pending.GetType().GetField("Done", Instance)!;
+            Check(SpinWait.SpinUntil(() => (bool)done.GetValue(pending)!, TimeSpan.FromSeconds(10)), "The detached preview finishes.");
+            Call(window, "CompletePlanning", cancelled);
+            Check(Field("_orderPlan").GetValue(window) == null && Field("_pendingOrder").GetValue(window) == pending,
+                "Neither the worker nor the abandoned request may advance the UI.");
+            lines.Clear();
+            Call(window, "CompletePlanning", pending);
+            Check(Has("[order.plan] phase=preview " + ctx, "missing=2 diagnostics=3") && Has("[order.timing]", "elapsed_ms="),
+                "Publishing on the UI thread reproduces the synchronous allocation and reports its duration.");
+            var approved = Field("_orderPlan").GetValue(window);
+            Call(window, "QueueOrder", target, 3, "preview");
+            Check(Has("[order.timing]", "reuse=True") && ReferenceEquals(approved, Field("_orderPlan").GetValue(window)),
+                "An unchanged input snapshot reuses the completed plan without a second worker.");
+            catalog.RegisterItem(new CatalogItem("knife", qualities: [new CraftingQuality("cut", 1)]));
+            Check(Queue() != null, "Catalog refresh invalidates the allocation even with the same product and quantity.");
+            Call(window, "ClearOrderPlan");
             setSink(null);
             int count = lines.Count;
             Preview(); Cancel(false);

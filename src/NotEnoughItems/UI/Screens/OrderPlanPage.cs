@@ -18,6 +18,8 @@ internal sealed partial class NeiWindow
 
     private void ClearOrderPlan()
     {
+        StopPlanning();
+        _lastOrderInputs = null;
         _orderPlan = null;
         _orderRoute = Array.Empty<BookmarkChainBalanceEntry>();
         _orderQuantity = 0;
@@ -105,18 +107,25 @@ internal sealed partial class NeiWindow
         var plan = PatternOrderPlanner.Plan(_catalog, library, id, quantity, carried, out var route, nearby,
             _book != null ? PreferredMaterials : null, body && body is not null ? r => r.NativeRecipe is { } native &&
                 (offline || native.index <= ushort.MaxValue) && body.skills.INT >= native.INT && _plugin.CanOpenCrafting(native) : null);
+        return ReviewAllocation(plan, route, body && !offline, carried.Count, nearby.Count, _catalog.Revision);
+    }
+
+    private OrderReview ReviewAllocation(BookmarkChainBalanceResult plan, IReadOnlyList<BookmarkChainBalanceEntry> route,
+        bool multiplayer, int carriedKinds, int nearbyKinds, int revision)
+    {
         long batches = plan.Steps.Sum(step => (long)step.Batches);
         int entry = -1;
         string? block = plan.Missing.Count != 0 ? "missing_materials" :
             plan.Diagnostics.Count != 0 ? "plan_diagnostics" : plan.Steps.Count == 0 ? "no_steps" :
             PatternOrderStartBlock(plan, out entry);
-        bool autoMaterials = body && body is not null && route.Any(row => row.PreferredIngredients?.Count > 0) &&
-            !offline;
-        return new OrderReview(plan, route, batches, block, entry, autoMaterials, carried.Count, nearby.Count, _catalog.Revision);
+        bool autoMaterials = multiplayer && route.Any(row => row.PreferredIngredients?.Count > 0);
+        return new OrderReview(plan, route, batches, block, entry, autoMaterials, carriedKinds, nearbyKinds, revision);
     }
 
-    private void CalculateOrderPlan(string id, int quantity, string phase) =>
+    private void CalculateOrderPlan(string id, int quantity, string phase)
+    {
         ApplyOrderPlan(id, quantity, phase, BuildOrderPlan(_orderPatterns, id, quantity));
+    }
 
     private void ApplyOrderPlan(string id, int quantity, string phase, OrderReview review)
     {
@@ -187,12 +196,16 @@ internal sealed partial class NeiWindow
 
     // Plain cancellation does not calculate, save, delete or start anything. Only the completed
     // Shift+left click requests a fresh stock snapshot for this order's material list.
-    private ShortageSyncResult? CancelOrderPlan(string id, int quantity, bool saveShortages)
+    private ShortageSyncResult? CancelOrderPlan(string id, int quantity, bool saveShortages) =>
+        CancelReviewedOrder(id, quantity, saveShortages ? BuildOrderPlan(_orderPatterns, id, quantity) : null);
+
+    private ShortageSyncResult? CancelReviewedOrder(string id, int quantity, OrderReview? review)
     {
+        bool saveShortages = review != null;
         ShortageSyncResult? result = null;
-        if (saveShortages)
+        if (review != null)
         {
-            CalculateOrderPlan(id, quantity, "shiftcancel");
+            ApplyOrderPlan(id, quantity, "shiftcancel", review);
             result = OrderShortageBookmarks.Sync(_book, _group, id, quantity, _orderPlan!);
             if (result == ShortageSyncResult.Changed) SaveBookmarks();
         }
@@ -257,14 +270,8 @@ internal sealed partial class NeiWindow
         string cancelLabel = L(saveShortages ? "order.cancel_bookmark" : "order.cancel");
         if (NeiSkin.Button(cancel, cancelLabel, tooltip: L("order.cancel_hint")))
         {
-            int quantity = _orderQuantity;
-            var result = CancelOrderPlan(id, quantity, saveShortages);
-            if (result is ShortageSyncResult.Changed or ShortageSyncResult.Unchanged && _book.GetShortagePage(id, quantity) is { } page)
-            {
-                var counts = _book.GetShortageCounts(id, quantity);
-                Status(L("order.bookmark.saved", page == BookmarkBook.DefaultPage ? L("bookmark.page.default") : page,
-                    Display(id), new SlotQuantity(quantity, liquid).FullText, counts.Concrete + counts.Requirements));
-            }
+            if (saveShortages) QueueOrder(id, _orderQuantity, "shiftcancel");
+            else CancelOrderPlan(id, _orderQuantity, false);
             return;
         }
         var start = new Rect(actions.xMax - half, actions.y, half, actions.height);
@@ -273,14 +280,17 @@ internal sealed partial class NeiWindow
             start.Contains(Event.current.mousePosition))
             LogOrderStartRejected(id, _orderQuantity, "disabled", current ? _orderStartBlock! : "catalog_changed", current ? _orderStartBlockEntry : -1);
         if (!NeiSkin.Button(start, L("order.start"), canStart)) return;
-        if (!ConfirmOrderPlan(id, _orderQuantity, plan)) Status(L("order.review_changes"));
+        QueueOrder(id, _orderQuantity, "confirm");
     }
 
-    private bool ConfirmOrderPlan(string id, int quantity, BookmarkChainBalanceResult approved)
+    private bool ConfirmOrderPlan(string id, int quantity, BookmarkChainBalanceResult approved) =>
+        ConfirmReviewedOrder(id, quantity, approved, BuildOrderPlan(_orderPatterns, id, quantity));
+
+    private bool ConfirmReviewedOrder(string id, int quantity, BookmarkChainBalanceResult approved, OrderReview review)
     {
         var oldRoute = _orderRoute;
         bool oldAutoMaterials = _orderAutoMaterials;
-        CalculateOrderPlan(id, quantity, "confirm");
+        ApplyOrderPlan(id, quantity, "confirm", review);
         var fresh = _orderPlan!;
         string? block = _orderStartBlock ?? (_orderAutoMaterials != oldAutoMaterials ? "auto_materials_changed" :
             !SameOrderPlan(approved, oldRoute, fresh, _orderRoute) ? "plan_changed" : null);

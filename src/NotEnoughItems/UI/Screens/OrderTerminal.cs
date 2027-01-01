@@ -68,6 +68,7 @@ internal sealed partial class NeiWindow
 
     private bool BackOrderTerminal()
     {
+        if (_pendingOrder != null) { StopPlanning(); return true; }
         if (_confirmPatternDelete)
         {
             _confirmPatternDelete = false;
@@ -240,6 +241,11 @@ internal sealed partial class NeiWindow
         Rect inner = Rect.MinMaxRect(bounds.xMin + inset, bounds.yMin + inset, bounds.xMax - inset, bounds.yMax - inset);
         var header = new Rect(inner.x, inner.y - 4f, inner.width, 25f);
         var body = Rect.MinMaxRect(inner.x, header.yMax + 6f, inner.xMax, inner.yMax);
+        if (_pendingOrder != null)
+        {
+            DrawPendingOrder(header, body, _pendingOrder);
+            return;
+        }
         if (_orderPage == OrderPage.Plan)
         {
             DrawOrderPlanPage(header, body); // Cancel and Start are the only plan actions.
@@ -296,8 +302,7 @@ internal sealed partial class NeiWindow
             $"phase=reject reason=invalid_quantity product={NeiDiagnostics.Value(id)}");
         if (NeiSkin.Button(next, L("order.next"), valid) || enter && valid)
         {
-            RefreshOrderPlan(id, quantity);
-            ShowOrderReview(id, quantity);
+            QueueOrder(id, quantity, "preview");
             return;
         }
         y += 34f;

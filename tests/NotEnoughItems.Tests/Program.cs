@@ -1740,8 +1740,12 @@ static void LargeSpawnRuns()
     foreach (int[] counts in new int[][] { [1], [2], [32, 32], [32, 33], [18069] })
     {
         var instant = new SpawnCursor(counts);
-        Check(instant.NeedsFrames(true) == (instant.Total > 1) && !instant.NeedsFrames(false),
-            $"Only enabled multi-item requests may queue: total={instant.Total}.");
+        Check(instant.NeedsFrames(true) == (instant.Total > 1) &&
+            instant.NeedsFrames(true, 0) == (instant.Total > 1) &&
+            instant.NeedsFrames(true, (int)Math.Min(int.MaxValue, instant.Total)) == (instant.Total > 1) &&
+            !instant.NeedsFrames(true, (int)Math.Min(int.MaxValue, instant.Total + 1)) &&
+            !instant.NeedsFrames(false, 0),
+            $"Only enabled multi-item requests at or above the threshold may queue: total={instant.Total}.");
         instant.Write((_, _) => true, instant.NeedsFrames(false));
         Check(instant.State == SpawnCursor.Outcome.Complete && instant.Delivered == instant.Total,
             "A disabled request must finish in one write, never returning a running progress message.");
@@ -1765,23 +1769,30 @@ static void FrameSpawnConfig()
     var path = Path.Combine(AppContext.BaseDirectory, $"nei-frame-spawn-{Guid.NewGuid():N}.cfg");
     const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
     var bind = typeof(Plugin).GetMethod("BindFrameSpawn", flags)!;
+    var bindThreshold = typeof(Plugin).GetMethod("BindFrameSpawnThreshold", flags)!;
     var bindMode = typeof(Plugin).GetMethod("BindSpawnMode", flags)!;
-    BepInEx.Configuration.ConfigEntry<bool> Reload(out BepInEx.Configuration.ConfigEntryBase mode)
+    BepInEx.Configuration.ConfigEntry<bool> Reload(out BepInEx.Configuration.ConfigEntryBase mode,
+        out BepInEx.Configuration.ConfigEntry<int> threshold)
     {
         var config = new BepInEx.Configuration.ConfigFile(path, saveOnInit: false);
         mode = (BepInEx.Configuration.ConfigEntryBase)bindMode.Invoke(null, [config])!;
+        threshold = (BepInEx.Configuration.ConfigEntry<int>)bindThreshold.Invoke(null, [config])!;
         return (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null, [config])!;
     }
     try
     {
-        var entry = Reload(out var mode);
+        var entry = Reload(out var mode, out var threshold);
         Check(entry.Value && entry.Definition.Key == "FrameSpawn", "A missing FrameSpawn key must default on.");
+        Check(threshold.Value == 0 && threshold.Definition.Key == "FrameSpawnThreshold",
+            "A missing FrameSpawnThreshold key must default to zero.");
         mode.BoxedValue = Enum.Parse(mode.SettingType, "SpawnToPlayer");
         entry.Value = false;
-        entry = Reload(out mode);
+        threshold.Value = 9;
+        entry = Reload(out mode, out threshold);
         Check(!entry.Value && mode.BoxedValue.ToString() == "SpawnToPlayer", "Keep existing opt-outs and vanilla pickup.");
+        Check(threshold.Value == 9, "Persist the frame-spawn threshold independently of the switch.");
         entry.Value = true;
-        Check(Reload(out mode).Value && mode.BoxedValue.ToString() == "SpawnToPlayer", "Re-enabling preserves pickup mode.");
+        Check(Reload(out mode, out threshold).Value && threshold.Value == 9 && mode.BoxedValue.ToString() == "SpawnToPlayer", "Re-enabling preserves pickup mode and threshold.");
     }
     finally { File.Delete(path); }
 }

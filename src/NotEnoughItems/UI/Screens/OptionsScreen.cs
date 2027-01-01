@@ -9,9 +9,9 @@ internal sealed partial class NeiWindow
 {
     private enum OptionsTab { Display, Layout, Items, Craft, Keys, Debug }
     private OptionsTab _optionsTab;
-    private const string SlotOutlineControl = "NEI.SlotOutlinePixels";
+    private const string SlotOutlineControl = "NEI.SlotOutlinePixels", FrameSpawnThresholdControl = "NEI.FrameSpawnThreshold";
     private const string CraftThresholdControl = "NEI.CraftThrottleThreshold", CraftRateControl = "NEI.CraftBatchesPerSecond";
-    private string? _slotOutlineDraft;
+    private string? _slotOutlineDraft, _frameSpawnThresholdDraft;
     private string? _craftThresholdDraft, _craftRateDraft;
     private NeiLayout.OptionsDropdown _openOptionMenu;
     private int _optionScroll;
@@ -417,6 +417,9 @@ internal sealed partial class NeiWindow
             _plugin.FrameSpawn = !_plugin.FrameSpawn;
         if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.frame_spawn"), L("options.items.frame_spawn_hint"));
         row.y += 32;
+        int threshold = DrawFrameSpawnThreshold(row);
+        if (threshold != _plugin.FrameSpawnThreshold) _plugin.FrameSpawnThreshold = threshold;
+        row.y += 30;
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));
         row.y = heading.yMax + 4;
@@ -458,6 +461,32 @@ internal sealed partial class NeiWindow
             area.height = NeiSkin.OptionsNoteHeight(quantity, area.width);
             NeiSkin.OptionsNote(area, quantity);
         }
+    }
+
+    private int DrawFrameSpawnThreshold(Rect row)
+    {
+        const int minimum = 0, maximum = int.MaxValue;
+        const float fieldWidth = 86f;
+        int value = _plugin.FrameSpawnThreshold;
+        bool focused = FocusedEditor() == FrameSpawnThresholdControl;
+        if (!focused) _frameSpawnThresholdDraft = null;
+        var field = new Rect(row.xMax - fieldWidth, row.y, fieldWidth, row.height);
+        NeiSkin.Label(new Rect(row.x, row.y, row.width - fieldWidth - 8f, row.height),
+            L("options.items.frame_spawn_threshold"), TextAnchor.MiddleRight);
+        string text = _frameSpawnThresholdDraft ?? value.ToString(CultureInfo.InvariantCulture);
+        string input = OptionInput(field, FrameSpawnThresholdControl, text);
+        if (input != text)
+        {
+            if (input.Length == 0) _frameSpawnThresholdDraft = input;
+            else if (int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) &&
+                parsed >= minimum && parsed <= maximum)
+            {
+                _frameSpawnThresholdDraft = input;
+                value = parsed;
+            }
+        }
+        if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.frame_spawn_threshold"), L("options.items.frame_spawn_threshold_hint"));
+        return value;
     }
 
     private static Rect CraftOptionField(Rect row, int index) =>

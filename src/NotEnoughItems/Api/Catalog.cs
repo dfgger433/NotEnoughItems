@@ -114,6 +114,17 @@ namespace NotEnoughItems
         internal Func<Vector2, global::Item?>? CompatibilityFactory { get; set; }
         internal string? CompatibilityBaseBrowseId { get; set; }
 
+        // Detached data for order planning. Native tags are ordinal, unlike provider tags.
+        internal string[]? PlanningTags { get; private set; }
+        internal bool? PlanningDestroyAtZero { get; private set; }
+
+        internal CatalogItem PlanningCopy() => new CatalogItem(Id, kind: Kind, isVirtual: IsVirtual,
+            tags: Tags, qualities: Qualities.Select(q => new global::CraftingQuality(q.id, q.amount)))
+        {
+            PlanningTags = NativeItemInfo == null ? null : (NativeItemInfo.tags ?? string.Empty).Split(','),
+            PlanningDestroyAtZero = NativeItemInfo?.destroyAtZeroCondition
+        };
+
         internal static IReadOnlyList<string> NormalizeTags(IEnumerable<string>? values)
         {
             if (values == null) return Array.Empty<string>();
@@ -291,7 +302,7 @@ namespace NotEnoughItems
             if (!MatchesAny) return MinimumCondition > 0 && MinimumCondition <= 1 ? (double)(decimal)MinimumCondition : 0;
             if (item == null || QualityId.Length == 0 || !(Amount > 0)) return 0;
             // A tool which remains usable at zero never needs a replacement for this slot.
-            if (MinimumCondition <= 0 && item.NativeItemInfo?.destroyAtZeroCondition == false) return 0;
+            if (MinimumCondition <= 0 && (item.PlanningDestroyAtZero ?? item.NativeItemInfo?.destroyAtZeroCondition) == false) return 0;
             var quality = item.Qualities.FirstOrDefault(q => Catalog.SameId(q.id, QualityId) && q.amount >= Amount);
             if (quality == null || float.IsInfinity(quality.amount)) return 0;
             // Preserve the recipe's decimal ratio over a long run (e.g. 0.2 x 1000).
@@ -353,6 +364,7 @@ namespace NotEnoughItems
 
         internal static bool HasTag(CatalogItem item, string tag)
         {
+            if (item.PlanningTags != null) return item.PlanningTags.Contains(tag, StringComparer.Ordinal);
             if (item.NativeItemInfo == null)
                 return item.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
 

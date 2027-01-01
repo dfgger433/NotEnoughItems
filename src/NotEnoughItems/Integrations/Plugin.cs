@@ -260,7 +260,8 @@ public sealed class Plugin : BaseUnityPlugin
     {
         if (_debugLogging.Value && isActiveAndEnabled)
         {
-            NeiDiagnostics.StartFile(_modDirectory, path => Logger.LogInfo($"NEI debug log: {path}"), Logger.LogWarning);
+            NeiDiagnostics.StartFile(_modDirectory, path => Logger.LogInfo($"NEI debug log: {path}"), Logger.LogWarning,
+                BuildVersion.Value, DescribeDebugSession);
             _window?.RequestDebugSnapshot();
         }
         else
@@ -270,6 +271,13 @@ public sealed class Plugin : BaseUnityPlugin
             _diagnosticDrag = null;
         }
     }
+
+    private string DescribeDebugSession() =>
+        NeiDiagnostics.RuntimeContext(Application.version, Application.unityVersion, Application.platform.ToString()) +
+        $" overlay_enabled={_enabled.Value} language={NeiDiagnostics.Value(Language)} allow_local_cheats={AllowCheats}" +
+        " " + NeiDiagnostics.SpawnSettings(ItemSpawnMode.ToString(), FrameSpawn, FrameSpawnThreshold) +
+        " " + NeiDiagnostics.CraftSettings(FastCraft, CraftThrottleThreshold, CraftBatchesPerSecond) +
+        $" debug_spawn_missing_materials={DebugSpawnMissingMaterials} debug_require_crafting_panel={DebugRequireCraftingPanel}";
 
     private void OnDebugLoggingChanged(object sender, EventArgs args) => ApplyDebugLogging();
 
@@ -281,6 +289,7 @@ public sealed class Plugin : BaseUnityPlugin
     private void OnLanguageChanged(object sender, EventArgs args) => Catalog.Shared.Invalidate();
 
     private ConfigEntry<bool> _frameSpawn = null!;
+    private ConfigEntry<int> _frameSpawnThreshold = null!;
     internal bool FrameSpawn
     {
         get => _frameSpawn.Value;
@@ -289,6 +298,12 @@ public sealed class Plugin : BaseUnityPlugin
             _frameSpawn.Value = value;
             if (!value) NeiActions.CancelSpawn();
         }
+    }
+
+    internal int FrameSpawnThreshold
+    {
+        get => _frameSpawnThreshold.Value;
+        set => _frameSpawnThreshold.Value = value;
     }
 
     internal void SpawnStatus(string text) => _window.DisplayStatus(text);
@@ -390,6 +405,10 @@ public sealed class Plugin : BaseUnityPlugin
     internal static ConfigEntry<bool> BindFrameSpawn(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawn", true,
         "Spread all multi-item spawns for yourself across frames in single-player or as host. Escape cancels the rest. When disabled, even large batches run immediately.");
 
+    internal static ConfigEntry<int> BindFrameSpawnThreshold(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawnThreshold", 0,
+        new ConfigDescription("Minimum total items for frame-spawn scheduling. Zero always enables frame spawning when the switch is on; single items are never split.",
+            new AcceptableValueRange<int>(0, int.MaxValue)));
+
     internal static ConfigEntry<int> BindSpawnAmount(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnAmount", 1,
         new ConfigDescription("Shared quantity for left-click item giving in Cheat mode and bookmark quantity shortcuts.",
             new AcceptableValueRange<int>(1, NeiActions.MaxGiveAmount)));
@@ -437,6 +456,7 @@ public sealed class Plugin : BaseUnityPlugin
         _allowCheats.SettingChanged += OnAllowCheatsChanged;
         _spawnMode = BindSpawnMode(Config);
         _frameSpawn = BindFrameSpawn(Config);
+        _frameSpawnThreshold = BindFrameSpawnThreshold(Config);
         _scale = Config.Bind("NotEnoughItems", "Scale", 1f, new ConfigDescription("Sidebar scale multiplier.", new AcceptableValueRange<float>(0.7f, 1.4f)));
         _toggle = Config.Bind("NotEnoughItems", "Toggle", KeyCode.O, "Show or hide the NEI overlay on the open surface.");
         _recipes = Config.Bind("NotEnoughItems", "RecipesKey", KeyCode.R, "Look up recipes for the hovered item.");

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace NotEnoughItems;
 
@@ -28,6 +29,15 @@ internal static class PatternOrderPlanner
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (library == null) throw new ArgumentNullException(nameof(library));
+        return Calculate(new OrderPlanningData(catalog, library), outputId, quantity, available, out route,
+            nearby, favoriteMaterials, canExecute, default);
+    }
+
+    internal static BookmarkChainBalanceResult Calculate(OrderPlanningData data, string outputId, int quantity,
+        IReadOnlyDictionary<string, int>? available, out IReadOnlyList<BookmarkChainBalanceEntry> route,
+        IReadOnlyDictionary<string, int>? nearby, IReadOnlyCollection<string>? favoriteMaterials,
+        Func<Recipe, bool>? canExecute, CancellationToken cancellation)
+    {
         if (string.IsNullOrWhiteSpace(outputId)) throw new ArgumentException("An output ID is required.", nameof(outputId));
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
         var favorites = favoriteMaterials?.Count > 0 ? new HashSet<string>(favoriteMaterials, Ids) : null;
@@ -49,7 +59,7 @@ internal static class PatternOrderPlanner
 
         Calculation Start(HashSet<string>? preferred, bool craftFavorites)
         {
-            var calc = new Calculation(catalog, library, preferred, craftFavorites, canExecute == null ? null : Permitted);
+            var calc = new Calculation(data, preferred, craftFavorites, canExecute == null ? null : Permitted, cancellation);
             calc.AddStock(available);
             calc.AddStock(nearby);
             return calc;
@@ -65,8 +75,8 @@ internal static class PatternOrderPlanner
     private const double Epsilon = 1e-7;
     private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
 
-    private sealed class Calculation(Catalog catalog, RecipePatternLibrary library, HashSet<string>? favorites,
-        bool craftFavorites, Func<Recipe, bool>? canExecute)
+    private sealed class Calculation(OrderPlanningData library, HashSet<string>? favorites,
+        bool craftFavorites, Func<Recipe, bool>? canExecute, CancellationToken cancellation)
     {
         // Trials only append steps/links and allocate stock or existing lots. Journal these
         // few mutations instead of copying the whole inventory/plan for every candidate.
@@ -114,7 +124,6 @@ internal static class PatternOrderPlanner
         private readonly Dictionary<string, double> _stock = new(Ids);
         private readonly CraftConditions _conditions = new();
         private readonly Dictionary<string, Recipe?> _recipes = new(Ids);
-        private readonly Dictionary<RecipeIngredient, IReadOnlyList<CatalogItem>> _candidates = new();
         private readonly Dictionary<string, List<Lot>> _products = new(Ids);
         private readonly Dictionary<string, List<Allocation>> _tools = new(Ids);
         private readonly Dictionary<string, List<string>> _inputs = new(Ids);
@@ -155,7 +164,7 @@ internal static class PatternOrderPlanner
             var missing = new List<BookmarkChainBalanceAmount>();
             var steps = BuildSteps();
             var slots = steps.SelectMany(step => step.Inputs);
-            RetainedToolBill.ShareMissingRequirements(catalog, slots);
+            RetainedToolBill.ShareRequirements(Candidates, slots);
             // A single copy can serve both material and tool qualities. Keep the distinction
             // on the recipe slots, but charge its identity only once across bill rows.
             var counted = new HashSet<object?>();
@@ -195,6 +204,7 @@ internal static class PatternOrderPlanner
 
         private List<Step>? Produce(string key, double requested, RecipeIngredient? constraint, Step? consumer)
         {
+            cancellation.ThrowIfCancellationRequested();
             var pattern = library.FindAutomatic(key);
             if (pattern == null) return null;
             var recipe = Resolve(key, pattern);
@@ -302,6 +312,7 @@ internal static class PatternOrderPlanner
 
             Step Batch(int count)
             {
+                cancellation.ThrowIfCancellationRequested();
                 var step = new Step(_steps.Count, key, recipe, count, consumer?.Primary, constraint);
                 _steps.Add(step);
                 // Specific slots have first claim on their material before a flexible slot chooses a sample.
@@ -479,7 +490,7 @@ internal static class PatternOrderPlanner
             if (!ingredient.RepairBelow.HasValue) Append(_inputs, step.Primary, key);
             if (ingredient.UsesCondition && (ingredient.IsCatalyst || ingredient.MatchesAny))
             {
-                catalog.TryGetItem(key, out var candidate);
+                var candidate = library.Item(key);
                 double wear = ingredient.GetConditionCost(candidate);
                 if (wear > 0)
                 {
@@ -642,7 +653,7 @@ internal static class PatternOrderPlanner
                     sample = Candidates(input).OrderBy(input.GetConditionCost).FirstOrDefault();
                     if (sample == null) continue;
                 }
-                else catalog.TryGetItem(slot.Key, out sample);
+                else sample = library.Item(slot.Key);
                 double wear = input.GetConditionCost(sample);
                 if (wear <= 0) continue;
                 var key = ((sample?.BrowseId ?? slot.Key).ToUpperInvariant(), slot.IsRequirement);
@@ -747,12 +758,7 @@ internal static class PatternOrderPlanner
             if (_trialDepth > 0) _undo.Add(() => { list.RemoveAt(list.Count - 1); if (!existing) map.Remove(key); });
         }
 
-        private IReadOnlyList<CatalogItem> Candidates(RecipeIngredient ingredient)
-        {
-            if (!_candidates.TryGetValue(ingredient, out var candidates))
-                _candidates.Add(ingredient, candidates = catalog.GetMatchingItems(ingredient));
-            return candidates;
-        }
+        private IReadOnlyList<CatalogItem> Candidates(RecipeIngredient ingredient) => library.Candidates(ingredient);
 
         // Follow only explicit, compatible pattern edges. A choice introduces a new subtree
         // when selected; its reservations roll back with the rest of the trial if rejected.
@@ -795,7 +801,7 @@ internal static class PatternOrderPlanner
                     else if (ingredient.IsCatalyst && Reusable(id, ingredient) is { } tool)
                         usable += tool.Supplied;
                     if (_products.TryGetValue(id, out var lots))
-                        usable += lots.Where(lot => lot.For(step, ingredient) && Allows(ingredient, lot.Output))
+                        usable += lots.Where(lot => lot.Free > 0 && lot.For(step, ingredient) && Allows(ingredient, lot.Output))
                             .Sum(lot => lot.Free * Capacity(lot.Output.Condition));
                     bool canProduce = library.FindAutomatic(id) is { } p && Resolve(id, p) is { } recipe && !_active.Contains(recipe) &&
                         (_probeDepth == 0 || canExecute == null || canExecute(recipe)) &&
@@ -851,7 +857,7 @@ internal static class PatternOrderPlanner
                 {
                     // Generic retained slots may not have had a concrete sample before a later
                     // branch published its coproduct. Never bind to a speculative cyclic output.
-                    var sample = slot.Ingredient.IsCatalyst ? _candidates[slot.Ingredient]
+                    var sample = slot.Ingredient.IsCatalyst ? Candidates(slot.Ingredient)
                         .OrderByDescending(c => favorites?.Contains(c.BrowseId) == true).FirstOrDefault(c =>
                         CanSubstitute(c.BrowseId, slot.Ingredient) && !WouldLoop(step.Primary, c.BrowseId) &&
                         (Reusable(c.BrowseId, slot.Ingredient, lot => !WouldCycle(lot.Step.Index, step.Index)) != null ||
@@ -939,7 +945,7 @@ internal static class PatternOrderPlanner
 
         private Recipe? Resolve(string key, RecipePattern pattern)
         {
-            if (!_recipes.TryGetValue(key, out var recipe)) _recipes[key] = recipe = pattern.Resolve(catalog);
+            if (!_recipes.TryGetValue(key, out var recipe)) _recipes[key] = recipe = library.Resolve(pattern);
             return recipe;
         }
         private double Physical(string id) => _stock.TryGetValue(id, out var amount) ? amount : 0;

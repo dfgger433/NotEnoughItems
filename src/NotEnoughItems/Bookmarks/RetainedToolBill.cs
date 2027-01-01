@@ -14,7 +14,12 @@ internal static class RetainedToolBill
     internal static void ShareMissingRequirements(Catalog catalog, IEnumerable<BookmarkChainBalanceAmount> slots)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
+        ShareRequirements(input => catalog.GetMatchingItems(input), slots);
+    }
 
+    internal static void ShareRequirements(Func<RecipeIngredient, IReadOnlyList<CatalogItem>> candidates,
+        IEnumerable<BookmarkChainBalanceAmount> slots)
+    {
         foreach (var family in slots.Where(s => s.IsCatalyst && s.IsRequirement && s.ConditionLots == null && !s.IsLiquid &&
                      s.Ingredient!.QualityId.Length > 0 && BookmarkChainStatus.IsShort(s))
                  .GroupBy(s => (s.Ingredient!.QualityId.ToUpperInvariant(), s.Ingredient.RequiredTag.ToUpperInvariant())))
@@ -24,7 +29,7 @@ internal static class RetainedToolBill
                     MinimumCondition: s.Ingredient.MinimumCondition,
                     NoMaxCondition: s.Ingredient.NoMaxCondition,
                     IgnoredItemId: s.Ingredient.IgnoredItemId.ToUpperInvariant()))
-                .Select(group => new RequirementSet(group.Key, group.Select(s => s).ToArray(), catalog))
+                .Select(group => new RequirementSet(group.Key, group.ToArray(), candidates))
                 .OrderByDescending(set => set.Ingredient.Amount)
                 .ThenByDescending(set => set.Ingredient.MinimumCondition)
                 .ThenByDescending(set => set.Ingredient.NoMaxCondition)
@@ -126,11 +131,11 @@ internal static class RetainedToolBill
     {
         internal RequirementSet(
             (string BrowseId, float MinimumCondition, bool NoMaxCondition, string IgnoredItemId) key,
-            BookmarkChainBalanceAmount[] slots, Catalog catalog)
+            BookmarkChainBalanceAmount[] slots, Func<RecipeIngredient, IReadOnlyList<CatalogItem>> candidates)
         {
             Ingredient = slots[0].Ingredient!;
             Slots = slots;
-            Candidates = new HashSet<string>(catalog.GetMatchingItems(Ingredient).Select(item => item.BrowseId),
+            Candidates = new HashSet<string>(candidates(Ingredient).Select(item => item.BrowseId),
                 StringComparer.OrdinalIgnoreCase);
             MinimumCondition = key.MinimumCondition;
             NoMaxCondition = key.NoMaxCondition;
