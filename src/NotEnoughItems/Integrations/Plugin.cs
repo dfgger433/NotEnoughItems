@@ -38,7 +38,6 @@ public sealed class Plugin : BaseUnityPlugin
     private ConfigEntry<bool> _allowCheats = null!;
     private ConfigEntry<int> _craftThrottleThreshold = null!;
     private ConfigEntry<int> _craftBatchesPerSecond = null!;
-    private ConfigEntry<bool> _fastCraft = null!;
     private ConfigEntry<bool> _debugSpawnMissingMaterials = null!;
     private ConfigEntry<bool> _debugRequireCraftingPanel = null!;
     private ConfigEntry<bool> _debugLogging = null!;
@@ -235,11 +234,6 @@ public sealed class Plugin : BaseUnityPlugin
         get => _craftBatchesPerSecond.Value;
         set => _craftBatchesPerSecond.Value = value;
     }
-    internal bool FastCraft
-    {
-        get => _fastCraft.Value;
-        set => _fastCraft.Value = value;
-    }
     internal bool DebugSpawnMissingMaterials
     {
         get => _debugSpawnMissingMaterials.Value;
@@ -276,7 +270,7 @@ public sealed class Plugin : BaseUnityPlugin
         NeiDiagnostics.RuntimeContext(Application.version, Application.unityVersion, Application.platform.ToString()) +
         $" overlay_enabled={_enabled.Value} language={NeiDiagnostics.Value(Language)} allow_local_cheats={AllowCheats}" +
         " " + NeiDiagnostics.SpawnSettings(ItemSpawnMode.ToString(), FrameSpawn, FrameSpawnThreshold) +
-        " " + NeiDiagnostics.CraftSettings(FastCraft, CraftThrottleThreshold, CraftBatchesPerSecond) +
+        " " + NeiDiagnostics.CraftSettings(CraftThrottleThreshold, CraftBatchesPerSecond) +
         $" debug_spawn_missing_materials={DebugSpawnMissingMaterials} debug_require_crafting_panel={DebugRequireCraftingPanel}";
 
     private void OnDebugLoggingChanged(object sender, EventArgs args) => ApplyDebugLogging();
@@ -422,10 +416,6 @@ public sealed class Plugin : BaseUnityPlugin
         "NotEnoughItems", "CraftBatchesPerSecond", 5,
         new ConfigDescription("Maximum batches per second for throttled crafting orders.", new AcceptableValueRange<int>(1, 60)));
 
-    internal static ConfigEntry<bool> BindFastCraft(ConfigFile config) => config.Bind(
-        "NotEnoughItems", "FastCraft", false,
-        "Debug: verify and settle the whole offline order from stock, delivering only final products. Together uses host-authorized batches.");
-
     internal static ConfigEntry<bool> BindDebugSpawnMissingMaterials(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,
         "Enable bookmark group spawning. Crafting chains spawn their full material bill. Requires Cheat mode and permission.");
@@ -448,7 +438,6 @@ public sealed class Plugin : BaseUnityPlugin
         _allowCheats = Config.Bind("NotEnoughItems", "AllowLocalCheats", false, "Opt in to cheats in single-player. Multiplayer mode uses the server's Together permissions instead.");
         _craftThrottleThreshold = BindCraftThrottleThreshold(Config);
         _craftBatchesPerSecond = BindCraftBatchesPerSecond(Config);
-        _fastCraft = BindFastCraft(Config);
         _debugSpawnMissingMaterials = BindDebugSpawnMissingMaterials(Config);
         _debugRequireCraftingPanel = BindDebugRequireCraftingPanel(Config);
         _debugLogging = BindDebugLogging(Config);

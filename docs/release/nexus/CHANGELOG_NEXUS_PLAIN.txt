@@ -1,2 +1,2 @@
-Single-player Fast Mode now lists and verifies all required materials and tools, spends stock once and delivers only final products. Failed delivery rolls back the whole order. Together still uses host-authorized batches.
-单机快速模式改为列出并核对整单原料和工具，一次扣料，只交付最终成品。校验失败不扣料，交付失败撤销整单。Together 联机仍由房主逐批结算。
+Removed Fast Mode. Orders and bookmarks now always craft in batches and list intermediate products. Normal multiplayer crafting and throttled storage delivery are unchanged. Hosts reject older Fast Mode requests.
+移除快速模式。订单和书签制作统一逐批执行，物料清单重新列出中间品。普通联机制作和限速入容器规则不变，房主不再接受旧版快速制作请求。

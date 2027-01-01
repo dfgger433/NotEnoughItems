@@ -14,8 +14,7 @@ internal static class TogetherCraftDelivery
 {
     private const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
     private static Action<Body, Item>? _hostPickup;
-    private static Action<Item>? _consume;
-    private static bool Active => TogetherBatchMode.ToContainer || TogetherBatchMode.Fast;
+    private static bool Active => TogetherBatchMode.ToContainer;
 
     internal static void Install(Harmony harmony, Assembly assembly)
     {
@@ -32,9 +31,6 @@ internal static class TogetherCraftDelivery
             result.GetField("made")?.FieldType != typeof(List<GameObject>))
             throw new InvalidOperationException("Unsupported Together craft delivery API.");
 
-        var consume = Together("CraftCommit").GetMethod("Consume", PrivateStatic, null, [typeof(Item)], null)
-            ?? throw new MissingMethodException("CraftCommit.Consume");
-        _consume = (Action<Item>)consume.CreateDelegate(typeof(Action<Item>));
         harmony.Patch(discard, prefix: Hook(nameof(BeforeDiscard)));
         harmony.Patch(spawn, prefix: Hook(nameof(CheckOutput)), transpiler: Hook(nameof(WrapSpawn)));
         harmony.Patch(commit, transpiler: Hook(nameof(WrapCommit)));
@@ -62,7 +58,6 @@ internal static class TogetherCraftDelivery
         var discard = result.GetMethod("Discard", Type.EmptyTypes);
         var spend = typeof(RecipeItem).GetMethod(nameof(RecipeItem.UseItem), [typeof(Item)]);
         var firstSpend = code.FindIndex(i => i.Calls(spend));
-        var destroy = code.Skip(firstSpend + 1).Single(i => i.Calls(spend));
         var lift = code.FindIndex(i => i.opcode == OpCodes.Call && i.operand is MethodInfo method &&
             method.DeclaringType?.FullName == "Together.CraftCommit" && method.Name == "LiftIngredients");
         var failed = code.IndexOf(code.Single(i => i.opcode == OpCodes.Ldfld && Equals(i.operand, result.GetField("failed"))));
@@ -75,32 +70,11 @@ internal static class TogetherCraftDelivery
         // Load the same matched list as LiftIngredients, before the spawn-failure branch.
         var matched = code[lift - 2];
         code.InsertRange(failed + 1, [new(matched.opcode, matched.operand), new(OpCodes.Call, Method(nameof(RejectInputStorage)))]);
-        destroy.opcode = OpCodes.Call;
-        destroy.operand = Method(nameof(ConsumeSolid));
         Replace(code, nameof(Body.AutoPickUpItem), [typeof(Item)], nameof(PickUp), 1);
         return code;
 
         static bool LoadsLocal(OpCode op) => op == OpCodes.Ldloc || op == OpCodes.Ldloc_S || op == OpCodes.Ldloc_0 ||
             op == OpCodes.Ldloc_1 || op == OpCodes.Ldloc_2 || op == OpCodes.Ldloc_3;
-    }
-
-    private static void ConsumeSolid(RecipeItem slot, Item item)
-    {
-        if (!TogetherBatchMode.Fast || slot.isLiquid || !slot.destroyItem) { slot.UseItem(item); return; }
-        // The second spend loop contains only verified, exclusive solids. Together's Consume
-        // removes the exact network instance without dropping it via the host's local camera.
-        try
-        {
-            if (item.battery) item.battery.UnloadBattery();
-            _consume!(item);
-        }
-        catch (Exception error)
-        {
-            // Commit catches destroy errors and still accepts the batch. Do not leave this
-            // already-paid ingredient available again if a pickup or battery hook threw.
-            if (item) UnityEngine.Object.Destroy(item.gameObject);
-            Debug.LogWarning("NEI Together consumption cleanup: " + error.GetBaseException().Message);
-        }
     }
 
     private static bool RejectInputStorage(bool failed, List<Item> matched)
@@ -193,16 +167,12 @@ internal static class TogetherCraftDelivery
                 if (!obj || !obj.activeInHierarchy || !obj.TryGetComponent<Item>(out var item) || !outputs.Add(item) ||
                     !Matches(result, item)) return;
 
-            bool external = TogetherBatchMode.ToContainer;
             foreach (var item in outputs)
-                if (!(external ? CraftOutputStorage.TryStore(owner, item) : NeiActions.TryStowCraftOutput(owner, item))) return;
+                if (!CraftOutputStorage.TryStore(owner, item)) return;
 
-            var carried = external ? null : new HashSet<Item>(owner.GetAllItemsThorough());
             foreach (var item in outputs)
-                if (!item || (!TogetherBatchMode.Fast && !item.gameObject.activeInHierarchy) || !Matches(result, item) ||
-                    !(external ? CraftOutputStorage.IsStored(owner, item) : carried!.Contains(item) &&
-                        (!item.TryGetParentContainer(out var container) || (!container.AboveHoldingWeight() &&
-                            item.totalWeight <= container.maxWeightPerItem)))) return;
+                if (!item || !item.gameObject.activeInHierarchy || !Matches(result, item) ||
+                    !CraftOutputStorage.IsStored(owner, item)) return;
             failed = false;
         }
         catch (Exception error)

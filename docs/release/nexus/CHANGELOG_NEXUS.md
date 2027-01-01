@@ -4,6 +4,20 @@
 
 ---
 
+## 0.23.0
+
+### English
+
+- Removed Fast Mode from Debug settings. The old setting is ignored. Orders and bookmarks now always craft in batches, and the materials list includes intermediate products to craft.
+- Ordinary multiplayer crafting still works without NEI on the host. Throttled orders keep batches needed by later steps in the backpack and send the rest to nearby storage. Multiplayer storage delivery still requires a compatible NEI host. Hosts reject older Fast Mode requests.
+
+### 中文
+
+- 移除「设置 → 调试」中的快速模式，旧配置不再生效。订单和书签制作都按配方逐批执行，物料清单重新列出需要合成的中间品。
+- 普通联机制作仍支持未安装 NEI 的房主。限速时，后续步骤需要的中间批次留在背包，其余产物存入附近容器。联机入容器仍需房主安装兼容版本的 NEI，房主不再接受旧版快速制作请求。
+
+---
+
 ## 0.22.0
 
 ### English

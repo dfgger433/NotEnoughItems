@@ -147,16 +147,16 @@ internal static class NeiDiagnosticsTests
             var warnings = new List<string>();
 
             int descriptions = 0;
-            bool fastCraft = false;
+            int rate = 5;
             string DescribeContext()
             {
                 descriptions++;
                 return NeiDiagnostics.RuntimeContext("beta\n2", "2022.3", "WindowsPlayer") +
                     " " + NeiDiagnostics.SpawnSettings("Nei", true, 50) +
-                    " " + NeiDiagnostics.CraftSettings(fastCraft, 1000, 5);
+                    " " + NeiDiagnostics.CraftSettings(1000, rate);
             }
             NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add, "7.8.9", DescribeContext);
-            fastCraft = true;
+            rate = 7;
             Check(NeiDiagnostics.Write("test.file", "调试\r单\n行\r\n完成"), "The first real event is accepted.");
             Check(paths.Count == 1, "The first event announces exactly one path.");
             string firstPath = paths[0];
@@ -169,8 +169,8 @@ internal static class NeiDiagnosticsTests
             Check(firstLines.Length == 11, "Embedded CR/LF must not add physical lines to the event or snapshot rows.");
             const string context = "game_version=\"beta\\u000A2\" unity_version=\"2022.3\" platform=\"WindowsPlayer\"" +
                 " spawn_mode=Nei frame_spawn=True frame_spawn_threshold=50";
-            const string throttle = "craft_throttle_threshold=1000 craft_batches_per_second=5";
-            CheckRecord(firstLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.9\" {context} fast_craft=True {throttle}");
+            const string throttle = "craft_throttle_threshold=1000 craft_batches_per_second=";
+            CheckRecord(firstLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.9\" {context} {throttle}7");
             Check(descriptions == 1, "Runtime details are captured once, at the first event, not when logging is enabled.");
             CheckRecord(firstLines[1], 2, "DEBUG", @"[test.file] 调试\r单\n行\r\n完成");
             CheckRecord(firstLines[2], 3, "DEBUG", "[test.dump] snapshot=1 part=1");
@@ -186,7 +186,7 @@ internal static class NeiDiagnosticsTests
             Check(!NeiDiagnostics.Enabled && !NeiDiagnostics.Write("test.file", "after close"), "Closing disables output.");
             Check(firstBytes.SequenceEqual(File.ReadAllBytes(firstPath)), "A write after closing cannot append to the first file.");
 
-            fastCraft = false;
+            rate = 5;
             NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add, "7.8.10", DescribeContext);
             Check(paths.Count == 1 && Directory.GetFiles(debugDirectory).Length == 1,
                 "Re-enabling stays lazy even if a previous log exists.");
@@ -200,7 +200,7 @@ internal static class NeiDiagnosticsTests
 
             string[] secondLines = ReadUtf8Lines(secondPath);
             Check(secondLines.Length == 3, "The second session contains only its own start, event and stop.");
-            CheckRecord(secondLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.10\" {context} fast_craft=False {throttle}");
+            CheckRecord(secondLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.10\" {context} {throttle}5");
             Check(descriptions == 2, "Reopening samples the current build and settings again.");
             CheckRecord(secondLines[1], 2, "DEBUG", "[test.file] 重新开启");
             CheckRecord(secondLines[2], 3, "INFO", "[session] state=stopped");

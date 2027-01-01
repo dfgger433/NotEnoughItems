@@ -32,7 +32,7 @@ internal static class NativeCraftStock
     // vessels (for example canteens) can still be used as solid ingredients.
     internal static bool IsSolidIngredient(string id) => !string.Equals(id, NeiActions.TemporaryBottleId, StringComparison.OrdinalIgnoreCase);
 
-    internal static bool UsableSolid(Item item) => IsSolidIngredient(item.id) && item.Stats != null &&
+    private static bool UsableSolid(Item item) => IsSolidIngredient(item.id) && item.Stats != null &&
         (!item.Stats.destroyAtZeroCondition || item.condition > 0f) &&
         (!item.TryGetComponent<Container>(out var storage) || storage.itemCount == 0);
 

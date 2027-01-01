@@ -121,19 +121,17 @@ internal sealed partial class NeiWindow
             }
             var result = BookmarkChainBalance.PlanCraft(_catalog, route, target, topUp, NativeCraftStock.Quantities(body),
                 favorites, NativeCraftStock.Quantities(body, nearby: true));
-            if (CraftThrottleNotice(result.Steps.Sum(step => (long)step.Batches), offline) is { } notice) Status(notice);
+            if (CraftThrottleNotice(result.Steps.Sum(step => (long)step.Batches)) is { } notice) Status(notice);
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.Write("craft.plan", $"phase=return offline={offline} steps={result.Steps.Count} missing={result.Missing.Count} diagnostics={result.Diagnostics.Count}");
             return result;
         }
     }
 
-    private string? CraftThrottleNotice(long batches, bool offline)
+    private string? CraftThrottleNotice(long batches)
     {
         var policy = CraftBatchPolicy.FromSettings();
-        if (!policy.Throttled(batches)) return null;
-        return policy.Fast && offline
-            ? L("bookmark.craft.fast_storage") : L("bookmark.craft.throttled", batches, policy.Rate);
+        return policy.Throttled(batches) ? L("bookmark.craft.throttled", batches, policy.Rate) : null;
     }
 
     // Return the first failed gate, without calling any game or recipe predicate a second time for logs.
@@ -186,7 +184,7 @@ internal sealed partial class NeiWindow
             patternRequest: plan.Results.FirstOrDefault(), returnToTerminal: returnToTerminal);
     }
 
-    // Both entry points use the same execution gates and cancellation rules.
+    // Both entry points use the same native batch/receipt pipeline and cancellation rules.
     private void StartCraftJob(PlayerCamera camera, int revision, IReadOnlyList<BookmarkChainBalanceEntry> route,
         bool backpack, bool topUp, IReadOnlyCollection<string> favorites, Func<bool, BookmarkChainBalanceResult> planOrder,
         bool fromBookmarks, BookmarkChainBalanceAmount? patternRequest = null, bool returnToTerminal = false)

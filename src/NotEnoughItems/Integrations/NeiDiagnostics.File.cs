@@ -25,8 +25,8 @@ internal static partial class NeiDiagnostics
     internal static string SpawnSettings(string mode, bool frameSpawn, int threshold) =>
         FormattableString.Invariant($"spawn_mode={mode} frame_spawn={frameSpawn} frame_spawn_threshold={threshold}");
 
-    internal static string CraftSettings(bool fastCraft, int throttleThreshold, int batchesPerSecond) =>
-        FormattableString.Invariant($"fast_craft={fastCraft} craft_throttle_threshold={throttleThreshold} craft_batches_per_second={batchesPerSecond}");
+    internal static string CraftSettings(int throttleThreshold, int batchesPerSecond) =>
+        FormattableString.Invariant($"craft_throttle_threshold={throttleThreshold} craft_batches_per_second={batchesPerSecond}");
 
     private sealed class DebugFile(string? modDirectory, Action<string> created, Action<string> warn,
         string neiVersion, Func<string> describeContext) : IDisposable

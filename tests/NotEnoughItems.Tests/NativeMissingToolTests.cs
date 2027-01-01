@@ -53,94 +53,6 @@ internal static class NativeMissingToolTests
         }
     }
 
-    internal static void FastBill()
-    {
-        var previous = Recipes.recipes;
-        var temp = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "nei-fast-" + Guid.NewGuid().ToString("N")));
-        try
-        {
-            static RecipeItem Liquid(string id, float amount) => new(amount) { specific = true, specificId = id, isLiquid = true };
-            static RecipeItem Solid(string id) => new(0) { specific = true, specificId = id, destroyItem = true };
-            var source = new global::Recipe
-            {
-                index = 0, specialKnown = true,
-                items = [Liquid("fixture_raw", 50), new RecipeItem(0) { quality = new CraftingQuality("fixture_heat", .1f), destroyItem = false }],
-                result = new RecipeResult { id = "fixture_water", amount = 1, isLiquid = true, resultCondition = 50 }
-            };
-            var final = new global::Recipe
-            {
-                index = 1, specialKnown = true, items = [Liquid("fixture_water", 80), Solid("fixture_hide"), Solid("fixture_hide")],
-                result = new RecipeResult { id = "fixture_leather", amount = 2, resultCondition = .8f }
-            };
-            Recipes.recipes = [source, final];
-            var catalog = new Catalog();
-            foreach (string id in new[] { "fixture_raw", "fixture_water" })
-                catalog.RegisterItem(new CatalogItem(id, kind: CatalogItemKind.Liquid));
-            catalog.RegisterItem(new CatalogItem("fixture_heat_tool", qualities: [new CraftingQuality("fixture_heat", 100)]));
-            catalog.RegisterItem(new CatalogItem("fixture_hide"));
-            catalog.RegisterItem(new CatalogItem("fixture_leather"));
-            var library = New("RecipePatternLibrary", temp.FullName);
-            var entries = Array.CreateInstance(PluginType("BookmarkChainBalanceEntry"), 2);
-            foreach (var (index, key) in new[] { (0, "liquid:fixture_water"), (1, "item:fixture_leather") })
-            {
-                var recipe = catalog.GetRecipesProducing(key).Single();
-                Check((bool)library.GetType().GetMethod("TrySave", Members)!.Invoke(library, [recipe, key, null])!, "Save " + key);
-                entries.SetValue(New("BookmarkChainBalanceEntry", key, index == 0 ? 0 : 2, recipe, true, null), index);
-            }
-            var stock = new Dictionary<string, int>
-            {
-                ["liquid:fixture_raw"] = 150, ["liquid:fixture_water"] = 20, ["item:fixture_hide"] = 4, ["item:fixture_heat_tool"] = 1
-            };
-            var planner = PluginType("PatternOrderPlanner").GetMethods(Static).Single(m => m.Name == "Plan" && m.GetParameters().Length == 7);
-            var build = PluginType("FastCraftBill").GetMethod("Build", Static)!;
-            object? Bill(object plan, object route) => build.Invoke(null, [catalog, plan, route]);
-            object Chain() => PluginType("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null, [catalog, entries, 1, false, stock, null, null])!;
-            object?[] args = [catalog, library, "item:fixture_leather", 3, stock, null, null];
-            var order = planner.Invoke(null, args)!;
-            var chain = Chain();
-            foreach (var (plan, route, count) in new[] { (order, args[5]!, 3), (chain, (object)entries, 4) })
-            {
-                var bill = Bill(plan, route);
-                Check(bill != null, $"A complete two-step plan must settle. Steps={Rows(plan, "Steps").Length} missing={Rows(plan, "Missing").Length}");
-                var liquids = Field<Dictionary<string, double>>(bill!, "Liquids");
-                Check(liquids.Count == 2 && liquids["liquid:fixture_raw"] == 150 && liquids["liquid:fixture_water"] == 20,
-                    "Only spend the stocked 20 mL of the intermediate and the three upstream draws, not their virtual output.");
-                var preview = New("PlanPreviewModel", plan, null, true);
-                var raw = Rows(preview, "Materials");
-                Check(raw.Length == 4 && raw.All(r => Units(r, "Craft") == 0) &&
-                    Units(raw.Single(r => Id(Prop<object>(r, "Amount")) == "liquid:fixture_water"), "Stored") == 20 &&
-                    Rows(preview, "Nodes").Any(n => Id(Prop<object>(n, "Amount")) == "item:fixture_leather"),
-                    "Fast review lists only the external bill while keeping intermediate operations in the tree.");
-                var solids = Field<IEnumerable>(bill!, "Solids").Cast<object>().ToArray();
-                Check(solids.Where(s => Field<RecipeItem>(s, "Slot").destroyItem).Sum(s => Field<int>(s, "Uses")) == 4 &&
-                    Field<int>(solids.Single(s => !Field<RecipeItem>(s, "Slot").destroyItem), "Uses") == 3,
-                    "Debit both hide slots and charge three uses of the same retained tool.");
-                var product = Field<IEnumerable>(bill!, "Products").Cast<object>().Single();
-                Check(Field<CatalogItem>(product, "Item").Id == "fixture_leather" && Field<int>(product, "Units") == count &&
-                    Field<float>(product, "Condition") == .8f, "Only the requested final units, not spare water or overproduction, are delivered.");
-                source.items[0].minimumCondition = 25;
-                Check(Bill(plan, route) == null, "Reject stale upstream costs even if the final recipe is unchanged.");
-                source.items[0].minimumCondition = 50;
-            }
-            stock["item:fixture_hide"] = 3;
-            Check(Bill(Chain(), entries) == null, "A shortage in the final slot stops the whole chain before claiming raw liquid.");
-            stock["item:fixture_hide"] = 4;
-            stock.Remove("item:fixture_heat_tool");
-            Check(Bill(Chain(), entries) == null, "Missing retained tools must stop settlement even when raw materials suffice.");
-            args = [catalog, library, "liquid:fixture_water", 120, new Dictionary<string, int>
-                { ["liquid:fixture_raw"] = 150, ["item:fixture_heat_tool"] = 1 }, null, null];
-            var water = planner.Invoke(null, args)!;
-            var output = Field<IEnumerable>(Bill(water, args[5]!)!, "Products").Cast<object>().Single();
-            Check(Field<int>(output, "Units") == 120, "A 120 mL request is not three bottles, 150 mL or a full litre.");
-            var totals = (IList)Prop<object>(water, "Inputs");
-            totals.RemoveAt(0);
-            Check(Bill(water, args[5]!) == null, "Dropping a required bill row cannot make a cheaper order valid.");
-
-            static T Field<T>(object target, string name) => (T)target.GetType().GetField(name, Members)!.GetValue(target)!;
-        }
-        finally { Recipes.recipes = previous; temp.Delete(recursive: true); }
-    }
-
     private static void VerifySpecificMaterials(string directory)
     {
         static RecipeItem Specific(string id, float cost = .3f) => new(cost)
@@ -386,11 +298,6 @@ internal static class NativeMissingToolTests
         var carried = Plan();
         Check(Rows(carried, "Missing").Length == 0 && Rows(carried, "Diagnostics").Length == 0 && Rows(carried, "Steps").Length == 3,
             "Adding only one native flimsy knife must unblock the original three recipes without a tool-making step.");
-        object?[] argsWithRoute = [catalog, library, "item:lockpickingkit", 1, stock, null, null];
-        var nativePlan = PluginType("PatternOrderPlanner").GetMethods(Static).Single(m => m.Name == "Plan" && m.GetParameters().Length == 7)
-            .Invoke(null, argsWithRoute)!;
-        Check(PluginType("FastCraftBill").GetMethod("Build", Static)!.Invoke(null, [catalog, nativePlan, argsWithRoute[5]]) != null,
-            "The installed panel, tube and kit recipes must reconcile into a single physical bill with one shared knife.");
         var knife = Materials(carried).Single(r => Id(Amount(r)) == "item:flimsyknife");
         Check(Prop<bool>(Amount(knife), "IsCatalyst") && Units(knife, "Stored") == 1 && Units(knife, "Craft") == 0 && Units(knife, "Missing") == 0,
             "The same knife supplies the cutting slots at both strengths and is billed once.");

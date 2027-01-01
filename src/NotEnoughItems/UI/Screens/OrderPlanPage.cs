@@ -139,8 +139,6 @@ internal sealed partial class NeiWindow
         _orderCatalogRevision = review.Revision;
         _orderQuantity = quantity;
         _orderPreview.Reset();
-        _orderPreview.ExternalOnly = Plugin.Instance?.FastCraft == true && PlayerCamera.main && PlayerCamera.main.body &&
-            NativePlaySession.Detect(PlayerCamera.main.body).Offline;
 
         var plan = _orderPlan;
         if (NeiDiagnostics.Enabled && NeiDiagnostics.CaptureAction("order.plan", () =>
@@ -235,8 +233,7 @@ internal sealed partial class NeiWindow
         if (_orderPlan is not { } plan || _orderProduct is not { } id) { ResetOrderTerminal(); return; }
         var slot = new Rect(header.xMax - 30f, header.y, 30f, 30f);
         header.xMax = slot.x - 4f;
-        OrderHeading(header, L("order.plan") + " - " + L(_orderPreview.Tree ? "plan.view.tree" :
-            _orderPreview.ExternalOnly ? "plan.view.fast_bill" : "plan.view.list"));
+        OrderHeading(header, L("order.plan") + " - " + L(_orderPreview.Tree ? "plan.view.tree" : "plan.view.list"));
         bool liquid = _catalog.TryGetItem(id, out var item) && item.IsLiquid;
         var target = new SlotQuantity(_orderQuantity, liquid);
         NeiSkin.RecipeSlot(slot);
@@ -259,7 +256,7 @@ internal sealed partial class NeiWindow
         bool canStart = current && _orderStartBlock == null;
         string? reason = !current ? L("order.catalog_changed") :
             !complete ? L("order.plan_incomplete") : !canStart ? L("order.preview_only") : _orderAutoMaterials ? L("order.auto_materials") : null;
-        if (current && CraftThrottleNotice(_orderBatches, _orderPreview.ExternalOnly) is { } notice)
+        if (current && CraftThrottleNotice(_orderBatches) is { } notice)
             reason = reason == null ? notice : reason + "\n" + notice;
         if (_shortageBookFull) reason = L("order.shortage.no_capacity") + (reason == null ? "" : "\n" + reason);
         float noteHeight = reason == null ? 0f : Mathf.Min(Mathf.Max(44f, body.height * .33f), NeiSkin.OptionsNoteHeight(reason, body.width) + 4f);
@@ -293,11 +290,10 @@ internal sealed partial class NeiWindow
     {
         var oldRoute = _orderRoute;
         bool oldAutoMaterials = _orderAutoMaterials;
-        bool externalOnly = _orderPreview.ExternalOnly;
         ApplyOrderPlan(id, quantity, "confirm", review);
         var fresh = _orderPlan!;
         string? block = _orderStartBlock ?? (_orderAutoMaterials != oldAutoMaterials ? "auto_materials_changed" :
-            externalOnly != _orderPreview.ExternalOnly || !SameOrderPlan(approved, oldRoute, fresh, _orderRoute) ? "plan_changed" : null);
+            !SameOrderPlan(approved, oldRoute, fresh, _orderRoute) ? "plan_changed" : null);
         if (block != null)
         {
             LogOrderStartRejected(id, quantity, "review", block, _orderStartBlockEntry);

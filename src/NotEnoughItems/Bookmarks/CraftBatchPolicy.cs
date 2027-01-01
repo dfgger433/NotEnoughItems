@@ -3,14 +3,13 @@ using System;
 namespace NotEnoughItems;
 
 // Snapshot once per job. Throttling applies to the complete route, including intermediates.
-internal readonly struct CraftBatchPolicy(int threshold, int rate, bool fast)
+internal readonly struct CraftBatchPolicy(int threshold, int rate)
 {
     internal int Rate { get; } = Math.Clamp(rate, 1, 60);
-    internal bool Fast { get; } = fast;
     internal bool Throttled(long batches) => threshold > 0 && batches > threshold;
 
     internal static CraftBatchPolicy FromSettings() => new(Plugin.Instance?.CraftThrottleThreshold ?? 10000,
-        Plugin.Instance?.CraftBatchesPerSecond ?? 5, Plugin.Instance?.FastCraft == true);
+        Plugin.Instance?.CraftBatchesPerSecond ?? 5);
 
     // Use the actual dispatch time; no catch-up bursts after a slow frame or a delayed receipt.
     internal double NextDispatch(double now, bool throttled) => throttled ? now + 1d / Rate : now;

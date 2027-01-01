@@ -562,10 +562,6 @@ internal sealed partial class NeiWindow
         if (NeiSkin.Checkbox(row, L("options.debug.require_crafting_panel"), _plugin.DebugRequireCraftingPanel))
             _plugin.DebugRequireCraftingPanel = !_plugin.DebugRequireCraftingPanel;
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.debug.fast_craft"), _plugin.FastCraft))
-            _plugin.FastCraft = !_plugin.FastCraft;
-        if (row.Contains(Event.current.mousePosition)) Tip(L("options.debug.fast_craft"), L("options.debug.fast_craft_help"));
-        row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.debug.fill_method_tabs"), _previewMethodTabs))
         {
             _previewMethodTabs = !_previewMethodTabs;

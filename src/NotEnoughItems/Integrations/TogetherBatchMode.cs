@@ -11,7 +11,7 @@ using UnityEngine;
 namespace NotEnoughItems;
 
 // Keep Together's claims, receipts, retries, reachable-item checks and authoritative spawn/spend.
-// Only the request envelope changes. A retry of an advanced attempt must never become a vanilla craft.
+// A retry for storage delivery must never become a vanilla craft.
 internal sealed class TogetherBatchMode
 {
     private const string Channel = "nei.craft.batch.request.v1";
@@ -24,20 +24,18 @@ internal sealed class TogetherBatchMode
     private readonly FieldInfo _session, _attemptId, _recipeIndex, _ids, _sentAt;
     private readonly ConditionalWeakTable<object, Packet> _pending = new();
 
-    private sealed class Scope(Body owner, global::Recipe recipe, byte[] signature, bool fast, bool container)
+    private sealed class Scope(Body owner, global::Recipe recipe, byte[] signature)
     {
         internal readonly Body Owner = owner;
         internal readonly global::Recipe Recipe = recipe;
         internal readonly byte[] Signature = signature;
-        internal readonly bool Fast = fast, Container = container;
         internal List<Item>? Matched;
 
         internal bool ValidMatches(List<Item> items, List<Item> pool) =>
-            CraftRecipeCheck.ValidMatches(Recipe, items, pool, Fast ? Owner : null);
+            CraftRecipeCheck.ValidMatches(Recipe, items, pool);
     }
 
-    internal static bool Fast => _scope?.Fast == true;
-    internal static bool ToContainer => _scope?.Container == true;
+    internal static bool ToContainer => _scope != null;
     internal static bool Installed => _api != null;
 
     private TogetherBatchMode(Assembly assembly)
@@ -79,17 +77,17 @@ internal sealed class TogetherBatchMode
         catch (Exception error)
         {
             harmony.UnpatchSelf();
-            log.LogWarning("NEI advanced crafting unavailable: " + error.GetBaseException().Message);
+            log.LogWarning("NEI craft storage delivery unavailable: " + error.GetBaseException().Message);
             return false;
         }
     }
 
-    internal static TogetherCraftReply Submit(NativePlaySession session, Body owner, Recipe plan, bool fast, bool container,
+    internal static TogetherCraftReply Submit(NativePlaySession session, Body owner, Recipe plan,
         Func<TogetherCraftReply> request)
     {
         if (_scope != null || !TogetherCraftCapability.SupportsBatchMode(session) || !CraftRecipeCheck.Current(plan))
             return new(TogetherCraftStatus.Unavailable);
-        _scope = new(owner, plan.NativeRecipe!, plan.NativeSignature!, fast, container);
+        _scope = new(owner, plan.NativeRecipe!, plan.NativeSignature!);
         try { return request(); }
         finally { _scope = null; }
     }
@@ -132,7 +130,7 @@ internal sealed class TogetherBatchMode
         {
             if (_scope is not { } mode) return true;
             var request = new BatchRequest((uint)api._session.GetValue(__0)!, (uint)api._attemptId.GetValue(__0)!,
-                (ushort)api._recipeIndex.GetValue(__0)!, (ushort[])api._ids.GetValue(__0)!, mode.Signature, mode.Fast, mode.Container);
+                (ushort)api._recipeIndex.GetValue(__0)!, (ushort[])api._ids.GetValue(__0)!, mode.Signature);
             packet = new(api._network.Transport, request.Encode());
             api._pending.Add(__0, packet);
         }
@@ -159,7 +157,7 @@ internal sealed class TogetherBatchMode
                 CraftRecipeCheck.Matches(recipe, request.Signature) && request.Ids.Length <= recipe.items.Count;
             // Even on denial, enter Together's receipt cache for this sender/session/attempt. An empty
             // allocation cannot satisfy a non-empty recipe; Verify also vetoes a mismatched snapshot.
-            _scope = new(owner!, recipe!, request.Signature, request.Fast, request.Container);
+            _scope = new(owner!, recipe!, request.Signature);
             api._handleServer.Invoke(null, [api._playerId.GetValue(player), request.Session, request.Attempt,
                 valid ? request.Index : ushort.MaxValue, valid ? request.Ids : Array.Empty<ushort>()]);
         }
@@ -168,15 +166,16 @@ internal sealed class TogetherBatchMode
     }
 }
 
-internal sealed class BatchRequest(uint session, uint attempt, ushort index, ushort[] ids, byte[] signature, bool fast, bool container)
+internal sealed class BatchRequest(uint session, uint attempt, ushort index, ushort[] ids, byte[] signature)
 {
+    // Keep the v1 storage wire value. Never reinterpret other modes as storage requests.
+    private const byte StorageDelivery = 2;
     private const int Header = 4 + 4 + 2 + 1 + 32;
     internal const int MaxBytes = Header + 64 * 2;
     internal readonly uint Session = session, Attempt = attempt;
     internal readonly ushort Index = index;
     internal readonly ushort[] Ids = ids;
     internal readonly byte[] Signature = signature;
-    internal readonly bool Fast = fast, Container = container;
 
     internal byte[] Encode()
     {
@@ -185,7 +184,7 @@ internal sealed class BatchRequest(uint session, uint attempt, ushort index, ush
         writer.Write(Session);
         writer.Write(Attempt);
         writer.Write(Index);
-        writer.Write((byte)((Fast ? 1 : 0) | (Container ? 2 : 0)));
+        writer.Write(StorageDelivery);
         writer.Write(Signature);
         foreach (ushort id in Ids) writer.Write(id);
         return stream.ToArray();
@@ -197,12 +196,11 @@ internal sealed class BatchRequest(uint session, uint attempt, ushort index, ush
         using var reader = new BinaryReader(new MemoryStream(data));
         uint session = reader.ReadUInt32(), attempt = reader.ReadUInt32();
         ushort index = reader.ReadUInt16();
-        byte flags = reader.ReadByte();
-        if (session == 0 || attempt == 0 || flags is < 1 or > 3) return null;
+        if (session == 0 || attempt == 0 || reader.ReadByte() != StorageDelivery) return null;
         var signature = reader.ReadBytes(32);
         var ids = new ushort[(data.Length - Header) / 2];
         for (int i = 0; i < ids.Length; i++) ids[i] = reader.ReadUInt16();
         if (ids.Distinct().Count() != ids.Length) return null;
-        return new(session, attempt, index, ids, signature, (flags & 1) != 0, (flags & 2) != 0);
+        return new(session, attempt, index, ids, signature);
     }
 }

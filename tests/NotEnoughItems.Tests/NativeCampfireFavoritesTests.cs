@@ -54,7 +54,6 @@ internal static class NativeCampfireFavoritesTests
             fire.Inputs.Skip(1).All(i => i.Matches(board) && i.Matches(stick)) && boards.Outputs.Single().Amount == 5,
             "Both real wood types must match all three fuel slots; a native panel batch yields five.");
         var methods = Plugin("PatternOrderPlanner").GetMethods(Static).Where(m => m.Name == "Plan").ToArray();
-        var fast = Plugin("FastCraftBill").GetMethod("Build", Static)!;
         object[] Plan(int quantity, Dictionary<string, int> stock, bool favorite, out object plan)
         {
             object?[] args = favorite ? [catalog, library, Fire, quantity, stock, null, null, new[] { Board }] :
@@ -66,8 +65,6 @@ internal static class NativeCampfireFavoritesTests
                 $"The {quantity}-fire order has an eligible allocation. Missing: {string.Join(", ", missing.Select(s => $"{Prop<string>(s, "ItemId")} × {Prop<double>(s, "Quantity")}"))}; " +
                 $"diagnostics: {string.Join(", ", diagnostics.Select(d => $"{Prop<object>(d, "Code")}: {Prop<string>(d, "ItemId")}"))}.");
             var route = args[5]!;
-            Check(fast.Invoke(null, [catalog, plan, route]) != null,
-                "The fast bill must preserve stocked, upstream and mixed fuel choices for every campfire order.");
             foreach (var step in Rows(plan, "Steps"))
             {
                 var approved = ((IEnumerable)route).Cast<object>().ElementAt(Prop<int>(step, "EntryIndex"));
@@ -119,12 +116,6 @@ internal static class NativeCampfireFavoritesTests
         entries.SetValue(entry, 0);
         var chain = Plugin("BookmarkChainBalance").GetMethod("PlanCraft")!.Invoke(null,
             [catalog, entries, 0, false, uneven, new[] { Board }, null])!;
-        var bill = fast.Invoke(null, [catalog, chain, entries])!;
-        var claims = ((IEnumerable)bill.GetType().GetField("Solids", Instance)!.GetValue(bill)!).Cast<object>();
-        int Claimed(string key) => claims.Where(c => ((CatalogItem)c.GetType().GetField("Item", Instance)!.GetValue(c)!).BrowseId == key)
-            .Sum(c => (int)c.GetType().GetField("Uses", Instance)!.GetValue(c)!);
-        Check(Claimed(Board) == 5 && Claimed(Stick) == 1 && Claimed("item:lighter") == 2,
-            "The bookmark's second fuel run must not be charged as another three boards or a second lighter.");
         var fireStep = Rows(chain, "Steps").Single();
         var crafting = Plugin("BookmarkCrafting");
         var first = (IReadOnlyDictionary<int, string>)crafting.GetMethod("BatchPins", Static)!.Invoke(null, [fireStep, entry])!;

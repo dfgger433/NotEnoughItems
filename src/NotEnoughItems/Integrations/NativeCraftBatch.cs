@@ -13,7 +13,7 @@ namespace NotEnoughItems;
 
 // Offline bookmark batches are synchronous. Hold destructive changes until the
 // exact output is in the requested inventory or nearby storage.
-internal sealed partial class NativeCraftBatch(Body body, global::Recipe recipe, IReadOnlyDictionary<int, string>? pins,
+internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOnlyDictionary<int, string>? pins,
     IReadOnlyCollection<string> favorites)
 {
     private static Harmony? _observer;
@@ -36,7 +36,7 @@ internal sealed partial class NativeCraftBatch(Body body, global::Recipe recipe,
 
     internal Result Run(PlayerCamera camera)
     {
-        if (_started || _pending != null || FastSettlement.Active || _observer == null || !camera || camera != PlayerCamera.main ||
+        if (_started || _pending != null || _observer == null || !camera || camera != PlayerCamera.main ||
             !body || camera.body != body) return Result.UnsafeRecipe;
         _started = true;
         if (NeiDiagnostics.Enabled)
@@ -75,28 +75,6 @@ internal sealed partial class NativeCraftBatch(Body body, global::Recipe recipe,
 
     private static (string, bool, int, float, bool) ResultKey(RecipeResult result) =>
         (result.id, result.isLiquid, result.amount, result.resultCondition, result.dontDrainResultLiquid);
-
-    // Mono can keep intermediate results wider than the game's float fields. Round
-    // at the same point as the native store, without allowing any tolerance in mL.
-    private static bool MatchesFillLevel(float condition, float total, float capacity) =>
-        float.IsFinite(condition) && float.IsFinite(total) && total >= 0f && float.IsFinite(capacity) && capacity > 0f &&
-        condition == (float)(total / capacity);
-
-    private static List<LiquidStack> DrainedStack(List<LiquidStack> stack, string id, float amount)
-    {
-        var expected = CopyLiquidStack(stack);
-        Require(expected.Count(s => s.liquidId == id) == 1);
-        var liquid = expected.First(s => s.liquidId == id);
-        float remaining = (float)(liquid.amount - amount);
-        Require(remaining >= 0f && remaining < liquid.amount && expected.All(s => float.IsFinite(s.amount) && s.amount > 0f));
-        // A direct debit may not prune a small remainder or another liquid.
-        if (remaining == 0f) expected.Remove(liquid);
-        else liquid.amount = remaining;
-        return expected;
-    }
-
-    private static bool SameLiquids(List<LiquidStack> expected, List<LiquidStack> actual) =>
-        expected.Count == actual.Count && expected.Select(s => (s.liquidId, s.amount)).SequenceEqual(actual.Select(s => (s.liquidId, s.amount)));
 
     private static void Require(bool valid, [CallerMemberName] string check = "", [CallerLineNumber] int line = 0)
     {
@@ -417,20 +395,13 @@ internal sealed partial class NativeCraftBatch(Body body, global::Recipe recipe,
         if (ToContainer)
         {
             // The guaranteed native volume is only one fill on an existing bottle.
-            // Don't accept a partial or ambiguous multi-fill in direct mode.
+            // Storage delivery must instead account for every new bottle.
             double expected = (double)result.amount * result.resultCondition;
             return result.amount > 0 && expected > 0 && double.IsFinite(expected) && volume > 0 &&
                 Math.Abs(volume - expected) <= Math.Min(.0001, expected * .000001) &&
                 _created.Count == result.amount && _filled.Count == _created.Count;
         }
         return CompleteDelivery(result, _created.Count, volume);
-    }
-
-    private static bool SolidConditionMatches(Item item, FastCraftBill.Product result)
-    {
-        if (result.Drain && item.TryGetComponent<WaterContainerItem>(out var vessel))
-            return vessel.stack.Count == 0 && item.condition == 0f;
-        return item.condition == result.Condition || (item.battery && !item.battery.hasBattery && item.condition == 0f);
     }
 
     private static bool FitsAfterPlacement(bool containerOverWeight, float itemWeight, float itemWeightLimit) =>
@@ -538,20 +509,10 @@ internal sealed partial class NativeCraftBatch(Body body, global::Recipe recipe,
 
     private sealed class ItemState(Item item)
     {
-        private readonly string _id = item.id;
-        private readonly Transform _parent = item.transform.parent;
-        private readonly bool _active = item.gameObject.activeInHierarchy;
         private readonly float _condition = item.condition;
         private readonly List<LiquidStack>? _stack = item.TryGetComponent<WaterContainerItem>(out var vessel) && vessel.stack != null
             ? CopyLiquidStack(vessel.stack) : null;
         internal bool Consumed;
-
-        internal bool SameId(Item target) => target.id == _id;
-        internal bool SamePlacement(Item target) => target && target.gameObject.activeInHierarchy == _active && SameId(target) &&
-            target.transform.parent == _parent;
-
-        internal bool Matches(Item target) => SamePlacement(target) && target.condition == _condition &&
-            (_stack == null || (target.TryGetComponent<WaterContainerItem>(out var vessel) && SameLiquids(_stack, vessel.stack)));
 
         internal void Restore(Item target)
         {
