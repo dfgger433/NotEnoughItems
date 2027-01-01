@@ -572,7 +572,7 @@ internal sealed partial class NeiWindow
         if (!focused) _frameSpawnThresholdDraft = null;
         var field = new Rect(row.xMax - fieldWidth, row.y, fieldWidth, row.height);
         NeiSkin.Label(new Rect(row.x, row.y, row.width - fieldWidth - 8f, row.height),
-            L("options.items.frame_spawn_threshold"), TextAnchor.MiddleRight);
+            L("options.items.frame_spawn_threshold"), TextAnchor.MiddleLeft);
         string text = _frameSpawnThresholdDraft ?? value.ToString(CultureInfo.InvariantCulture);
         string input = OptionInput(field, FrameSpawnThresholdControl, text);
         if (input != text)
@@ -598,7 +598,7 @@ internal sealed partial class NeiWindow
         if (!focused) _frameSpawnPerFrameDraft = null;
         var field = new Rect(row.xMax - fieldWidth, row.y, fieldWidth, row.height);
         NeiSkin.Label(new Rect(row.x, row.y, row.width - fieldWidth - 8f, row.height),
-            L("options.items.frame_spawn_per_frame"), TextAnchor.MiddleRight);
+            L("options.items.frame_spawn_per_frame"), TextAnchor.MiddleLeft);
         string text = _frameSpawnPerFrameDraft ?? value.ToString(CultureInfo.InvariantCulture);
         string input = OptionInput(field, FrameSpawnPerFrameControl, text);
         if (input != text)

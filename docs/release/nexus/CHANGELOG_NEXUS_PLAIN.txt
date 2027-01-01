@@ -1,2 +1,2 @@
-Patterns, bookmarks and item favorites now use Data/ beside the DLL (patterns.json, bookmarks.json, favorites.json); old Patterns data migrates once and is archived. Item favorites live in favorites.json and cover items and liquids only: recipe hearts, preferred-recipe routes in the API and snapshots, and the terminal reload button are removed. Reload bookmarks, favorites and patterns from Debug settings.
-样板、书签和物品收藏改用 DLL 旁的 Data/ 目录（patterns.json、bookmarks.json、favorites.json），旧 Patterns 数据只迁移一次并归档。物品收藏独立保存在 favorites.json，只记录物品和液体：配方旁的爱心、API 与快照中的首选配方路线以及终端重载按钮已移除，重载书签、收藏和样板统一到「设置 → 调试」。
+In Items settings, the Frame-spawn threshold and Items per frame labels now align to the left, with both input fields on the right.
+「设置 → 物品」中的「分帧刷取阈值」和「每帧刷取数量」改为标签靠左、输入框靠右。

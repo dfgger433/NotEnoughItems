@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.2.1-dev
+
+- 「设置 → 物品」中的「分帧刷取阈值」和「每帧刷取数量」改为标签靠左、输入框靠右。
+
 ## 1.2.0-dev
 
 - 数据目录改为 DLL 旁的 `Data/`，样板、书签和物品收藏分别保存在 `Data/patterns.json`、`Data/bookmarks.json` 和 `Data/favorites.json`。首次加载会把旧 `Patterns/` 中的样板、书签和物品收藏迁入 `Data/`，校验并写入成功后归档旧文件，之后不再读取旧目录。升级前请备份整个 `Patterns/`，升级后备份 `Data/`。

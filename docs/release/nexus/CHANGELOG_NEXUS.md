@@ -4,6 +4,18 @@
 
 ---
 
+## 1.2.1-dev
+
+### English
+
+- In Items settings, the Frame-spawn threshold and Items per frame labels now align to the left, with both input fields on the right.
+
+### 中文
+
+- 「设置 → 物品」中的「分帧刷取阈值」和「每帧刷取数量」改为标签靠左、输入框靠右。
+
+---
+
 ## 1.2.0-dev
 
 ### English
