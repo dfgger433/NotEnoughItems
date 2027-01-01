@@ -1,2 +1,2 @@
-The batch threshold is visible and applies only when spreading spawns across frames is enabled. It defaults to 64 items. Saved values are preserved, including 0 for all multi-item requests.
-仅在开启「分帧刷取」时显示并应用数量阈值，默认整批达到 64 件才分帧。保留已保存的值，设为 0 时所有多件请求都分帧。
+Fixed U failing to open gravity bags and other containers with many items or deeply nested contents. You can inspect nested items and check liquid amounts and uses in bottles.
+修复重力袋等容器在物品过多或嵌套过深时按 U 提示「无法读取容器内容」的问题。可逐层查看物品，并查询瓶内液体的余量和用途。

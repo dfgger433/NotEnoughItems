@@ -49,30 +49,45 @@ internal static class BookmarkItemState
         }
     }
 
-    internal static BookmarkItemData Capture(Item item, bool previewOnly = false)
+    private static IEnumerable<Item> Children(Item item)
+    {
+        if (!item.container) yield break;
+        foreach (Transform child in item.container.transform)
+            if (child.TryGetComponent<Item>(out var nested)) yield return nested;
+    }
+
+    private static JObject CaptureNode(Item source, JsonSerializer serializer, bool previewOnly)
+    {
+        var components = new JObject();
+        foreach (var (key, component) in Components(source))
+            if (!previewOnly || component.GetType().Assembly == typeof(Item).Assembly)
+                components[key] = JObject.FromObject(component, serializer);
+        var providers = new JObject();
+        if (!previewOnly && Providers is { } registered)
+            foreach (var pair in registered)
+                if (pair.Value.Capture(source, source.id) is { Type: not JTokenType.Null } payload)
+                    providers[pair.Key] = new JObject { ["version"] = pair.Value.GetVersion(), ["payload"] = payload.DeepClone() };
+        var snapshot = CaptureFields(source, components, providers, new JArray());
+        if (source.container) CaptureContainerLimits(source.container, snapshot);
+        return snapshot;
+    }
+
+    internal static BookmarkItemData Inspect(Item item)
+    {
+        var serializer = Serializer();
+        return BookmarkItemData.Inspect(item, source => CaptureNode(source, serializer, previewOnly: true), Children);
+    }
+
+    internal static BookmarkItemData Capture(Item item)
     {
         var serializer = Serializer();
         int remaining = BookmarkItemData.MaxItems;
         JObject CaptureItem(Item source, int depth)
         {
             if (depth > BookmarkItemData.MaxNesting || --remaining < 0) throw new InvalidDataException("Container too large.");
-            var components = new JObject();
-            foreach (var (key, component) in Components(source))
-                if (!previewOnly || component.GetType().Assembly == typeof(Item).Assembly)
-                    components[key] = JObject.FromObject(component, serializer);
-            var providers = new JObject();
-            if (!previewOnly && Providers is { } registered)
-                foreach (var pair in registered)
-                    if (pair.Value.Capture(source, source.id) is { Type: not JTokenType.Null } payload)
-                        providers[pair.Key] = new JObject { ["version"] = pair.Value.GetVersion(), ["payload"] = payload.DeepClone() };
-            var contents = new JArray();
-            var snapshot = CaptureFields(source, components, providers, contents);
-            if (source.container)
-            {
-                CaptureContainerLimits(source.container, snapshot);
-                foreach (Transform child in source.container.transform)
-                    if (child.TryGetComponent<Item>(out var nested)) contents.Add(CaptureItem(nested, depth + 1));
-            }
+            var snapshot = CaptureNode(source, serializer, previewOnly: false);
+            var contents = (JArray)snapshot["contents"]!;
+            foreach (var nested in Children(source)) contents.Add(CaptureItem(nested, depth + 1));
             return snapshot;
         }
         return BookmarkItemData.Parse("item:" + item.id, CaptureItem(item, 0).ToString(Formatting.None));

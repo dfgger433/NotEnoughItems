@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.2
+
+### English
+
+- Fixed U failing to open gravity bags and other containers with many items or deeply nested contents. You can inspect nested items and check liquid amounts and uses in bottles.
+
+### 中文
+
+- 修复重力袋等容器在物品过多或嵌套过深时按 U 提示「无法读取容器内容」的问题。可逐层查看物品，并查询瓶内液体的余量和用途。
+
 ## 0.21.1
 
 ### English

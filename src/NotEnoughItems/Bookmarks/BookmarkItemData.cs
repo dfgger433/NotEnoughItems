@@ -20,6 +20,10 @@ internal sealed record BookmarkItemData
     internal string ConditionPercent { get; }
     internal int Swatch { get; }
 
+    // U inspects local items, not a transferable bookmark. Keep the direct children
+    // outside each item's JSON so neither depth nor total size is a save-file limit.
+    private IReadOnlyList<ContainerSlot>? _inspectionChildren;
+
     private BookmarkItemData(string id, string json, JObject root)
     {
         (BrowseId, Json) = (id, json);
@@ -46,12 +50,51 @@ internal sealed record BookmarkItemData
 
     internal JObject Open() => Read(Json);
 
-    // The parent has already validated and canonicalized the whole tree. Only materialize
-    // the next level, keeping each child's own state for hover and further lookups.
+    internal static BookmarkItemData Inspect<T>(T source, Func<T, JObject> capture, Func<T, IEnumerable<T>> children) where T : class
+    {
+        var pending = new Queue<(T Source, List<ContainerSlot> Slots)>();
+        var visited = new HashSet<T>();
+        BookmarkItemData ReadItem(T item)
+        {
+            var fields = capture(item);
+            var data = FromObject("item:" + (string?)fields["id"], fields);
+            if (fields["container"] is not JObject) return data;
+            var slots = new List<ContainerSlot>();
+            pending.Enqueue((item, slots));
+            data._inspectionChildren = slots;
+            return data;
+        }
+
+        var root = ReadItem(source);
+        visited.Add(source);
+        while (pending.Count > 0)
+        {
+            var (parent, slots) = pending.Dequeue();
+            foreach (var child in children(parent))
+            {
+                if (!visited.Add(child)) continue;
+                var data = ReadItem(child);
+                slots.Add(new ContainerSlot(data.BrowseId, data));
+            }
+        }
+        return root;
+    }
+
+    // The inactive native tooltip only needs the fields of immediate children.
+    internal JObject OpenForTooltip()
+    {
+        var snapshot = Open();
+        if (_inspectionChildren != null)
+            foreach (var child in _inspectionChildren) ((JArray)snapshot["contents"]!).Add(child.Data!.Open());
+        return snapshot;
+    }
+
+    // For saved bookmarks the parent has already validated the whole tree. Only
+    // materialize the next level, keeping each child's state for further lookups.
     internal ItemPreview ReadPreview()
     {
         var root = Open();
-        var slots = new List<ContainerSlot>();
+        var slots = _inspectionChildren == null ? new List<ContainerSlot>() : new List<ContainerSlot>(_inspectionChildren);
         foreach (JObject child in (JArray)root["contents"]!)
         {
             string id = "item:" + (string)child["id"]!;

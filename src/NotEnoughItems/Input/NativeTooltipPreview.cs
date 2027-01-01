@@ -77,7 +77,7 @@ internal static class NativeTooltipPreview
             InitializeWetness(preview);
             if (data != null)
             {
-                var snapshot = data.Open();
+                var snapshot = data.OpenForTooltip();
                 BookmarkItemState.Apply(preview, snapshot);
                 if (container)
                 {

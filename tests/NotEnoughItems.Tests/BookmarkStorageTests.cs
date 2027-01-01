@@ -356,6 +356,49 @@ internal static class BookmarkStorageTests
         Check(container.maxWeight == 7 && container.maxWeightPerItem == 3, "Different UID, exact custom base without vanilla tolerance.");
     }
 
+    private static void LargeContainerInspection(BookmarkItemData full, BookmarkItemData empty)
+    {
+        var bag = empty.Open();
+        bag["id"] = "gravbag";
+        bag["components"] = new JObject();
+        bag["container"] = new JObject();
+        var children = new Dictionary<JObject, List<JObject>>();
+        var top = children[bag] = Enumerable.Range(0, BookmarkItemData.MaxItems + 1)
+            .Select(_ => empty.Open()).ToList();
+        var inner = bag;
+        for (int i = 0; i <= BookmarkItemData.MaxNesting; i++)
+        {
+            var next = (JObject)bag.DeepClone();
+            children[inner].Add(next);
+            children[next] = [];
+            inner = next;
+        }
+        children[inner].AddRange([full.Open(), empty.Open(), bag]); // A stray back-reference must not loop.
+        var inspected = BookmarkItemData.Inspect(bag, node => node, node => children[node]);
+        var saved = (JObject)bag.DeepClone();
+        saved["contents"] = new JArray(top);
+        try
+        {
+            BookmarkItemData.FromObject("item:gravbag", saved);
+            throw new Exception("A large inspection must not raise the bookmark limit.");
+        }
+        catch (InvalidDataException) { }
+
+        children[inner][0]["label"] = "changed";
+        top.Clear();
+        var slots = inspected.ReadPreview().Slots;
+        Check(slots.Count == BookmarkItemData.MaxItems + 2 && slots[0].Data == empty && slots[^1].Id == "item:gravbag",
+            "U keeps every direct item, including duplicates and items past the bookmark limit.");
+        var tooltip = (JArray)inspected.OpenForTooltip()["contents"]!;
+        Check(tooltip.Count == slots.Count && tooltip.Last!["contents"] is JArray { Count: 0 },
+            "The native tooltip receives just the direct items, not the whole tree.");
+        for (int i = 0; i <= BookmarkItemData.MaxNesting; i++) slots = slots[^1].Data!.ReadPreview().Slots;
+        Check(slots.Count == 2 && slots[0].Data == full && slots[1].Data == empty &&
+            slots[0].Data!.ReadPreview().Slots.Single().Quantity?.FullText == "12.5mL" &&
+            slots[1].Data!.ReadPreview() is { IsContainer: true, Slots.Count: 0 },
+            "Deeply nested flasks keep their own captured labels, liquid quantities and explicit emptiness.");
+    }
+
     internal static void ContainerLookup()
     {
         const string id = "item:flask";
@@ -368,6 +411,7 @@ internal static class BookmarkStorageTests
         root["components"]!["WaterContainerItem:0"]!["stack"] = new JArray();
         root["label"] = "empty";
         var empty = BookmarkItemData.Parse(id, root.ToString());
+        LargeContainerInspection(full, empty);
         root["components"] = new JObject();
         Check(!BookmarkItemData.Parse(id, root.ToString()).ReadPreview().IsContainer, "A plain snapshot is not a vessel.");
         root["contents"] = new JArray(full.Open(), empty.Open(), full.Open());
@@ -397,6 +441,8 @@ internal static class BookmarkStorageTests
         Check(ReferenceEquals(Hovered(), a) && ((string)Call("SnapshotDetails", a)!).Contains("12.5mL"),
             "The first hover and shortcut must use the full vessel.");
         Call("LookupShortcut", id, true, Hovered());
+        Check(Field("_lookupContents").GetValue(window) is string[] contents && contents.SequenceEqual(["liquid:water"]),
+            "U on a contained flask includes only its actual liquid in usage results.");
         Check(((Array)Call("GetRecipeMethods")!).Length == 1 && Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 1 },
             "U shows the actual contents even when the container has no other uses.");
         Field("_method").SetValue(window, RecipeMethods.ContainerId);
@@ -405,6 +451,7 @@ internal static class BookmarkStorageTests
         var tip = (string)Call("SnapshotDetails", Hovered())!;
         Check(tip.Contains("empty") && !tip.Contains("12.5mL"), "The same ID and slot must not pin the previous tooltip.");
         Call("LookupShortcut", id, true, Hovered());
+        Check(Field("_lookupContents").GetValue(window) is string[] { Length: 0 }, "Empty flasks have no liquid uses.");
         Check(ReferenceEquals(Field("_lookupData").GetValue(window), b) && ((Array)Call("GetRecipeMethods")!).Length == 1 &&
             Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 0 },
             "Changing only the snapshot opens an empty grid without stale contents.");

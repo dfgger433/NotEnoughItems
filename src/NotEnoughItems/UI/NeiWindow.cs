@@ -841,28 +841,31 @@ internal sealed partial class NeiWindow
             Lookup(id, false);
             return;
         }
-        bool vessel = item.TryGetComponent<WaterContainerItem>(out var liquid);
-        var ids = vessel && liquid.stack != null
-            ? liquid.stack.Where(part => part != null && part.amount > 0 && !string.IsNullOrWhiteSpace(part.liquidId))
-                .Select(part => "liquid:" + part.liquidId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
-            : Array.Empty<string>();
-        BookmarkItemData? data = null;
-        if (vessel || item.container)
+        if (!item.container && !item.TryGetComponent<WaterContainerItem>(out _))
         {
-            try { data = BookmarkItemState.Capture(item, previewOnly: true); }
-            catch (Exception error)
-            {
-                Debug.LogWarning("NEI could not read item contents: " + error.Message);
-                Status(L("recipe.container.unavailable"));
-                return;
-            }
+            Lookup(id, true);
+            return;
         }
-        LookupCore(id, true, data, ids, inspectContainer: data != null);
+        BookmarkItemData data;
+        try { data = BookmarkItemState.Inspect(item); }
+        catch (Exception error)
+        {
+            Debug.LogWarning("NEI could not read item contents: " + error.Message);
+            Status(L("recipe.container.unavailable"));
+            return;
+        }
+        LookupShortcut(id, true, data);
     }
 
     // Only the bound Uses shortcut requests contents. Right-click still shows ordinary uses.
-    internal void LookupShortcut(string id, bool usage, BookmarkItemData? data) =>
-        LookupCore(id, usage, usage && data?.BrowseId == id ? data : null, Array.Empty<string>(), inspectContainer: usage);
+    internal void LookupShortcut(string id, bool usage, BookmarkItemData? data)
+    {
+        if (!usage || data?.BrowseId != id) data = null;
+        var liquids = data == null ? Array.Empty<string>() : PreviewFor(data).Slots
+            .Where(slot => slot.Quantity is { Liquid: true }).Select(slot => slot.Id)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        LookupCore(id, usage, data, liquids, inspectContainer: usage);
+    }
 
     private void Lookup(string id, bool usage) =>
         LookupCore(id, usage, null, Array.Empty<string>(), inspectContainer: false);
