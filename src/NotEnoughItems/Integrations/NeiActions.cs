@@ -22,7 +22,7 @@ internal static partial class NeiActions
     // the native spawn loop and NEI's Together channel create one real object per item.
     internal const int MaxGiveAmount = CheatPermission.MaxItems;
     internal const string TemporaryBottleId = "craftingbottle";
-    private const float TemporaryBottleLifetime = 300f; // Same scaled lifetime as the native crafting output.
+    internal const float TemporaryBottleLifetime = 300f; // Same scaled lifetime as the native crafting output.
 
     internal static int ClampGiveAmount(int amount) => Math.Clamp(amount, 1, MaxGiveAmount);
     internal static int SlotGiveAmount(int button, int configuredAmount) => button == 1 ? 1 : ClampGiveAmount(configuredAmount);
@@ -291,7 +291,7 @@ internal static partial class NeiActions
         }
     }
 
-    private static Item CreateItem(CatalogItem entry, string prefabId, bool custom, Vector2 position)
+    internal static Item CreateItem(CatalogItem entry, string prefabId, bool custom, Vector2 position)
     {
         if (entry.CompatibilityFactory is { } factory && factory(position) is { } result) return result;
         if (entry.CompatibilityFactory != null) throw new InvalidOperationException("The item factory failed.");

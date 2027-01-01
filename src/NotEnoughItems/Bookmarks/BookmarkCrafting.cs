@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace NotEnoughItems;
 
-/// <summary>Runs bookmark batches through the game's recipe or Together's normal crafting flow.</summary>
+/// <summary>Settles offline fast orders directly; otherwise runs native or host-authorized batches.</summary>
 internal static class BookmarkCrafting
 {
     private const int FastFrameBudget = 8;
@@ -209,6 +209,65 @@ internal static class BookmarkCrafting
             completed(L("bookmark.craft.container_required"));
             yield break;
         }
+        if (policy.Fast)
+        {
+            if (plan.Missing.Count != 0 || plan.Diagnostics.Count != 0 || plan.Results.Count == 0)
+            {
+                summary.StopEarly("plan_incomplete");
+                completed(L("bookmark.craft.plan_incomplete"));
+                yield break;
+            }
+            if (plan.Steps.Any(step => !(camera.body.skills.INT >= step.Recipe.NativeRecipe!.INT)))
+            {
+                summary.StopEarly("intelligence_too_low");
+                completed(L("bookmark.craft.intelligence_too_low"));
+                yield break;
+            }
+            // Together owns network items and receipts. Never run a local settlement
+            // in a lobby, even on the host or after a failed network request.
+            if (session.Offline)
+            {
+                var bill = FastCraftBill.Build(Catalog.Shared, plan, route);
+                if (bill == null)
+                {
+                    summary.StopEarly("fast_unsupported");
+                    completed(L("bookmark.craft.fast_unsupported"));
+                    yield break;
+                }
+                var job = new NativeCraftBatch(camera.body, plan.Steps[0].Recipe.NativeRecipe!, null, favorites) { ToContainer = limited };
+                summary.RecordAttempt();
+                Log($"phase=fast_order inputs={plan.Inputs.Count} products={bill.Products.Count} storage={limited}");
+                var outcome = job.RunOrder(camera, bill, Current);
+                Log($"phase=fast_end outcome={outcome} committed={job.Committed}");
+                if (job.Committed) summary.RecordSettlement(batches);
+                if (outcome != NativeCraftBatch.Result.Delivered)
+                {
+                    string failure = outcome switch
+                    {
+                        NativeCraftBatch.Result.InputsChanged => "missing_inputs",
+                        NativeCraftBatch.Result.CleanupIncomplete => "cleanup_incomplete",
+                        NativeCraftBatch.Result.UnsafeRecipe => "fast_unsupported",
+                        _ when limited => "container_required",
+                        _ => "fast_rolled_back"
+                    };
+                    summary.Stop(failure);
+                    summary.Finish();
+                    completed(L("bookmark.craft." + failure, bill.Products[0].Item.DisplayName));
+                    yield break;
+                }
+                summary.Finish();
+                completed(L("bookmark.craft.fast_complete"));
+                yield break;
+
+                bool Current()
+                {
+                    if (!ValidSession()) return false;
+                    var visible = GameSurface.VisibleCrafts();
+                    return plan.Steps.All(s => s.Recipe.NativeRecipe is { } live && visible.Contains(live) &&
+                        camera.body.skills.INT >= live.INT && !manualOnly(s) && CraftRecipeCheck.Current(s.Recipe));
+                }
+            }
+        }
         if (together != null && plan.Steps.Any(s => s.Inputs.Any(i => i.Ingredient?.MatchesAny == true ||
             i.Ingredient?.RepairBelow != null)) && !together.EnsureSelection())
         {
@@ -382,7 +441,7 @@ internal static class BookmarkCrafting
                 nextDispatch = policy.NextDispatch(Time.realtimeSinceStartupAsDouble, limited);
                 var outcome = new NativeCraftBatch(camera.body, native, pins, favorites)
                 {
-                    RepairInput = repair?.Ingredient, Fast = policy.Fast, ToContainer = toContainer
+                    RepairInput = repair?.Ingredient, ToContainer = toContainer
                 }.Run(camera);
                 Log($"phase=offline_batch_end outcome={outcome} step={step.EntryIndex} batch={i + 1}");
                 if (outcome != NativeCraftBatch.Result.Delivered)
@@ -404,7 +463,7 @@ internal static class BookmarkCrafting
                 made++;
                 summary.RecordAccepted();
                 DumpInventory("craft.order.inventory.offline_accepted");
-                if (!policy.Fast || limited || ++inFrame >= FastFrameBudget) { inFrame = 0; yield return null; }
+                yield return null;
             }
             if (reason.Length > 0) break;
         }
@@ -525,6 +584,7 @@ internal static class BookmarkCrafting
         }
 
         internal void RecordAccepted() => _accepted++;
+        internal void RecordSettlement(long batches) => _accepted = batches;
         internal void RecordReply(TogetherCraftReply reply) => _reply = reply;
         internal void Stop(string reason) => _stopReason = reason;
 
@@ -564,6 +624,10 @@ internal static class BookmarkCrafting
 
     private static IEnumerable<string> PlanRows(BookmarkChainBalanceResult plan)
     {
+        foreach (var input in plan.Inputs)
+            yield return $"external id={NeiDiagnostics.Value(input.ItemId)} amount={input.Quantity - input.PlannedSupply:R} tool={input.IsCatalyst}";
+        foreach (var goal in plan.Results)
+            yield return $"final id={NeiDiagnostics.Value(goal.ItemId)} amount={goal.Quantity:R}";
         foreach (var step in plan.Steps)
         {
             var native = step.Recipe.NativeRecipe;

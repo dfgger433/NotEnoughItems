@@ -4,6 +4,18 @@
 
 ---
 
+## 0.22.0
+
+### English
+
+- Single-player Fast Mode now lists the materials and tools taken from stock. Orders and bookmark crafts validate the entire plan, spend stock once and deliver only the requested final products. The full recipe tree is still available. Orders above the batch threshold send finished goods directly to nearby storage.
+- Checks include stocked intermediates, liquid volumes, tool wear and material choices. Missing materials or changed recipes stop the order before spending. Failed delivery rolls back the whole order. Normal crafting and Together's host-authorized batches are unchanged.
+
+### 中文
+
+- 重做单机快速模式：订单清单只列库存原料和工具，依赖树保留完整配方。下单和书签制作先核对整单，再一次扣料，只交付目标成品，不再逐批制作中间品。超过批数阈值时成品直接存入附近容器。
+- 核对现有中间品、液量、工具耐久和选材。缺料或配方变化时不扣料，交付失败时撤销整单。普通制作和 Together 房主逐批结算方式不变。
+
 ## 0.21.8
 
 ### English

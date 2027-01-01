@@ -21,7 +21,7 @@ internal sealed partial class NeiWindow
     // One instance per owning screen. The order review never resolves entry indices against saved bookmarks.
     private sealed class PlanPreviewState
     {
-        internal bool Tree, Panning, DragThumb, Chinese, SortAmount, Descending;
+        internal bool Tree, Panning, DragThumb, Chinese, SortAmount, Descending, ExternalOnly;
         internal float GrabOffset;
         internal int Issue, MatchIndex = -1;
         internal Vector2 Scroll;
@@ -132,7 +132,7 @@ internal sealed partial class NeiWindow
         if (ReferenceEquals(state.Plan, plan) && state.Chinese == _plugin.Chinese) return;
         bool newPlan = !ReferenceEquals(state.Plan, plan);
         // Publish the cache key only after both views and the canvas are complete.
-        var model = new PlanPreviewModel(plan, status);
+        var model = new PlanPreviewModel(plan, status, state.ExternalOnly);
         var materials = model.Materials.Select(row =>
         {
             var a = row.Amount;
@@ -140,7 +140,7 @@ internal sealed partial class NeiWindow
             string[] lines = PlanAmounts(a, row.Stored, row.Craft, row.Missing, row.Startup, order ? row.Batches : 0, compact: order);
             string note = string.Join("\n", order ? PlanAmounts(a, row.Stored, row.Craft, row.Missing, row.Startup, row.Batches) : lines);
             if (row.Startup > 1e-7) note += "\n" + L("plan.view.startup_hint");
-            if (a.IsCatalyst) note = L("bookmark.retained_tool") + "\n" + note;
+            if (a.IsCatalyst) note = L(state.ExternalOnly ? "plan.view.fast_tool" : "bookmark.retained_tool") + "\n" + note;
             var alert = row.Missing > 1e-7 ? BookmarkSlotAlert.Missing :
                 row.Startup > 1e-7 ? BookmarkSlotAlert.BlockedUpstream : BookmarkSlotAlert.None;
             return new PlanCard(a, TreeName(a), note, lines, alert, note, row.Condition ?? InputConditions.Caption(a.Ingredient), row.Decoration);

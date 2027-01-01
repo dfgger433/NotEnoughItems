@@ -64,13 +64,18 @@ internal sealed class PlanPreviewModel
     internal BookmarkChainStatus Status { get; }
 
     internal PlanPreviewModel(BookmarkChainBalanceResult plan, BookmarkChainStatus? status = null)
+        : this(plan, status, externalOnly: false) { }
+
+    internal PlanPreviewModel(BookmarkChainBalanceResult plan, BookmarkChainStatus? status, bool externalOnly)
     {
         Status = status ?? BookmarkChainStatus.Analyze(plan);
-        Materials = Summarize(plan);
+        Materials = BuildMaterials(plan, externalOnly);
         Nodes = BuildForest(plan, Status);
     }
 
-    internal static IReadOnlyList<Material> Summarize(BookmarkChainBalanceResult plan)
+    internal static IReadOnlyList<Material> Summarize(BookmarkChainBalanceResult plan) => BuildMaterials(plan, false);
+
+    private static IReadOnlyList<Material> BuildMaterials(BookmarkChainBalanceResult plan, bool externalOnly)
     {
         var buckets = new Dictionary<(string Id, bool Liquid, bool Requirement, bool Catalyst), Material>();
         var assignedTools = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -80,14 +85,15 @@ internal sealed class PlanPreviewModel
             if (!buckets.TryGetValue(key, out var row)) buckets.Add(key, row = new Material(a));
             return row;
         }
-        foreach (var goal in plan.Results) Row(goal).Stored += goal.AvailableQuantity;
+        if (!externalOnly)
+            foreach (var goal in plan.Results) Row(goal).Stored += goal.AvailableQuantity;
         // Inputs is already the external bill. A retained tool can be supplied by a planned
         // output and appears only once here, regardless of how many steps reuse it.
         foreach (var input in plan.Inputs)
         {
             var row = Row(input);
             row.Stored += Math.Max(0, input.AvailableQuantity - input.PlannedSupply);
-            if (!input.IsCatalyst || input.PlannedSupply <= Epsilon) continue;
+            if (externalOnly || !input.IsCatalyst || input.PlannedSupply <= Epsilon) continue;
             row.Craft += input.PlannedSupply;
             assignedTools[input.ItemId] = row.Craft;
         }
@@ -100,7 +106,9 @@ internal sealed class PlanPreviewModel
         {
             foreach (var missing in plan.Missing.Where(row => row.IsCatalyst || !plan.Produces(row.ItemId))) Row(missing).Missing += missing.Quantity;
         }
-        foreach (var step in plan.Steps)
+        // The fast order header already shows the final reservation. Only the
+        // physical bill belongs in its list; keep the full tree for inspection.
+        foreach (var step in externalOnly ? Array.Empty<BookmarkChainBalanceStep>() : plan.Steps)
         foreach (var output in step.Outputs)
         {
             assignedTools.TryGetValue(output.ItemId, out double retained);

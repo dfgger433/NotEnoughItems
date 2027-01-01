@@ -76,22 +76,18 @@ internal static class NativeCraftBatchSmoke
         bytes[10] = 4;
         Check(Decode(bytes) == null, "Unknown mode flags cannot invoke a craft.");
 
-        var debit = Batch.GetMethod("AcceptsUsedCondition", Static)!;
-        bool Accept(float before, float cost, float after) =>
-            (bool)debit.Invoke(null, [before, cost, after])!;
-        const float grill = .598667562f, baseCost = .001f;
-        Check(Accept(1f, .001f, .999f) && Accept(1f, .01f, .99f) && !Accept(1f, .01f, MathF.BitIncrement(.99f)),
-            "A tool's stored charge may round up to the nearest float, but not to the next higher value.");
-        Check(Accept(grill, baseCost, grill - baseCost - .008333333f) &&
-            Accept(grill, baseCost, grill - baseCost) &&
-            Accept(grill, 0f, grill - .008333333f),
-            "Fast debit validation allows compatible mods to consume extra finite charge while retaining the base recipe cost.");
-        Check(!Accept(grill, baseCost, grill - baseCost + .0001f) &&
-            !Accept(grill, baseCost, grill) &&
-            !Accept(1f, float.Epsilon, 1f) &&
-            !Accept(grill, baseCost, float.NaN) &&
-            !Accept(grill, baseCost, float.PositiveInfinity),
-            "Fast debit validation rejects restored, skipped and non-finite condition changes.");
+        var debit = Batch.GetMethod("Draws", Static)!;
+        (int Uses, float After) Draw(float before, double cost, float gate, int count)
+        {
+            object?[] args = [before, cost, gate, count, null];
+            return ((int)debit.Invoke(null, args)!, (float)args[4]!);
+        }
+        Check(Draw(1f, .001, 0, 7) == (7, .993f) && Draw(1f, .001, 0, 1000) == (1000, 0f) &&
+            Draw(.4f, .2, 0, 3).Uses == 2 && Draw(1f, .2, .6f, 4).Uses == 3,
+            "Apply aggregate wear once per physical copy and respect the pre-draw minimum.");
+        Check(Draw(.2f, .3, .3f, 1).Uses == 0 && Draw(1f, float.Epsilon, 0, 1).Uses == 0 &&
+            Draw(float.NaN, .01, 0, 1).Uses == 0 && Draw(1f, double.PositiveInfinity, 0, 1).Uses == 0,
+            "Two scraps cannot fund one draw; invalid or unrepresentable costs cannot pay for an order.");
     }
 
     internal static void FastLeather()
@@ -118,7 +114,6 @@ internal static class NativeCraftBatchSmoke
 
     internal static void FastWater()
     {
-        var native = Batch.GetMethod("UsesNativeConversion", Static)!.CreateDelegate<Func<global::Recipe, bool>>();
         var drain = Batch.GetMethod("DrainedStack", Static)!.CreateDelegate<Func<List<LiquidStack>, string, float, List<LiquidStack>>>();
         var same = Batch.GetMethod("SameLiquids", Static)!.CreateDelegate<Func<List<LiquidStack>, List<LiquidStack>, bool>>();
         var guard = Plugin.GetType("NotEnoughItems.CraftRecipeCheck", true)!;
@@ -132,30 +127,54 @@ internal static class NativeCraftBatchSmoke
             result = new RecipeResult { id = "water", amount = 1, isLiquid = true, resultCondition = 50 }
         };
         var key = sign(recipe);
-        Check(native(recipe) && matches(recipe, key), "A retained grill and a groundwater draw use one native fill per fast batch.");
+        Check(matches(recipe, key), "The water recipe is validated before any draw.");
         var original = new List<LiquidStack> { new("groundwater", 850), new("oil", 1) };
-        var stack = original;
-        for (int batch = 1; batch <= 5; batch++)
+        var stack = drain(original, "groundwater", 250);
+        Check(original[0].amount == 850 && same(stack, [new("groundwater", 600), new("oil", 1)]) &&
+            drain([new("groundwater", 50)], "groundwater", 50).Count == 0 &&
+            drain([new("water", 50.25f)], "water", 50).Single().amount == .25f,
+            "One draw for all five batches must preserve the rollback snapshot, other liquids and fractional remainders.");
+        foreach (var invalid in new List<LiquidStack>[] { [new("water", 49)], [new("water", 50), new("water", 1)], [new("oil", 50)] })
         {
-            var expected = drain(stack, "groundwater", 50);
-            Check(!same(expected, stack) && !same(expected, [new("groundwater", 850 - 50 * batch)]) &&
-                same(expected, [new("groundwater", 850 - 50 * batch), new("oil", 1)]),
-                "Only the exact groundwater debit is valid; neither a skipped draw nor loss of another liquid is safe.");
-            stack = expected;
+            try { drain(invalid, "water", 50); }
+            catch (Exception e) when (e.GetType().Name == "UnsafeRecipeException") { continue; }
+            throw new InvalidOperationException("Never spend a missing, ambiguous or insufficient stack.");
         }
-        Check(original[0].amount == 850 && stack[0].amount == 600 && drain([new("groundwater", 50)], "groundwater", 50).Count == 0,
-            "Five draws leave the rollback snapshot intact and a final exact draw can empty the bottle.");
         recipe.items[1].minimumCondition = 25;
-        Check(!matches(recipe, key), "A change to the draw during native conversion must abort before commit.");
-        recipe.items[1].minimumCondition = 50;
-        recipe.items[0].destroyItem = true;
-        Check(!native(recipe), "A consumed ingredient cannot take the retained-tool path.");
-        recipe.items[0].destroyItem = false;
-        recipe.result.amount = 2;
-        Check(!native(recipe), "A multi-fill yield still needs direct delivery of all bottles.");
-        recipe.result.amount = 1;
-        recipe.result.isLiquid = false;
-        Check(!native(recipe), "Solid results stay on the direct path.");
+        Check(!matches(recipe, key), "A changed liquid draw must abort before commit.");
+    }
+
+    internal static void FastSettlement()
+    {
+        var type = Plugin.GetType("NotEnoughItems.FastSettlement", true)!;
+        var method = type.GetMethod("Run", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Func<Func<bool>, Func<bool>, Func<bool>, Action, Action, bool> Job() =>
+            method.CreateDelegate<Func<Func<bool>, Func<bool>, Func<bool>, Action, Action, bool>>(Activator.CreateInstance(type)!);
+        foreach (string stop in new[] { "validation", "debit", "delivery", "exception", "success" })
+        {
+            var run = Job();
+            int stock = 5, delivered = 0, attempts = 0, commits = 0, undos = 0;
+            bool Validate() => stop != "validation";
+            bool Spend() { attempts++; stock -= 5; return stop != "debit"; }
+            bool Deliver()
+            {
+                Check(stock == 0 && !Job()(Validate, Spend, () => true, Commit, Undo), "No reentrant order during delivery.");
+                delivered++;
+                if (stop == "exception") throw new InvalidOperationException("factory");
+                if (stop == "delivery") return false;
+                delivered++;
+                return true;
+            }
+            void Commit() => commits++;
+            void Undo() { undos++; stock = 5; delivered = 0; }
+            try { Check(run(Validate, Spend, Deliver, Commit, Undo) == (stop == "success"), "Unexpected acceptance."); }
+            catch (InvalidOperationException e) when (stop == "exception" && e.Message == "factory") { }
+            Check(!run(() => true, Spend, Deliver, Commit, Undo), "Neither a failed nor committed order may be replayed.");
+            Check((stock, delivered, attempts, commits, undos) == (stop switch
+            {
+                "validation" => (5, 0, 0, 0, 0), "success" => (0, 2, 1, 1, 0), _ => (5, 0, 1, 0, 1)
+            }), "No partial debit, duplicate output or cleanup after a failed preflight: " + stop);
+        }
     }
 
     private static void VerifyFastAllocation(Type guard)

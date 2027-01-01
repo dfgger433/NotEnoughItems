@@ -424,7 +424,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal static ConfigEntry<bool> BindFastCraft(ConfigFile config) => config.Bind(
         "NotEnoughItems", "FastCraft", false,
-        "Debug: directly consume ingredients and create outputs after verifying the recipe. Requires compatible NEI on the host.");
+        "Debug: verify and settle the whole offline order from stock, delivering only final products. Together uses host-authorized batches.");
 
     internal static ConfigEntry<bool> BindDebugSpawnMissingMaterials(ConfigFile config) => config.Bind(
         "NotEnoughItems", "DebugSpawnMissingMaterials", false,

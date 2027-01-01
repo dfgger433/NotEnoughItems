@@ -1,2 +1,2 @@
-Fixed single-player fast crafting stopping on recipes such as leather because of rounding differences in bottle fill levels or tool durability. Liquid types, exact amounts and tool costs are still checked.
-修复单机快速制作皮革等配方时，因瓶内液量比例或工具耐久的计算精度差异误报「配方已变更或无法安全核对」的问题。仍严格核对液体种类、扣除量和工具消耗。
+Single-player Fast Mode now lists and verifies all required materials and tools, spends stock once and delivers only final products. Failed delivery rolls back the whole order. Together still uses host-authorized batches.
+单机快速模式改为列出并核对整单原料和工具，一次扣料，只交付最终成品。校验失败不扣料，交付失败撤销整单。Together 联机仍由房主逐批结算。
