@@ -31,8 +31,11 @@ pwsh -File ./scripts/Install.ps1
 发布打包需要带提交历史的 Git 工作区。从源码根目录运行：
 
 ```powershell
-# 写完更新记录后，按变更级别自动升版（patch / minor，或用户要求的 major）、构建、测试并生成 ZIP
+# 默认生成预发布包：小改 patch，大改 minor
 pwsh -File ./scripts/Release.ps1 -Bump patch
+
+# 仅用户明确要求发布正式版时，合并本周期所有预发布
+pwsh -File ./scripts/Release.ps1 -Stable
 
 # 源码不在游戏的 mods/ 目录下时，可指定游戏根目录：
 pwsh -File ./scripts/Release.ps1 -Bump patch -GameRoot 'D:\Games\Casualties Unknown'
@@ -45,11 +48,11 @@ pwsh -File ./scripts/Release.ps1
 
 ### GitHub Actions 自动发布
 
-用户未明确要求暂缓时，**执行者必须直接推送授权范围内的仓库改动（含纯文档），不得要求用户确认推送或发布**。每次升版通过本地发布检查并提交后，立即运行 `pwsh -File ./scripts/Push-NextRelease.ps1`，无需等待实机验收。脚本从远端 `master` 开始找最早待推的升版提交，检查当前版本的公开 Release 和两个附件，再校验目标版本的本地 ZIP 并单独推送。若有积压，先加 `-Preview` 核对目标，再逐版执行。
+**日常自动发布为 Pre-release**，例如 `v1.0.1-dev`，不替换 Latest。只有用户明确要求发布正式版才去掉后缀并设为 Latest。两次小改即使已发 `1.0.1-dev` 和 `1.0.2-dev`，从 `1.0.0` 转正式也只升到 `1.0.1`；本周期含大改则升到 `1.1.0`。已发预发布保留，下一轮跳过用过的标签。
 
-仅完成本地提交或打包，交付仍未完成。每次升版推送后，执行者必须按提交 SHA 跟进 `Release` 工作流。确认运行成功、`v<版本>` 标签指向该提交、正式发布页公开且 ZIP 和 `.zip.sha256` 均已上传、大小非零后，本版才算交付。核验通过后自动继续推送后续提交。中断或失败时，先自行排查，按原提交恢复核验或重跑工作流。只有必须由用户亲自解决的阻塞才请用户处理。详见[推送与发布规则](<AGENTS.md#提交后直接推送与发布>)。
+本地检查通过后，按[提交与发布规则](AGENTS.md)使用 `pwsh -File ./scripts/Push-NextRelease.ps1` 逐版推送（`-Preview` 预览），核对工作流、提交、标签、发布类型和两个附件。正式版提交正文需单独写 `Release-Latest: x.y.z`，改主版本另需 `Release-Major: <完整版本>`，均替换为实际版本。重跑不改变发布类型。
 
-[发布工作流](<.github/workflows/release.yml>)会在推送升版提交到 `master` 后（以及手动运行工作流时）执行 [Release.ps1](<scripts/Release.ps1>)，再通过 [Publish-GitHubRelease.ps1](<scripts/Publish-GitHubRelease.ps1>)创建或更新公开的 GitHub Release。发布直接对外可见，标记为 latest，不设预发布：标签为 `v<版本>`，标题为 `Not Enough Items <版本>`，正文取自 [项目更新记录](<docs/CHANGELOG.md>) 中对应版本的条目，附件为 `dist/NotEnoughItems-<版本>.zip` 与 `.zip.sha256`。同一提交重跑会更新原 Release 和附件；已发布的标签指向其他提交时，工作流会拒绝移动标签，此时应先升版。
+[发布工作流](.github/workflows/release.yml) 在 `master` 的版本源变更时运行，也可在该分支手动重跑升版提交。[发布脚本](scripts/Publish-GitHubRelease.ps1) 使用完整版本生成 `v<版本>`、`Not Enough Items <版本>`、`NotEnoughItems-<版本>.zip` 和 `.zip.sha256`，正文取自[项目更新记录](docs/CHANGELOG.md) 对应章节。重跑不移动已有标签。插件的产品版本保留后缀，Windows 文件版本和 BepInEx 注册版本只用数字。
 
 工作流使用带 `nei-release` 标签的 Windows 自助 Runner，因为编译和回归测试需要本机安装的 Casualties: Unknown 游戏程序集、BepInEx 和 CUCoreLib；这些依赖不在仓库或 GitHub 托管 Runner 中。首次启用时：
 
@@ -59,17 +62,17 @@ pwsh -File ./scripts/Release.ps1
 
 ### 何时升版并补日志
 
-一批改动涉及 `src/` 的代码或构建配置、`resourcepacks/` 或 `assets/` 的贴图与界面资源、`Lang/` 语言文件、项目脚本或 `tests/` 的测试代码时，**提交或交付前只升一次版本号（`a.b.c`）**，即使同批也改了文档：`c`（`patch`）用于修改贴图、修复 Bug、功能小改；`b`（`minor`）只用于新添加功能或功能大改；`a`（`major`）只可由用户明确要求更改。只改 `docs/`、`README.md`、`AGENTS.md` 等纯文档时，不升版，不强制补发布日志，也不必重打发布包。细则见 [AGENTS.md](<AGENTS.md>)。
+源码、构建配置、工作流、资源、语言、脚本或测试变更每批升一次 `x.y.z-dev`。小改升 `z`，大改升 `y` 并重置 `z`，只有用户明确要求更改 `x` 才能用 `-Bump major -AllowMajor`。指定数字版本也默认加 `-dev`。纯文档不升版。
 
 需要升版时：
 
 1. 在 [项目更新记录](<docs/CHANGELOG.md>) 顶部的 `## 未发布` 下写本批变更的中文条目，可按「新增 / 修复 / 打包与文档」分节。
 2. 在 [Nexus 更新记录](<docs/release/nexus/CHANGELOG_NEXUS.md>) 顶部的 `## 未发布` 下分别写 `### English` 和 `### 中文` 条目，并将 [CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 更新为对应的英、中两行纯文本。
-3. 提交前按变更级别运行 `pwsh -File ./scripts/Release.ps1 -Bump <patch|minor|major>`（贴图、Bug 修复与功能小改用 `patch`，新增功能或功能大改用 `minor`，仅用户明确要求时用 `major`），将同步后的版本配置、更新记录和 [Nexus 页面字段](<docs/release/nexus/NEXUS_METADATA.md>) 与本批改动一并提交，按[自动发布流程](<#github-actions-自动发布>)直接推送并核验发布。
+3. 按上面的命令打包，将版本配置、日志和 [Nexus 页面字段](docs/release/nexus/NEXUS_METADATA.md) 与本批改动一并提交。转正式时脚本合并两份 Markdown 中上次正式版之后的条目；若有额外改动，补 `## 未发布` 并给 `-Stable` 加相应 `-Bump`。纯文本两行要概括整个正式版。
 
 `-Bump` 会把两份 `## 未发布` 标题改为新版本号，并同步版本配置和 Nexus 页面字段。发布脚本会在构建前拦截版本倒退、日志缺失或版本不一致，并校验 [CHANGELOG_NEXUS_PLAIN.txt](<docs/release/nexus/CHANGELOG_NEXUS_PLAIN.txt>) 只有英文和中文两行纯文本，不含 Markdown、BBCode、列表符号或引用前缀。
 
-纯文档交付无需运行发布脚本。若手动运行该脚本打包，仍会检查 Git 工作区：有已暂存、未暂存或未忽略的新增文件时，版本必须高于 `HEAD` 的版本；Git 忽略的构建产物不算改动。不带 `-Bump` 可重跑干净的已提交版本，或已升版且日志齐全的当前工作区。
+不带任何升版参数可重跑干净的已提交版本，或已升版且日志齐全的当前工作区。未升版的工作区有改动时，请使用 `Build.ps1` 试编译。
 
 ## Nexus Mods 发布资料
 

@@ -7,7 +7,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Keep the assembly identity stable for existing recipe API consumers. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>$(Version).0</FileVersion>
+    <!-- Windows and BepInEx 5 require numeric versions. Keep the full product version for diagnostics and ZIPs. -->
+    <NumericVersion>$(Version.Replace('-dev', ''))</NumericVersion>
+    <FileVersion>$(NumericVersion).0</FileVersion>
     <Description>Not Enough Items for Casualties: Unknown</Description>
     <GameRoot Condition="'$(GameRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', '..', '..', '..'))</GameRoot>
     <ManagedDir>$(GameRoot)\CasualtiesUnknown_Data\Managed</ManagedDir>
@@ -35,7 +37,7 @@
     <PropertyGroup>
       <PluginVersionSource>$(IntermediateOutputPath)PluginVersion.g.cs</PluginVersionSource>
     </PropertyGroup>
-    <WriteLinesToFile File="$(PluginVersionSource)" Lines="namespace NotEnoughItems { internal static class BuildVersion { internal const string Value = &quot;$(Version)&quot;%3B } }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(PluginVersionSource)" Lines="namespace NotEnoughItems { internal static class BuildVersion { internal const string Value = &quot;$(Version)&quot;%3B internal const string Numeric = &quot;$(NumericVersion)&quot;%3B } }" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
       <Compile Include="$(PluginVersionSource)" />
       <FileWrites Include="$(PluginVersionSource)" />

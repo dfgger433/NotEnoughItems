@@ -1,2 +1,2 @@
-Removed Fast Mode. Orders and bookmarks now always craft in batches and list intermediate products. Normal multiplayer crafting and throttled storage delivery are unchanged. Hosts reject older Fast Mode requests.
-移除快速模式。订单和书签制作统一逐批执行，物料清单重新列出中间品。普通联机制作和限速入容器规则不变，房主不再接受旧版快速制作请求。
+Version 1.0.0 uses recipe batches for orders and bookmarks. Automatic GitHub builds are -dev pre-releases. Latest stays on the stable release with combined notes.
+1.0.0 的订单和书签按配方逐批制作。GitHub 自动构建改为带 -dev 的预发布版，Latest 只用于汇总变更后的正式版。

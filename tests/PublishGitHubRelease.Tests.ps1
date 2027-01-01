@@ -41,7 +41,7 @@ try {
     if ((Get-Content -LiteralPath $prepared.notesFile -Raw) -ne $expectedNotes) {
         throw 'Prepared notes file does not match the release notes.'
     }
-    if (@($prepared.assets).Count -ne 2 -or $prepared.public -ne $true) {
+    if (@($prepared.assets).Count -ne 2 -or $prepared.public -ne $true -or $prepared.prerelease -ne $false -or $prepared.make_latest -cne 'true') {
         throw 'Prepared release must list both assets and be public.'
     }
 
@@ -68,8 +68,11 @@ try {
     & git -C $testRoot init --quiet
     & git -C $testRoot config user.name 'Release Test'
     & git -C $testRoot config user.email 'release-test@example.invalid'
+    Write-FixtureFile $testRoot 'src/Directory.Build.props' '<Project><PropertyGroup><Version>1.2.2</Version></PropertyGroup></Project>'
     & git -C $testRoot add src docs
-    & git -C $testRoot commit --quiet -m 'fixture release'
+    & git -C $testRoot commit --quiet -m 'previous fixture release'
+    Write-FixtureFile $testRoot 'src/Directory.Build.props' '<Project><PropertyGroup><Version>1.2.3</Version></PropertyGroup></Project>'
+    & git -C $testRoot commit --quiet -am 'fixture release' -m 'Release-Latest: 1.2.3'
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the fixture Git commit.' }
     $target = (& git -C $testRoot rev-parse HEAD).Trim()
 
@@ -78,7 +81,7 @@ try {
     $fakeState = @{
         Existing = $false; Payload = $null; Uploads = @(); Calls = [System.Collections.Generic.List[string]]::new()
         Failures = @{}; Delays = [System.Collections.Generic.List[int]]::new(); LoseCreateResponse = $false
-        TagCommit = $target; Uploaded = @{}; LoseUploadResponse = $false
+        TagCommit = $target; Tag = 'v1.2.3'; Latest = 'v1.2.3'; Uploaded = @{}; LoseUploadResponse = $false
     }
     function Start-Sleep([int]$Seconds) {
         $fakeState.Delays.Add($Seconds)
@@ -91,6 +94,7 @@ try {
         $operation = switch -Regex ($joined) {
             '^api repos/.+/git/ref/tags/' { 'tag' }
             '^api repos/.+/releases/tags/' { 'lookup' }
+            '^api repos/.+/releases/latest$' { 'latest' }
             '^api --method POST ' { 'create' }
             '^api --method PATCH ' { 'update' }
             '^release upload ' { 'upload' }
@@ -107,7 +111,8 @@ try {
             }
             return (@{ object = @{ type = 'commit'; sha = $fakeState.TagCommit } } | ConvertTo-Json -Compress)
         }
-        if ($joined -eq 'api repos/example/not-enough-items/releases/tags/v1.2.3') {
+        if ($operation -eq 'latest') { return (@{ tag_name = $fakeState.Latest } | ConvertTo-Json -Compress) }
+        if ($joined -eq "api repos/example/not-enough-items/releases/tags/$($fakeState.Tag)") {
             if ($fakeState.Existing) {
                 if ($fakeState.LoseCreateResponse -and $fakeState.Payload) {
                     return (@{ id = 77; tag_name = 'v1.2.3' } | ConvertTo-Json -Compress)
@@ -143,7 +148,7 @@ try {
         }
         if ($joined -eq 'api repos/example/not-enough-items/releases/77') {
             $state = @{
-                id = 77; tag_name = 'v1.2.3'; name = $fakeState.Payload.name; draft = $fakeState.Payload.draft
+                id = 77; tag_name = $fakeState.Tag; name = $fakeState.Payload.name; draft = $fakeState.Payload.draft
                 prerelease = $fakeState.Payload.prerelease; body = $fakeState.Payload.body; html_url = 'https://example.invalid/release'
                 assets = @($fakeState.Uploaded.Values)
             }
@@ -170,7 +175,7 @@ try {
     if ($fakeState.Payload.PSObject.Properties.Name -contains 'tag_name') {
         throw 'Updating an existing release must not try to recreate its tag.'
     }
-    if ($fakeState.Payload.draft -or -not $fakeState.Payload.make_latest -or -not ($fakeState.Calls -match '^api --method PATCH ')) {
+    if ($fakeState.Payload.draft -or $fakeState.Payload.prerelease -ne $false -or $fakeState.Payload.make_latest -cne 'true' -or -not ($fakeState.Calls -match '^api --method PATCH ')) {
         throw 'Existing releases must be updated in place, made public and marked latest.'
     }
     if ($fakeState.Calls -match '^release upload ') { throw 'An intact upload must not be replaced on rerun.' }
@@ -251,6 +256,52 @@ try {
     }
     if ($fakeState.Delays.Count -ne 0 -or @($fakeState.Calls -match '^api repos/.+/releases/tags/').Count -ne 1) { throw 'HTTP 401 must fail without retries.' }
     Write-Output 'PASS network retry, remote tag guarding, and recovery after lost create/upload responses'
+
+    $fakeState.Latest = 'v1.2.4'
+    $fakeState.Calls.Clear()
+    try {
+        & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+        throw 'Stale release was allowed to replace Latest.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'newer Latest' -or $fakeState.Calls -match '--method|release upload') { throw }
+    }
+    $fakeState.Latest = 'v1.2.3'
+    $fakeState.Existing = $false
+    $fakeState.Uploaded.Clear()
+    $fakeState.Tag = 'v1.2.4-dev'
+    Write-FixtureFile $testRoot 'src/Directory.Build.props' '<Project><PropertyGroup><Version>1.2.4-dev</Version></PropertyGroup></Project>'
+    Write-FixtureFile $testRoot 'docs/CHANGELOG.md' "## 1.2.4-dev`n`n- Preview change.`n`n## 1.2.3`n`n- Stable change.`n"
+    $devZip = 'NotEnoughItems-1.2.4-dev.zip'
+    Copy-Item -LiteralPath $zip -Destination (Join-Path $testRoot "dist/$devZip")
+    Write-FixtureFile $testRoot "dist/$devZip.sha256" "$((Get-FileHash -LiteralPath $zip).Hash)  $devZip"
+    & git -C $testRoot commit --quiet -am 'development build'
+    $fakeState.TagCommit = (& git -C $testRoot rev-parse HEAD).Trim()
+    foreach ($method in 'POST', 'PATCH') {
+        $fakeState.Calls.Clear()
+        & $publishScript -ProjectRoot $testRoot -Target $fakeState.TagCommit -OutputDirectory $fixtureOutput | Out-Null
+        $payload = $fakeState.Payload
+        if (!($fakeState.Calls -match "^api --method $method ") -or $payload.prerelease -ne $true -or $payload.make_latest -cne 'false' -or
+            $payload.draft -ne $false -or $payload.name -cne 'Not Enough Items 1.2.4-dev' -or $payload.body.Trim() -cne '- Preview change.' -or
+            !$fakeState.Uploaded.ContainsKey($devZip) -or !$fakeState.Uploaded.ContainsKey("$devZip.sha256")) {
+            throw "Invalid Pre-release $method request."
+        }
+    }
+    Write-Output 'PASS development create and update preserve Pre-release, assets and notes'
+
+    Write-FixtureFile $testRoot 'src/Directory.Build.props' '<Project><PropertyGroup><Version>1.2.4</Version></PropertyGroup></Project>'
+    Write-FixtureFile $testRoot 'docs/CHANGELOG.md' "## 1.2.4`n`n- Unapproved release.`n"
+    $stableZip = 'NotEnoughItems-1.2.4.zip'
+    Copy-Item -LiteralPath $zip -Destination (Join-Path $testRoot "dist/$stableZip")
+    Write-FixtureFile $testRoot "dist/$stableZip.sha256" "$((Get-FileHash -LiteralPath $zip).Hash)  $stableZip"
+    & git -C $testRoot commit --quiet -am 'missing release authorization'
+    $fakeState.Calls.Clear()
+    try {
+        & $publishScript -ProjectRoot $testRoot -Target (& git -C $testRoot rev-parse HEAD) -OutputDirectory $fixtureOutput | Out-Null
+        throw 'An unapproved stable release was accepted.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Release-Latest:' -or $fakeState.Calls.Count) { throw }
+    }
+    Write-Output 'PASS stable publication requires explicit intent before any API call'
     $fixtureSucceeded = $true
 } finally {
     $env:GH_TOKEN = $savedToken

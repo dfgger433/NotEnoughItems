@@ -6,8 +6,8 @@ Prepares the current version's GitHub Release and publishes it as a public relea
 .DESCRIPTION
 Reads the version from src/Directory.Build.props and the release notes from
 docs/CHANGELOG.md, validates the built ZIP and its checksum, then creates or
-updates the GitHub Release through the GitHub CLI. The release is always public
-and marked latest. Use -PrepareOnly to validate and inspect the release payload
+updates a public Pre-release (-dev) or explicitly requested Latest release.
+Use -PrepareOnly to validate and inspect the release payload
 without contacting GitHub.
 #>
 [CmdletBinding()]
@@ -20,6 +20,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ReleaseVersion.ps1')
 $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 
 function Get-ProjectVersion {
@@ -27,12 +28,7 @@ function Get-ProjectVersion {
     if (-not (Test-Path -LiteralPath $propsPath -PathType Leaf)) {
         throw "Version source not found: $propsPath"
     }
-    [xml]$props = Get-Content -LiteralPath $propsPath -Raw
-    $version = [string]$props.Project.PropertyGroup.Version
-    if ($version -notmatch '^\d+\.\d+\.\d+$') {
-        throw "Invalid <Version> '$version' in $propsPath. Expected MAJOR.MINOR.PATCH."
-    }
-    return $version
+    return Get-ReleaseVersion (Get-Content -LiteralPath $propsPath -Raw)
 }
 
 function Get-ReleaseNotes([string]$version) {
@@ -167,6 +163,8 @@ function Test-UploadedAsset($Release, [string]$Name, [long]$Size, [string]$Diges
 }
 
 $version = Get-ProjectVersion
+$prerelease = $version.EndsWith('-dev')
+$makeLatest = if ($prerelease) { 'false' } else { 'true' }
 $tag = "v$version"
 $title = "Not Enough Items $version"
 $notes = Get-ReleaseNotes $version
@@ -190,6 +188,8 @@ $summary = [ordered]@{
     target     = $Target
     repository = $Repository
     public     = $true
+    prerelease = $prerelease
+    make_latest = $makeLatest
 }
 if ($PrepareOnly) {
     Write-Output ($summary | ConvertTo-Json -Depth 6)
@@ -204,22 +204,44 @@ if ($LASTEXITCODE -ne 0 -or $checkout -ne $Target) {
     throw "The release checkout does not match the target commit $Target."
 }
 
+$parentProps = (& git -C $ProjectRoot show 'HEAD^:src/Directory.Build.props') -join "`n"
+if ($LASTEXITCODE -ne 0) { throw 'Release verification requires the parent commit.' }
+$previous = Get-ReleaseVersion $parentProps
+$message = & git -C $ProjectRoot show -s --format=%B HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read release intent.' }
+Assert-ReleaseIntent $previous $version $message
+$parentLog = (& git -C $ProjectRoot show 'HEAD^:docs/CHANGELOG.md') -join "`n"
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read previous release history.' }
+Assert-ReleaseStep $previous $version (Get-StableBaseline $previous $parentLog)
+
 Assert-RemoteTag -AllowMissing
+if (!$prerelease) {
+    # A rerun of an older stable commit must not roll back Latest.
+    $latestJson = Invoke-PublishCommand -FailureMessage 'Could not read Latest' `
+        -Arguments @('api', "repos/$Repository/releases/latest") -AllowNotFound
+    if ($latestJson) {
+        $latestTag = ($latestJson | ConvertFrom-Json).tag_name
+        if ((Get-ReleaseNumber ($latestTag -creplace '^v', '')) -gt (Get-ReleaseNumber $version)) {
+            throw "Refusing to replace newer Latest $latestTag with $tag."
+        }
+    }
+}
 $existing = Get-ExistingReleaseJson $Repository $tag
 if ($null -ne $existing) { $existing = ConvertFrom-Json -InputObject $existing }
 $payloadPath = Join-Path $OutputDirectory 'release-payload.json'
-
+$payload = [ordered]@{
+    name        = $title
+    body        = $notes
+    draft       = $false
+    prerelease  = $prerelease
+    make_latest = $makeLatest
+}
 if ($null -eq $existing) {
-    $payload = [ordered]@{
-        tag_name         = $tag
-        target_commitish = $Target
-        name             = $title
-        body             = $notes
-        draft            = $false
-        prerelease       = $false
-        make_latest      = 'true'
-    }
-    $payload | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $payloadPath -Encoding utf8NoBOM -NoNewline
+    $payload.tag_name = $tag
+    $payload.target_commitish = $Target
+}
+$payload | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $payloadPath -Encoding utf8NoBOM -NoNewline
+if ($null -eq $existing) {
     $createdOutput = Invoke-PublishCommand -FailureMessage "Could not create the public GitHub Release $tag" `
         -Arguments @('api', '--method', 'POST', "repos/$Repository/releases", '--input', $payloadPath) `
         -CheckBeforeRetry {
@@ -231,14 +253,6 @@ if ($null -eq $existing) {
 } else {
     Assert-RemoteTag
     $release = $existing
-    $payload = [ordered]@{
-        name        = $title
-        body        = $notes
-        draft       = $false
-        prerelease  = $false
-        make_latest = 'true'
-    }
-    $payload | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $payloadPath -Encoding utf8NoBOM -NoNewline
     $release = Invoke-PublishCommand -FailureMessage "Could not update the public GitHub Release $tag" `
         -Arguments @('api', '--method', 'PATCH', "repos/$Repository/releases/$($release.id)", '--input', $payloadPath) |
         ConvertFrom-Json
@@ -267,8 +281,12 @@ foreach ($asset in $expectedAssets) {
 }
 
 $published = Get-ReleaseById
-if ($published.tag_name -ne $tag -or $published.name -ne $title -or $published.draft -ne $false -or $published.prerelease -ne $false) {
-    throw "GitHub Release $tag was not saved as the expected public, non-prerelease release."
+if ($published.tag_name -cne $tag -or $published.name -cne $title -or $published.draft -ne $false -or $published.prerelease -ne $prerelease) {
+    throw "GitHub Release $tag was not saved as public with prerelease=$prerelease."
+}
+if (!$prerelease) {
+    $latest = Invoke-PublishCommand -FailureMessage 'Could not verify Latest' -Arguments @('api', "repos/$Repository/releases/latest") | ConvertFrom-Json
+    if ($latest.tag_name -cne $tag) { throw "GitHub did not mark $tag as Latest." }
 }
 if ((([string]$published.body).TrimEnd()) -ne $notes.TrimEnd()) {
     throw "GitHub Release $tag does not contain the expected release notes from docs/CHANGELOG.md."

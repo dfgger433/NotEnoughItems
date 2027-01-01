@@ -6,10 +6,6 @@ on:
       - master
     paths:
       - src/Directory.Build.props
-      - .github/workflows/release.yml
-      - scripts/Release.ps1
-      - scripts/Publish-GitHubRelease.ps1
-      - tests/PublishGitHubRelease.Tests.ps1
   workflow_dispatch:
 
 permissions:
@@ -21,7 +17,8 @@ concurrency:
 
 jobs:
   publish-release:
-    name: Build and publish public GitHub Release
+    name: Build and publish Pre-release or explicitly requested Latest
+    if: github.ref == 'refs/heads/master'
     # The plugin references proprietary game assemblies and local BepInEx/CUCoreLib.
     # GitHub-hosted runners do not contain them; use a Windows runner with the game installed.
     runs-on: [self-hosted, windows, x64, nei-release]
@@ -32,14 +29,14 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Retry checkout after an initial failure
         if: steps.release-checkout.outcome == 'failure'
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Build, test and package
@@ -54,10 +51,11 @@ jobs:
           }
           & "$env:GITHUB_WORKSPACE/scripts/Release.ps1" @releaseParameters
 
-      - name: Test the release publisher
+      - name: Test version transitions and both release channels
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/tests/ReleaseVersion.Tests.ps1"
           & "$env:GITHUB_WORKSPACE/tests/PublishGitHubRelease.Tests.ps1"
 
       - name: Create or update the public release

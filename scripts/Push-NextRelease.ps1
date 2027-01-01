@@ -3,6 +3,7 @@
 param([switch]$Preview)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ReleaseVersion.ps1')
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $propsPath = 'src/Directory.Build.props'
 
@@ -14,9 +15,7 @@ function Invoke-ReleaseGit([string[]]$GitArguments) {
 
 function Get-VersionAt([string]$Commit) {
     [xml]$props = (Invoke-ReleaseGit @('show', "${Commit}:$propsPath")) -join "`n"
-    $version = [string]$props.Project.PropertyGroup.Version
-    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version at $Commit." }
-    return $version
+    return Get-ReleaseVersion $props
 }
 
 if ((Invoke-ReleaseGit @('branch', '--show-current')) -cne 'master' -or
@@ -36,7 +35,9 @@ $target = $null
 foreach ($commit in (Invoke-ReleaseGit @('rev-list', '--first-parent', '--reverse', "$remoteHead..$head"))) {
     $version = Get-VersionAt $commit
     if ($version -ne $remoteVersion) {
-        if ([version]$version -le [version]$remoteVersion) { throw "Version goes backwards at $commit." }
+        $log = (Invoke-ReleaseGit @('show', "${remoteHead}:docs/CHANGELOG.md")) -join "`n"
+        Assert-ReleaseStep $remoteVersion $version (Get-StableBaseline $remoteVersion $log)
+        Assert-ReleaseIntent $remoteVersion $version (Invoke-ReleaseGit @('show', '-s', '--format=%B', $commit))
         $target = $commit
         break
     }
@@ -69,7 +70,7 @@ if ((Get-VersionAt $tagCommit) -ne $remoteVersion) { throw "The current release 
 $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$tag" -TimeoutSec 20
 $requiredAssets = @("NotEnoughItems-$remoteVersion.zip", "NotEnoughItems-$remoteVersion.zip.sha256")
 $uploadedAssets = @($release.assets | Where-Object { $_.state -eq 'uploaded' -and $_.size -gt 0 } | ForEach-Object { $_.name })
-if ($release.tag_name -cne $tag -or $release.draft -or $release.prerelease -or
+if ($release.tag_name -cne $tag -or $release.draft -ne $false -or $release.prerelease -ne $remoteVersion.EndsWith('-dev') -or
     ($requiredAssets | Where-Object { $_ -cnotin $uploadedAssets })) {
     throw "Wait for the public release $tag and both attachments before pushing $version."
 }

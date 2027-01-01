@@ -4,6 +4,20 @@
 
 ---
 
+## 1.0.0
+
+### English
+
+- Version 1.0.0 uses recipe batches for orders and bookmarks and lists intermediate products. The old debug Fast Mode setting has no effect.
+- Automatic GitHub builds now carry the -dev suffix and are marked Pre-release. Latest stays on the stable release, with changes collected in one set of notes for each new stable version.
+
+### 中文
+
+- 进入 1.0.0。订单和书签按配方逐批制作并列出中间品，旧的调试快速模式不再生效。
+- GitHub 自动构建统一带 -dev 后缀并标为 Pre-release。Latest 保留给正式版，每次正式发布会汇总上一正式版以来的改动。
+
+---
+
 ## 0.23.0
 
 ### English

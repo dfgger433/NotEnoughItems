@@ -14,7 +14,7 @@ using UnityEngine.UI;
 namespace NotEnoughItems;
 
 /// <summary>BepInEx entry point for the Casualties: Unknown NEI port.</summary>
-[BepInPlugin(Guid, "Not Enough Items", BuildVersion.Value)]
+[BepInPlugin(Guid, "Not Enough Items", BuildVersion.Numeric)]
 [BepInDependency("net.cucorelib", "1.1")]
 [BepInDependency(GameSurface.TerminalGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(ExtraNeedsContent.Guid, BepInDependency.DependencyFlags.SoftDependency)]

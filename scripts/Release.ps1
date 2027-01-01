@@ -1,11 +1,13 @@
 #Requires -Version 7.0
 param(
     [string]$GameRoot,
-    # New version (MAJOR.MINOR.PATCH) or major/minor/patch. Bumps the release metadata before building.
-    [string]$Bump
+    [string]$Bump,
+    [switch]$Stable,
+    [switch]$AllowMajor
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ReleaseVersion.ps1')
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $propsRelativePath = 'src/Directory.Build.props'
 $propsPath = Join-Path $projectRoot $propsRelativePath
@@ -20,15 +22,6 @@ $changelogs = @(
 $unreleasedTitle = '未发布'
 $releaseHeadingPattern = '(?m)^##[ \t]+(?<title>[^\r\n]+?)[ \t]*\r?$'
 $changelogBulletPattern = '(?m)^[ \t]*[-*+][ \t]+\S'
-
-function Get-ReleaseVersion([string]$text, [string]$source) {
-    [xml]$props = $text
-    $version = [string]$props.Project.PropertyGroup.Version
-    if ($version -notmatch '^\d+\.\d+\.\d+$') {
-        throw "Invalid <Version> '$version' in $source. Expected MAJOR.MINOR.PATCH."
-    }
-    return $version
-}
 
 function Invoke-ReleaseGit([string[]]$arguments) {
     $result = & git -C $projectRoot @arguments
@@ -46,13 +39,15 @@ function Assert-WorkspaceVersion([string]$version) {
         throw 'The project must be at the root of its Git checkout to verify the release version.'
     }
     $committedProps = (Invoke-ReleaseGit @('show', "HEAD:$propsRelativePath")) -join "`n"
-    $headVersion = Get-ReleaseVersion $committedProps "Git HEAD:$propsRelativePath"
-    if ([version]$version -lt [version]$headVersion) {
-        throw "Release version $version is lower than Git HEAD version $headVersion."
+    $headVersion = Get-ReleaseVersion $committedProps
+    if ($version -cne $headVersion) {
+        $log = (Invoke-ReleaseGit @('show', 'HEAD:docs/CHANGELOG.md')) -join "`n"
+        Assert-ReleaseStep $headVersion $version (Get-StableBaseline $headVersion $log)
+        return
     }
     # Porcelain status includes staged, unstaged, and non-ignored untracked files.
     $changes = Invoke-ReleaseGit @('status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none')
-    if ($changes -and [version]$version -eq [version]$headVersion) {
+    if ($changes) {
         throw "The Git working tree has changes, but the release version is still $headVersion (Git HEAD). Update both changelogs and run Release.ps1 -Bump patch (or use a higher version); do not commit the changes at the old version."
     }
 }
@@ -74,7 +69,7 @@ function Assert-PlainNexusChangelog([string]$version) {
 
 function Assert-ChangelogSection($entry, [string]$text, [string[]]$allowedTitles) {
     $headings = [regex]::Matches($text, $releaseHeadingPattern)
-    if ($headings.Count -eq 0 -or $headings[0].Groups['title'].Value -notin $allowedTitles) {
+    if ($headings.Count -eq 0 -or $headings[0].Groups['title'].Value -cnotin $allowedTitles) {
         $expected = ($allowedTitles | ForEach-Object { "'## $_'" }) -join ' or '
         throw "$($entry.Label): the first release heading must be $expected. Write this change's entries before packaging."
     }
@@ -101,31 +96,42 @@ function Assert-ChangelogSection($entry, [string]$text, [string[]]$allowedTitles
     }
 }
 
-function Resolve-NewVersion([string]$requested, [string]$current) {
-    if ($requested -match '^\d+\.\d+\.\d+$') {
-        return $requested
+function Resolve-NewVersion([string]$requested, [string]$current, [version]$baseline, [string]$log) {
+    $from = Get-ReleaseNumber $current
+    $base = if ($Stable) { $baseline } else { $from }
+    if (!$requested) {
+        if (!$current.EndsWith('-dev')) { throw 'No development changes to promote. Specify -Bump for new changes.' }
+        $requested = 'patch'
     }
-    if ($requested -notin @('major', 'minor', 'patch')) {
-        throw "Invalid -Bump '$requested'. Use MAJOR.MINOR.PATCH or major/minor/patch."
+    if ($Stable -and $requested -in 'patch','minor') {
+        if ($from.Major -gt $base.Major) { $requested = 'major' }
+        elseif ($from.Minor -gt $base.Minor) { $requested = 'minor' }
     }
+    $number = switch ($requested) {
+        'major' { [version]::new(($base.Major + 1), 0, 0) }
+        'minor' { [version]::new($base.Major, ($base.Minor + 1), 0) }
+        'patch' { [version]::new($base.Major, $base.Minor, ($base.Build + 1)) }
+        default {
+            if ($Stable -and $requested.EndsWith('-dev')) { throw 'A stable version cannot end in -dev.' }
+            Get-ReleaseNumber $requested
+        }
+    }
+    if ($number.Major -ne $base.Major -and !$AllowMajor) { throw 'Changing x requires user approval and -AllowMajor.' }
+    if ($Stable) { return $number.ToString() }
 
-    $parts = @($current.Split('.') | ForEach-Object { [int]$_ })
-    switch ($requested) {
-        'major' { $parts[0]++; $parts[1] = 0; $parts[2] = 0 }
-        'minor' { $parts[1]++; $parts[2] = 0 }
-        'patch' { $parts[2]++ }
+    # Prior cycles may have consumed this preview tag. Never reuse one.
+    $used = [regex]::Matches($log, '(?m)^##[ \t]+(\S+-dev)[ \t]*\r?$') | ForEach-Object { $_.Groups[1].Value }
+    while ("$number-dev" -cin $used -and $requested -in 'patch','minor','major') {
+        $number = [version]::new($number.Major, $number.Minor, ($number.Build + 1))
     }
-    return ($parts -join '.')
+    return "$number-dev"
 }
 
 # Read-only checks run before any file is rewritten, so a failed preflight leaves the tree untouched.
 function Assert-BumpInputs([string]$current, [string]$next) {
     Assert-PlainNexusChangelog $current
-    if ([version]$next -le [version]$current) {
-        throw "New version $next is not greater than the current version $current."
-    }
     foreach ($entry in $changelogs) {
-        Assert-ChangelogSection $entry (Get-Content -LiteralPath $entry.Path -Raw) @($unreleasedTitle, $next)
+        Assert-ChangelogSection $entry $entry.Text @($unreleasedTitle, $next)
     }
     $metadata = Get-Content -LiteralPath $nexusMetadataPath -Raw
     $props = Get-Content -LiteralPath $propsPath -Raw
@@ -150,14 +156,38 @@ function Assert-BumpInputs([string]$current, [string]$next) {
     }
 }
 
-function Set-ChangelogVersion([string]$path, [string]$next) {
-    $text = Get-Content -LiteralPath $path -Raw
-    $title = [regex]::Match($text, $releaseHeadingPattern).Groups['title']
-    if ($title.Value -eq $unreleasedTitle) {
-        # Swap only the heading text so the file's existing line endings are preserved.
-        $updated = $text.Remove($title.Index, $title.Length).Insert($title.Index, $next)
-        Set-Content -LiteralPath $path -Value $updated -Encoding utf8 -NoNewline
+function Merge-DevelopmentNotes($entry, [string]$current, [version]$baseline) {
+    $text = $entry.Text
+    $headings = [regex]::Matches($text, $releaseHeadingPattern)
+    $start = $headings[0].Index
+    $offset = if ($headings[0].Groups['title'].Value -eq $unreleasedTitle) { 1 } else { 0 }
+    if ($headings[$offset].Groups['title'].Value -cne $current) { throw "Missing $current in $($entry.Label)." }
+    $groups = [ordered]@{}
+    $entry.Titles = @()
+    for ($i = 0; $i -lt $headings.Count; $i++) {
+        $title = $headings[$i].Groups['title'].Value
+        if ($title -ceq $baseline.ToString()) { break }
+        if ($i -ge $offset -and !$title.EndsWith('-dev')) { throw "Unexpected heading $title in $($entry.Label)." }
+        $entry.Titles += $title
+        if ($i + 1 -ge $headings.Count) { throw "Missing $baseline in $($entry.Label)." }
+        $section = $text.Substring($headings[$i].Index, $headings[$i+1].Index - $headings[$i].Index)
+        Assert-ChangelogSection $entry $section @($title)
+        $body = ($section.Substring($headings[$i].Length).Trim() -replace '\s*\n---$', '').Trim()
+        if (!$entry.Languages.Count) { $groups['project'] += @($body); continue }
+        foreach ($language in $entry.Languages) {
+            $pattern = '(?ms)^###[ \t]+{0}[ \t]*\r?\n(.*?)(?=^###[ \t]+|\z)' -f $language
+            $groups[$language] += @([regex]::Match($body, $pattern).Groups[1].Value.Trim())
+        }
     }
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $blocks = @("## $unreleasedTitle")
+    foreach ($key in $groups.Keys) {
+        if ($entry.Languages.Count) { $blocks += "### $key" }
+        $blocks += $groups[$key] -join $nl
+    }
+    if ($entry.Languages.Count) { $blocks += '---' }
+    # Preserve published history; only the new stable section is aggregated.
+    $entry.Text = $text.Substring(0, $start) + ($blocks -join "$nl$nl") + "$nl$nl" + $text.Substring($headings[$offset].Index)
 }
 
 function Set-NexusMetadataVersion([string]$current, [string]$next) {
@@ -204,14 +234,29 @@ function Assert-ReleaseMetadata([string]$version) {
     Write-Output "Release metadata: $version (changelogs, version config and Nexus fields agree)"
 }
 
-$current = Get-ReleaseVersion (Get-Content -LiteralPath $propsPath -Raw) $propsRelativePath
-$next = if ($Bump) { Resolve-NewVersion $Bump $current } else { $current }
+$current = Get-ReleaseVersion (Get-Content -LiteralPath $propsPath -Raw)
+$next = $current
+if ($Bump -or $Stable) {
+    foreach ($entry in $changelogs) { $entry.Text = Get-Content -LiteralPath $entry.Path -Raw }
+    $log = (Invoke-ReleaseGit @('show', 'HEAD:docs/CHANGELOG.md')) -join "`n"
+    $baseline = Get-StableBaseline $current $log
+    $next = Resolve-NewVersion $Bump $current $baseline $log
+    Assert-ReleaseStep $current $next $baseline
+    if ($Stable -and $current.EndsWith('-dev')) {
+        foreach ($entry in $changelogs) { Merge-DevelopmentNotes $entry $current $baseline }
+        if (($changelogs[0].Titles -join ',') -cne ($changelogs[1].Titles -join ',')) {
+            throw 'The project and Nexus development histories differ.'
+        }
+    }
+    Assert-BumpInputs $current $next
+}
 Assert-WorkspaceVersion $next
 
-if ($next -ne $current) {
-    Assert-BumpInputs $current $next
+if ($next -cne $current) {
     foreach ($entry in $changelogs) {
-        Set-ChangelogVersion $entry.Path $next
+        $title = [regex]::Match($entry.Text, $releaseHeadingPattern).Groups['title']
+        $updated = $entry.Text.Remove($title.Index, $title.Length).Insert($title.Index, $next)
+        Set-Content -LiteralPath $entry.Path -Value $updated -Encoding utf8 -NoNewline
     }
     Set-NexusMetadataVersion $current $next
     Set-SourceVersion $current $next
