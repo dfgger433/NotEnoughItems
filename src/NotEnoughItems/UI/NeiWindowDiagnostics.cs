@@ -27,6 +27,7 @@ internal sealed partial class NeiWindow
     {
         if (!_debugSnapshotRequested || !NeiDiagnostics.Enabled) return;
         bool complete = NeiDiagnostics.TryCapture("window.context", DescribeDebugContext);
+        if (complete) complete = NeiDiagnostics.Dump("api.snapshot", NeiApi.Describe(), rowLimit: 4096);
         if (complete) complete = NeiDiagnostics.Dump("bookmarks.entries", BookmarkRows(), rowLimit: 4096);
         if (complete) complete = NeiDiagnostics.Dump("bookmarks.pages", BookmarkPageRows(), rowLimit: 4096);
         if (complete) complete = NeiDiagnostics.Dump("bookmarks.favorites", BookmarkFavoriteRows(), rowLimit: 4096);

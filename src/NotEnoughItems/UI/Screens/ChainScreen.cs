@@ -27,7 +27,7 @@ internal sealed partial class NeiWindow
 
     private readonly Dictionary<string, (BookmarkChainBalanceResult Plan, BookmarkChainStatus Status, Dictionary<BookmarkBook.Entry, BookmarkChainBalanceStep> Steps)> _bookmarkBalance = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BookmarkChainBalanceEntry[]> _chainEntries = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Recipe> _bookmarkRecipes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Recipe?> _bookmarkRecipes = new(StringComparer.Ordinal);
     private int _bookmarkRecipeRevision = -1;
 
     private readonly struct ChainTipCell(BookmarkChainBalanceAmount amount, Color? tint,
@@ -105,7 +105,12 @@ internal sealed partial class NeiWindow
         {
             _bookmarkRecipeRevision = _catalog.Revision;
             _bookmarkRecipes.Clear();
-            foreach (var recipe in _catalog.Recipes) _bookmarkRecipes.TryAdd(RecipeKey(recipe), recipe);
+            // A batch owner need not equal Recipe.Source. Never resolve an ambiguous saved key by load order.
+            foreach (var recipe in _catalog.Recipes)
+            {
+                string recipeKey = RecipeKey(recipe);
+                if (!_bookmarkRecipes.TryAdd(recipeKey, recipe)) _bookmarkRecipes[recipeKey] = null;
+            }
         }
         return _bookmarkRecipes.TryGetValue(key, out var found) ? found : null;
     }
@@ -555,21 +560,40 @@ internal sealed partial class NeiWindow
 
     private void SetBookmarkVariant(BookmarkBook.Entry entry, int slot, RecipeIngredient ingredient, string? selection)
     {
-        if (!_book.SetVariant(entry, slot, selection)) return;
-        // Loose bookmarks only share choices when the page's default lane is a chain.
-        if (selection != null && (entry.Group.Length > 0 || _book.IsChainEnabled(entry.Page, entry.Group)))
-            SyncGroupVariants(entry, slot, ingredient, selection);
-        SaveBookmarks();
+        if (ApplyBookmarkVariant(_book, entry, slot, ingredient, selection)) SaveBookmarks();
     }
 
-    private void SyncGroupVariants(BookmarkBook.Entry source, int slot, RecipeIngredient ingredient, string selection)
+    internal string? EditApiVariant(BookmarkBook book, BookmarkBook.Entry row, int index, string? itemId)
+    {
+        if (index < 0 || row.IsRequirement && index != 0 ||
+            !TryBookmarkRequirement(row, row.IsRequirement ? -1 : index, out int slot, out var ingredient)) return "invalid_slot";
+        if (itemId != null)
+        {
+            if (!_catalog.TryGetItem(itemId, out var item) || !SameId(item.BrowseId, itemId) || !ingredient.Matches(item))
+                return "invalid_variant";
+            itemId = item.BrowseId;
+        }
+        if (row.Variant(slot) == itemId) return "unchanged";
+        return ApplyBookmarkVariant(book, row, slot, ingredient, itemId) ? null : "limit";
+    }
+
+    private bool ApplyBookmarkVariant(BookmarkBook book, BookmarkBook.Entry entry, int slot, RecipeIngredient ingredient, string? selection)
+    {
+        if (!book.SetVariant(entry, slot, selection)) return false;
+        // Loose bookmarks only share choices when the page's default lane is a chain.
+        if (selection != null && (entry.Group.Length > 0 || book.IsChainEnabled(entry.Page, entry.Group)))
+            SyncGroupVariants(book, entry, slot, ingredient, selection);
+        return true;
+    }
+
+    private void SyncGroupVariants(BookmarkBook book, BookmarkBook.Entry source, int slot, RecipeIngredient ingredient, string selection)
     {
         var ids = _catalog.GetMatchingItems(ingredient).Select(item => item.BrowseId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (ids.Count < 2 || !ids.Contains(selection)) return;
 
         // Compare eligible types, not the displayed preview, stock, or property label.
         EnsureDiagramRevision();
-        foreach (var entry in _book.Page(source.Page))
+        foreach (var entry in book.Page(source.Page))
         {
             if (entry.Group != source.Group) continue;
             if (entry.IsRequirement && entry != source && TryBookmarkRequirement(entry, -1, out _, out var requirement))
@@ -586,7 +610,7 @@ internal sealed partial class NeiWindow
         void Sync(BookmarkBook.Entry entry, int index, IReadOnlyList<CatalogItem> candidates)
         {
             if (ids.SetEquals(candidates.Select(item => item.BrowseId)))
-                _book.SetVariant(entry, index, selection);
+                book.SetVariant(entry, index, selection);
         }
     }
 

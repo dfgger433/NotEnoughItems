@@ -108,7 +108,8 @@ internal sealed partial class NeiWindow
         IReadOnlyList<OrderPatternRow> Query(string search) => _patternQuery.GetRows(_catalog, _orderPatterns.Patterns, _orderStock,
             search, sort, descending, pinyin, NativeTooltip.SourceName, _descriptionIndex.Get,
             ruleSort, ruleSort != null ? _catalog.BrowseItems : null,
-            _managedPattern != null ? OrderPatternView.Management : _orderPatternView);
+            _managedPattern != null ? OrderPatternView.Management : _orderPatternView,
+            SearchApi.Revision, static query => SearchApi.Capture(SearchScope.Patterns, query));
 
         var rows = Query(_patternSearch);
         if (_patternToReveal is not { } id) return rows;

@@ -80,7 +80,7 @@ internal sealed partial class NeiWindow
     private bool CatalogSidebarHit(Vector2 pointer)
     {
         if (!_right.Contains(pointer) && !_catalogControls.Contains(pointer)) return false;
-        if (_catalogFilterDirty || EffectiveCatalogSort != _sortedBrowseMode || RuleProfileChanged()) ApplyFilter();
+        if (CatalogFilterDirty) ApplyFilter();
         int historyCount = 0;
         Rect history = _catalogLayout.History;
         if (history.height > 0f && _recent.Count > 0)
@@ -157,8 +157,7 @@ internal sealed partial class NeiWindow
         var value = DrawSearchInput(rect, _query, L("catalog.search_placeholder"), CatalogSearchControl);
         if (value != _query)
         {
-            _query = value;
-            _page = 0;
+            SetSearchQuery(SearchScope.Catalog, value);
             ApplyFilter();
         }
         if (rect.Contains(Event.current.mousePosition) && GUI.GetNameOfFocusedControl() != CatalogSearchControl)
@@ -176,7 +175,7 @@ internal sealed partial class NeiWindow
             _focusSearch = controlName;
             e.Use();
         }
-        string next = NeiSkin.TextField(rect, value, controlName, 160, terminalUnit);
+        string next = NeiSkin.TextField(rect, value, controlName, SearchApi.MaximumQueryLength, terminalUnit);
         if (_focusSearch == controlName && e.type == EventType.Repaint)
         {
             GUI.FocusControl(controlName);

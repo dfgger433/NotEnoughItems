@@ -153,6 +153,12 @@ static int RunTests()
         ("neiadmin matches one exact player or numeric ID and rejects ambiguous names", MultiplayerPlayerSelection),
         ("Tab key and character events do not transfer focus to NEI search", TabDoesNotFocusSearch),
 #if RECIPE_TESTS
+        ("NEI API lifecycle, source cleanup, pattern safety and bounded diagnostics", NeiApiTests.Run),
+        ("interrupted provider enumeration keeps the previous recipe batch intact", NeiApiTests.InterruptedReplacement),
+        ("bookmark API edits and persists the player's actual book", BookmarkApiTests.Run),
+        ("search API and visible catalog share filters and invalidation", SearchApiTests.Run),
+        ("custom settings and built-in preferences use the options bindings", SettingsApiTests.Run),
+        ("custom UI and general tooltips isolate providers", TooltipUiApiTests.Run),
         ("native overlays follow the original recipe and keep pattern identity", RecipeDisplayApiTests.NativeOverlay),
         ("recipe slot hovers expose editable durability, original indices and displayed quantities", RecipeDisplayApiTests.SlotTooltips),
         ("pattern orders persist and expand only encoded production routes", PatternOrderTests.Run),

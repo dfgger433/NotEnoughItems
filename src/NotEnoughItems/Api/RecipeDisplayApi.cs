@@ -21,8 +21,15 @@ public static class RecipeDisplayApi
     /// <param name="tabLabel">Text when neither the sprite nor the catalog icon can be drawn. Defaults to the start of the name.</param>
     /// <exception cref="ArgumentException">Missing provider, method or rows, inconsistent IDs or invalid amounts.</exception>
     public static void RegisterMethod(string source, RecipeCategory method, IEnumerable<Recipe> recipes,
-        string? iconItemId = null, string? tabLabel = null) =>
-        Catalog.Shared.Displays.Register(source, method, recipes, iconItemId, tabLabel);
+        string? iconItemId = null, string? tabLabel = null)
+    {
+        try { Catalog.Shared.Displays.Register(source, method, recipes, iconItemId, tabLabel); }
+        catch (Exception error)
+        {
+            NeiApi.Trace("methods", "register", source, method?.Id, error.GetType().Name);
+            throw;
+        }
+    }
 
     /// <summary>Removes one display tab without changing the provider's other registrations.</summary>
     /// <param name="source">Provider ID passed to <see cref="RegisterMethod"/>.</param>
@@ -60,6 +67,11 @@ internal sealed class RecipeDisplayRegistry
     private readonly List<Tab> _tabs = new();
     internal int Revision { get; private set; }
 
+    internal IEnumerable<string> Describe()
+    {
+        foreach (var tab in _tabs) yield return NeiApi.Registration("methods", tab.Source, tab.Method.Id);
+    }
+
     internal void Register(string source, RecipeCategory method, IEnumerable<Recipe> recipes, string? iconItemId, string? label)
     {
         if (string.IsNullOrWhiteSpace(source)) throw new ArgumentException("A provider ID is required.", nameof(source));
@@ -89,6 +101,7 @@ internal sealed class RecipeDisplayRegistry
         if (index < 0) _tabs.Add(tab);
         else _tabs[index] = tab;
         Revision++;
+        NeiApi.Trace("methods", index < 0 ? "register" : "replace", tab.Source, method.Id, count: ids.Count);
     }
 
     internal bool Remove(string source, string? methodId)
@@ -98,6 +111,7 @@ internal sealed class RecipeDisplayRegistry
         if (_tabs.RemoveAll(tab => Catalog.SameId(tab.Source, owner) &&
             (methodId == null || Catalog.SameId(tab.Method.Id, methodId))) == 0) return false;
         Revision++;
+        NeiApi.Trace("methods", "remove", owner, methodId);
         return true;
     }
 

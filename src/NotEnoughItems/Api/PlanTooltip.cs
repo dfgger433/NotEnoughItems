@@ -103,7 +103,7 @@ public sealed class PlanTooltipOverlay
 }
 
 // Copy only on registration changes. A callback can remove itself without invalidating a repaint.
-internal sealed class PlanTooltipRegistry
+internal sealed class PlanTooltipRegistry(string area)
 {
     internal (string Source, Func<PlanTooltipContext, PlanTooltipOverlay?> Provider)[] Snapshot { get; private set; } =
         Array.Empty<(string, Func<PlanTooltipContext, PlanTooltipOverlay?>)>();
@@ -118,6 +118,12 @@ internal sealed class PlanTooltipRegistry
         if (index < 0) entries.Add((owner, provider));
         else entries[index] = (owner, provider);
         Snapshot = entries.ToArray();
+        NeiApi.Trace(area, index < 0 ? "register" : "replace", owner, "plan_tooltip");
+    }
+
+    internal IEnumerable<string> Describe()
+    {
+        foreach (var entry in Snapshot) yield return NeiApi.Registration(area, entry.Source, "plan_tooltip");
     }
 
     internal bool Remove(string source)
@@ -126,13 +132,14 @@ internal sealed class PlanTooltipRegistry
         string owner = source.Trim();
         int count = Snapshot.Length;
         Snapshot = Array.FindAll(Snapshot, entry => !Catalog.SameId(entry.Source, owner));
+        if (Snapshot.Length != count) NeiApi.Trace(area, "remove", owner, "plan_tooltip");
         return Snapshot.Length != count;
     }
 }
 
 internal static class PlanTooltip
 {
-    internal static PlanTooltipRegistry Orders { get; } = new();
+    internal static PlanTooltipRegistry Orders { get; } = new("orders");
     internal static bool IsCustomizing { get; private set; }
 
     internal static (string Title, string Details) Customize(string title, string details, string? targetId,
@@ -166,7 +173,8 @@ internal static class PlanTooltip
                 }
                 catch (Exception error)
                 {
-                    NeiDiagnostics.CaptureAction("plan.tooltip", () => $"source={source} provider_error={error.GetType().Name}");
+                    NeiApi.Trace(ReferenceEquals(entries, orders) ? "orders" : "recipes", "callback_error",
+                        source, "plan_tooltip", error.GetType().Name);
                 }
             }
         }

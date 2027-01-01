@@ -63,7 +63,13 @@ internal sealed class RecipeOverlays
         if (output != null || slots.Length != 0) _layers.Add((owner, new(target), output, slots));
     }
 
-    internal void Clear(string owner) => _layers.RemoveAll(layer => Catalog.SameId(layer.Source, owner));
+    internal bool Clear(string owner) => _layers.RemoveAll(layer => Catalog.SameId(layer.Source, owner)) != 0;
+
+    internal IEnumerable<string> Describe()
+    {
+        foreach (var layer in _layers)
+            if (layer.Target.TryGetTarget(out _)) yield return NeiApi.Registration("recipes", layer.Source, "slot_overlay");
+    }
 
     // Only called on fresh, unpublished snapshots, never on a provider or a game object.
     internal void Apply(Recipe recipe)

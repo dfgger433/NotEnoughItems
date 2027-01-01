@@ -30,6 +30,40 @@ internal sealed partial class NeiWindow
 
     private RecipePatternLibrary QueryPatterns => _orderPatterns ??= RecipePatternLibrary.ReadSnapshot(RecipePatternLibrary.LocalDirectory);
 
+    internal bool AcceptsApiRequest => AcceptsMiddleOrder && !SearchFocused && (!ModalOpen || OrderTerminalVisible && OrderTerminalAtHome);
+
+    internal string? EncodeApiPattern(string id, Recipe? producer, bool replace)
+    {
+        if (producer == null || !producer.Outputs.Any(output => output.Amount > 0 && SameId(output.BrowseId, id)))
+            return "invalid_producer";
+        var producers = _catalog.GetRecipesProducing(id);
+        if (!producers.Contains(producer) || producers.Any(other => !ReferenceEquals(other, producer) &&
+            SameId(other.Source, producer.Source) && SameId(other.Id, producer.Id))) return "invalid_producer";
+        var library = QueryPatterns;
+        if (library.Issues.Count != 0) return "library_unavailable";
+        if (library.Find(id) is { } existing)
+        {
+            if (ReferenceEquals(existing.Resolve(_catalog), producer)) return null;
+            if (!replace) return "pattern_exists";
+        }
+        if (!library.TrySave(producer, id, out _)) return "write_failed";
+        _replacePatternKey = null;
+        return null;
+    }
+
+    internal string? ChangeApiPattern(string id, bool? manualOnly)
+    {
+        var library = QueryPatterns;
+        if (library.Issues.Count != 0) return "library_unavailable";
+        if (library.Find(id) == null) return "missing_pattern";
+        bool saved = manualOnly.HasValue ? library.TrySetManualOnly(id, manualOnly.Value, out _) : library.TryDelete(id, out _);
+        if (!saved) return "write_failed";
+        if (manualOnly != false && SameId(_selectedPattern, id)) _selectedPattern = null;
+        if (manualOnly != false && SameId(_patternToReveal, id)) _patternToReveal = null;
+        _replacePatternKey = null;
+        return null;
+    }
+
     internal IReadOnlyList<OrderPattern> GetOrderPatterns() => Array.AsReadOnly(
         QueryPatterns.Patterns.Select(pattern => new OrderPattern(pattern, _catalog)).ToArray());
 
@@ -48,7 +82,7 @@ internal sealed partial class NeiWindow
 
     internal string? RequestOrder(string id, int quantity, OrderRequestPage page)
     {
-        if (!AcceptsMiddleOrder || SearchFocused || ModalOpen && !(OrderTerminalVisible && OrderTerminalAtHome)) return "busy";
+        if (!AcceptsApiRequest) return "busy";
         // Match normal mode entry's reload, but do not replace an existing view on rejection.
         var library = _orderMode ? _orderPatterns : RecipePatternLibrary.ReadSnapshot(
             _orderPatterns?.DirectoryPath ?? RecipePatternLibrary.LocalDirectory);

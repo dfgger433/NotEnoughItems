@@ -242,13 +242,10 @@ internal sealed partial class NeiWindow
         _methodChinese = chinese;
         _methodRevision = revision;
         _methodDisplayRevision = displayRevision;
-        IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes :
-            _usage ? _catalog.GetUsageRows(_item, _lookupContents) : _catalog.GetRecipesProducing(_item);
+        var methods = RecipeApi.LookupMethods(_catalog, _item, _usage, _lookupContents, chinese, includeDisplays);
         _containerSlots = _usage && _inspectContainer && _item != null && ReadContainerContents(_item) is { } slots
             ? ContainerSlot.Merge(slots) : null;
-        _recipeMethods = RecipeMethods.ForLookup(RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese),
-            _usage, _containerSlots != null, chinese);
-        if (includeDisplays) _recipeMethods = _catalog.Displays.AppendMatches(_catalog, _item!, _recipeMethods);
+        _recipeMethods = RecipeMethods.ForLookup(methods, _usage, _containerSlots != null, chinese);
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("lookup.results", $"id={NeiDiagnostics.Value(_item)} usage={_usage} contents={_lookupContents.Length} revision={revision} methods={_recipeMethods.Length} recipes={_recipeMethods.Sum(method => method.Recipes.Count)}");
         return _recipeMethods;
@@ -511,7 +508,7 @@ internal sealed partial class NeiWindow
     }
 
     private string Display(string id) => _catalog.TryGetItem(id, out var item) ? item!.DisplayName : id;
-    private static string RecipeKey(Recipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
+    private static string RecipeKey(Recipe recipe) => recipe.BookmarkKey;
     private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private string RequirementTitle(RecipeIngredient ingredient)

@@ -4,6 +4,24 @@
 
 ---
 
+## 1.1.0-dev
+
+### English
+
+- Added a global NEI API for bookmark pages, groups, material choices, favorites, order patterns and recipe or crafting method lookups. Orders still require player confirmation. Display-only recipes stay out of crafting chains.
+- Mods can extend catalog and pattern searches, customize tooltips, draw interactive overlays and register toggles and choices in the new Mods settings tab. Unloading a provider keeps player data intact.
+- Bookmark and pattern APIs reject ambiguous recipe IDs. Bookmark edits stop if the file changed on disk, preserving both the external changes and the current in-memory book.
+- Debug logs now list API modules, provider IDs, operations, rejection reasons and callback error types. The package includes an API guide and a compilable integration example.
+
+### 中文
+
+- 新增全局 NEI API，支持管理书签页、分组、选材、收藏和下单样板，查询或打开配方与制作方式。下单仍须玩家确认，只读展示配方不会进入制作链。
+- 模组可扩展目录和样板搜索、自定义悬浮框、绘制交互界面，并在「模组」设置页添加开关和循环选项。卸载扩展不删除玩家数据。
+- 书签和样板接口拒绝写入无法区分的同名配方。书签文件被外部改动时，接口停止写入，保留磁盘和内存中的数据。
+- 调试日志补充 API 模块、注册来源与 ID、操作结果、拒绝原因和回调异常类型。发布包附带 API 指南和可编译的接入示例。
+
+---
+
 ## 1.0.0
 
 ### English

@@ -122,7 +122,7 @@ internal sealed partial class NeiWindow
         IReadOnlyList<CatalogItem>? candidates = null, string? requirement = null, Action<CatalogItem>? selectCandidate = null,
         CandidateSource origin = CandidateSource.Inspector, RecipeIngredient? ingredient = null, float? liquidVolume = null,
         string? conditionSummary = null, BookmarkItemData? itemData = null, bool previewOnly = false, bool includeDecoration = true,
-        (Recipe Recipe, int Index)? recipeSlot = null)
+        (Recipe Recipe, int Index)? recipeSlot = null, string? fallbackId = null)
     {
         // Recipe providers have already seen (and may have cleared) the complete condition text.
         if (recipeSlot == null)
@@ -161,8 +161,14 @@ internal sealed partial class NeiWindow
             }
         }
 
-        NativeTooltip.Content ReadTip((bool Expanded, bool Id, bool Category) options) =>
-            propertyTip ?? NativeTooltip.ForSlot(title, item, details, options.Expanded, _plugin.Chinese, liquidVolume, options.Id, options.Category, itemData);
+        NativeTooltip.Content ReadTip((bool Expanded, bool Id, bool Category) options)
+        {
+            var content = propertyTip ?? NativeTooltip.ForSlot(title, item, details, options.Expanded, _plugin.Chinese,
+                liquidVolume, options.Id, options.Category, itemData);
+            string kind = origin == CandidateSource.Bookmark ? "bookmark" : origin == CandidateSource.Chain ? "chain" :
+                recipeSlot != null ? "recipe" : "item";
+            return content.WithOrigin(kind, propertyTip != null ? ingredient?.BrowseId : item?.BrowseId ?? fallbackId);
+        }
     }
 
     private void ClearSupportedItemsTip()
@@ -263,7 +269,7 @@ internal sealed partial class NeiWindow
         float width = columns * cell + 2 * pad + 4;
         float textWidth = width - 2 * pad;
         bool expanded = ItemDetailsHeld || PlayerCamera.alwaysExpandDescriptions;
-        var tip = items.Tooltip((expanded, _showTooltipId.Value, _showTooltipCategory.Value));
+        var tip = items.Tooltip((expanded, _showTooltipId.Value, _showTooltipCategory.Value)).Customize(_plugin.Chinese);
         var name = NeiSkin.FormatItemText(tip.Name);
         var detail = NeiSkin.FormatItemBody(tip);
         var title = NeiSkin.LayoutItemText(name.Rich, name.Shadow, textWidth);
@@ -358,7 +364,8 @@ internal sealed partial class NeiWindow
                 : (candidate.DisplayName, ConditionDetails(null, items.Ingredient));
             var candidateTip = NativeTooltip.ForItem(candidateTitle, candidate, candidateDetails, ItemDetailsHeld, _plugin.Chinese, amount?.LiquidVolume,
                 _showTooltipId.Value, _showTooltipCategory.Value);
-            QueueItemTip(pointer, TooltipPlacement.CandidateCell(grid, columns, cell, hovered - first), candidateTip, box);
+            QueueItemTip(pointer, TooltipPlacement.CandidateCell(grid, columns, cell, hovered - first),
+                candidateTip.WithOrigin("candidate", candidate.BrowseId), box);
         }
         return true;
     }

@@ -137,7 +137,8 @@ internal sealed partial class NeiWindow
             ResetDrawnItemTip();
         if (next is not { } tip) return;
         var (anchor, source, content, parentPopup) = tip;
-        var (box, idRow, categoryRow, modRow, maxScroll) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), content,
+        var display = content.Customize(_plugin.Chinese);
+        var (box, idRow, categoryRow, modRow, maxScroll) = NeiSkin.ItemTooltip(anchor, new Vector2(_width, _height), display,
             copyIdEnabled: interactive && _showTooltipId.Value, copyCategoryEnabled: interactive, copyModEnabled: interactive,
             scrollOffset: _itemTipScroll);
         if (parentPopup == null && box.width > 0f)

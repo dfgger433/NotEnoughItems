@@ -2,13 +2,15 @@ using System;
 using System.Globalization;
 using BepInEx.Configuration;
 using UnityEngine;
+using BuiltInToggle = NotEnoughItems.SettingsApi.BuiltInToggle;
 
 namespace NotEnoughItems;
 
 internal sealed partial class NeiWindow
 {
-    private enum OptionsTab { Display, Layout, Items, Craft, Keys, Debug }
+    private enum OptionsTab { Display, Layout, Items, Craft, Keys, Debug, Mods }
     private OptionsTab _optionsTab;
+    private int _modOptionsRevision, _modOptionsPage;
     private const string SlotOutlineControl = "NEI.SlotOutlinePixels", FrameSpawnThresholdControl = "NEI.FrameSpawnThreshold";
     private const string CraftThresholdControl = "NEI.CraftThrottleThreshold", CraftRateControl = "NEI.CraftBatchesPerSecond";
     private string? _slotOutlineDraft, _frameSpawnThresholdDraft;
@@ -73,6 +75,15 @@ internal sealed partial class NeiWindow
 
     private void DrawOptionsContent(Rect p)
     {
+        bool hasModOptions = SettingsApi.Snapshot.Length != 0;
+        if (_modOptionsRevision != SettingsApi.Revision)
+        {
+            // A replacement between MouseDown and MouseUp must not receive the old row's click.
+            NeiSkin.CancelButtonPress();
+            _modOptionsRevision = SettingsApi.Revision;
+            _modOptionsPage = 0;
+            if (!hasModOptions && _optionsTab == OptionsTab.Mods) _optionsTab = OptionsTab.Display;
+        }
         // Keep the layout stable across the whole IMGUI pass even if a button toggles the dropdown.
         var openMenu = _optionsTab == OptionsTab.Display ? _openOptionMenu : NeiLayout.OptionsDropdown.None;
         var display = _optionsBounds.height > 0f
@@ -81,7 +92,7 @@ internal sealed partial class NeiWindow
 
         NeiSkin.RecipePanel(p);
         Header(p, L("options.title"), "NEI");
-        const int tabCount = (int)OptionsTab.Debug + 1;
+        int tabCount = (int)(hasModOptions ? OptionsTab.Mods : OptionsTab.Debug) + 1;
         float x = p.x + 12, w = p.width - 24, tabWidth = (w - 2 * (tabCount - 1)) / tabCount;
         DrawTab(OptionsTab.Display, L("options.tab.display"));
         DrawTab(OptionsTab.Layout, L("options.tab.layout"));
@@ -89,6 +100,7 @@ internal sealed partial class NeiWindow
         DrawTab(OptionsTab.Craft, L("options.tab.craft"));
         DrawTab(OptionsTab.Keys, L("options.tab.keys"));
         DrawTab(OptionsTab.Debug, L("options.tab.debug"));
+        if (hasModOptions) DrawTab(OptionsTab.Mods, L("options.tab.mods"));
 
         var row = NeiLayout.FirstOptionsRow(p);
         var doneRect = new Rect(x, p.yMax - 35, w, 26);
@@ -107,6 +119,7 @@ internal sealed partial class NeiWindow
             case OptionsTab.Craft: DrawCraftOptions(row); break;
             case OptionsTab.Keys: DrawKeyOptions(row); break;
             case OptionsTab.Debug: DrawDebugOptions(row); break;
+            case OptionsTab.Mods: DrawModOptions(row, doneRect.y); break;
         }
         if (NeiSkin.Button(doneRect, L("options.done"))) Back();
         if (openMenu != NeiLayout.OptionsDropdown.None && _openOptionMenu == openMenu && display.VisibleRows > 0)
@@ -125,18 +138,101 @@ internal sealed partial class NeiWindow
         }
     }
 
+    private void DrawModOptions(Rect row, float bottom)
+    {
+        var entries = SettingsApi.Snapshot;
+        const float pitch = NeiLayout.OptionsRowPitch;
+        int capacity = Math.Max(1, (int)((bottom - row.y) / pitch));
+        if (entries.Length > capacity)
+        {
+            capacity = Math.Max(1, capacity - 1);
+            int pages = 1 + (entries.Length - 1) / capacity;
+            _modOptionsPage = Math.Min(_modOptionsPage, pages - 1);
+            if (NeiSkin.IconButton(new Rect(row.x, row.y, 26, row.height), "previous", L("catalog.previous_page"), _modOptionsPage > 0))
+                _modOptionsPage--;
+            if (NeiSkin.IconButton(new Rect(row.xMax - 26, row.y, 26, row.height), "next", L("catalog.next_page"), _modOptionsPage + 1 < pages))
+                _modOptionsPage++;
+            NeiSkin.Label(row, L("recipe.page", _modOptionsPage + 1, pages), TextAnchor.MiddleCenter);
+            row.y += pitch;
+        }
+        else _modOptionsPage = 0;
+
+        int start = _modOptionsPage * capacity;
+        for (int i = start; i < Math.Min(entries.Length, start + capacity); i++, row.y += pitch)
+        {
+            var entry = entries[i];
+            var setting = entry.Value;
+            if (Event.current.type == EventType.Repaint && !setting.ReadFailed) SettingsApi.Read(entry);
+            string caption = setting.Label;
+            if (setting.ReadFailed)
+            {
+                if (NeiSkin.Button(row, L("options.mods.retry", caption))) SettingsApi.Read(entry);
+            }
+            else if (setting.IsChoice)
+            {
+                caption = L("options.mods.choice", caption, setting.Choices[setting.Current]);
+                if (NeiSkin.FittedButton(row, caption, 14f, 3f) &&
+                    !SettingsApi.TrySetChoice(entry.Source, entry.Id, (setting.Current + 1) % setting.Count))
+                    Status(L("options.mods.change_failed", setting.Label));
+            }
+            else if (NeiSkin.Checkbox(row, caption, setting.Current != 0) &&
+                !SettingsApi.TrySetToggle(entry.Source, entry.Id, setting.Current == 0))
+                Status(L("options.mods.change_failed", caption));
+            if (_modOptionsRevision != SettingsApi.Revision) break;
+            if (row.Contains(Event.current.mousePosition))
+                Tip(caption, string.IsNullOrEmpty(setting.Description) ? entry.Source : setting.Description + "\n" + entry.Source);
+        }
+    }
+
+    // Both the UI and API use the same allowlist and the same config change notifications.
+    internal bool TryBuiltInToggle(BuiltInToggle setting, bool? requested, out bool value)
+    {
+        if (setting == BuiltInToggle.Bookmarks)
+        {
+            if (requested.HasValue && requested.Value != _bookmarksVisible) ToggleBookmarks();
+            value = _bookmarksVisible;
+            return true;
+        }
+        var option = setting switch
+        {
+            BuiltInToggle.InventoryCatalog => _showInventoryGrid,
+            BuiltInToggle.TerminalCatalog => _showGrid,
+            BuiltInToggle.HistoryStrip => _showHistory,
+            BuiltInToggle.ShowItemId => _showTooltipId,
+            BuiltInToggle.ShowCategory => _showTooltipCategory,
+            BuiltInToggle.ShowWorldItems => _showWorldItems,
+            BuiltInToggle.SaveBookmarkData => _saveBookmarkItemData,
+            _ => null
+        };
+        if (option == null) { value = false; return false; }
+        if (requested.HasValue && requested.Value != option.Value)
+        {
+            option.Value = requested.Value;
+            if (setting == BuiltInToggle.SaveBookmarkData)
+            {
+                ClearItemTooltipInput();
+                InvalidateBookmarkView();
+            }
+        }
+        value = option.Value;
+        return true;
+    }
+
+    private void DrawBuiltInToggle(Rect row, string labelKey, BuiltInToggle setting)
+    {
+        if (TryBuiltInToggle(setting, null, out bool current) && NeiSkin.Checkbox(row, L(labelKey), current))
+            TryBuiltInToggle(setting, !current, out _);
+    }
+
     private void DrawDisplayOptions(Rect row)
     {
-        if (NeiSkin.Checkbox(row, L("options.display.inventory_catalog"), _showInventoryGrid.Value))
-            _showInventoryGrid.Value = !_showInventoryGrid.Value;
+        DrawBuiltInToggle(row, "options.display.inventory_catalog", BuiltInToggle.InventoryCatalog);
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.display.terminal_catalog"), _showGrid.Value))
-            _showGrid.Value = !_showGrid.Value;
+        DrawBuiltInToggle(row, "options.display.terminal_catalog", BuiltInToggle.TerminalCatalog);
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.display.bookmarks"), _bookmarksVisible)) ToggleBookmarks();
+        DrawBuiltInToggle(row, "options.display.bookmarks", BuiltInToggle.Bookmarks);
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.display.history_strip"), _showHistory.Value))
-            _showHistory.Value = !_showHistory.Value;
+        DrawBuiltInToggle(row, "options.display.history_strip", BuiltInToggle.HistoryStrip);
         row.y += 30;
         float scale = _plugin.Scale;
         if (NeiSkin.IconButton(new Rect(row.x, row.y, 26, row.height), "remove", L("options.display.smaller_sidebar"), scale > .7f))
@@ -396,21 +492,13 @@ internal sealed partial class NeiWindow
                 : L("options.items.cheats_disabled"));
         }
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.items.show_item_id"), _showTooltipId.Value))
-            _showTooltipId.Value = !_showTooltipId.Value;
+        DrawBuiltInToggle(row, "options.items.show_item_id", BuiltInToggle.ShowItemId);
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.items.show_category"), _showTooltipCategory.Value))
-            _showTooltipCategory.Value = !_showTooltipCategory.Value;
+        DrawBuiltInToggle(row, "options.items.show_category", BuiltInToggle.ShowCategory);
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.items.show_world_items"), _showWorldItems.Value))
-            _showWorldItems.Value = !_showWorldItems.Value;
+        DrawBuiltInToggle(row, "options.items.show_world_items", BuiltInToggle.ShowWorldItems);
         row.y += 30;
-        if (NeiSkin.Checkbox(row, L("options.items.save_bookmark_data"), _saveBookmarkItemData.Value))
-        {
-            _saveBookmarkItemData.Value = !_saveBookmarkItemData.Value;
-            ClearItemTooltipInput();
-            InvalidateBookmarkView();
-        }
+        DrawBuiltInToggle(row, "options.items.save_bookmark_data", BuiltInToggle.SaveBookmarkData);
         if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.save_bookmark_data"), L("options.items.save_bookmark_hint"));
         row.y += 30;
         if (NeiSkin.Checkbox(row, L("options.items.frame_spawn"), _plugin.FrameSpawn))

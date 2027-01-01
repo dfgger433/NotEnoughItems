@@ -64,6 +64,8 @@
     <Compile Include="RecipeMethodsTests.cs;$(NeiSourceDir)Catalog/RecipeMethods.cs;CatalogListingTests.cs;$(NeiSourceDir)Catalog/CatalogListing.cs;RuleSortTests.cs;$(NeiSourceDir)Integrations/RuleSort.cs" />
     <Compile Include="PatternOrderTests.cs;PlanPreviewTests.cs;OrderTerminalTests.cs;OrderToolTests.cs;NativeMissingToolTests.cs;PatternStorageTests.cs;MiddleOrderTests.cs;OrderDiagnosticsTests.cs;FavoriteOrderTests.cs;NativeCampfireFavoritesTests.cs;OrderRequirementBookmarkTests.cs;LeafShortageTests.cs;OrderPatternEncodingTests.cs;OrderPatternQueryTests.cs;$(NeiSourceDir)Patterns/OrderPatternQuery.cs;$(NeiSourceDir)Patterns/RecipePatternLibrary.cs" />
     <Compile Include="PatternAvailabilityTests.cs;OrderApiTests.cs;PlanTooltipApiTests.cs;PlanTreeViewportTests.cs;RecipeDisplayApiTests.cs" />
+    <Compile Include="NeiApiTests.cs;BookmarkApiTests.cs;SearchApiTests.cs;SettingsApiTests.cs;TooltipUiApiTests.cs" />
+    <Compile Include="../../docs/examples/NeiIntegration.cs" Link="NeiIntegration.cs" />
     <Compile Include="BookmarkStorageTests.cs;$(NeiSourceDir)Bookmarks/BookmarkBook.Json.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(SkipRecipeTests)' != 'true'">

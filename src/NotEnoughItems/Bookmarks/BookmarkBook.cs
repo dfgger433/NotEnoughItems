@@ -75,11 +75,34 @@ internal sealed partial class BookmarkBook
         internal bool SupplyOnly { get; set; }
         internal string? ProductId { get; set; }
         internal string? ItemId => IsRequirement ? null : IsRecipe ? ProductId : Id;
-        internal readonly Dictionary<int, string> VariantChoices = new();
+        internal Dictionary<int, string> VariantChoices { get; private set; } = new();
         internal IReadOnlyDictionary<int, string> Variants => VariantChoices;
         internal IReadOnlyList<int> IngredientOrder { get; set; } = Array.Empty<int>();
         internal string? Variant(int slot) => VariantChoices.TryGetValue(slot, out var item) ? item : null;
+
+        internal Entry Copy()
+        {
+            var copy = (Entry)MemberwiseClone();
+            copy.VariantChoices = new Dictionary<int, string>(VariantChoices);
+            copy.IngredientOrder = IngredientOrder.ToArray();
+            return copy;
+        }
     }
+
+    // API writes are staged until the atomic file replacement succeeds. Avoid a JSON round trip
+    // or a clipboard import, which would remap groups and discard shortage ownership.
+    internal BookmarkBook CopyForEdit()
+    {
+        var copy = new BookmarkBook();
+        foreach (var page in _pages) copy._pages.Add(page.Key, page.Value);
+        foreach (var group in _groups) copy._groups.Add(group.Key, group.Value);
+        copy._favorites.UnionWith(_favorites);
+        foreach (var route in _favoriteRoutes) copy._favoriteRoutes.Add(route.Key, route.Value);
+        foreach (var entry in Entries) copy.Entries.Add(entry.Copy());
+        return copy;
+    }
+
+    internal static bool ValidMaterialId(string? id) => id != null && ValidId(id) && IsOrderTarget(id);
 
     internal IEnumerable<string> PageNames => _pages.Keys.Concat(Entries.Select(entry => entry.Page)).Distinct(StringComparer.Ordinal);
     internal IEnumerable<string> Favorites => _favorites.Where(IsRecipeKey);
@@ -255,7 +278,7 @@ internal sealed partial class BookmarkBook
         return a;
     }
 
-    private bool SetAdjustedQuantity(Entry entry, int quantity, bool resolveLegacy)
+    internal bool SetAdjustedQuantity(Entry entry, int quantity, bool resolveLegacy)
     {
         bool changed = SetQuantity(entry, quantity);
         if (!Entries.Contains(entry) || !resolveLegacy || !entry.LegacyRecipeQuantity) return changed;

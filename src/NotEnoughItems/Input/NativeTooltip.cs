@@ -13,6 +13,15 @@ internal static class NativeTooltip
         string? id, string? idText, string? modText, BookmarkItemData? snapshot, bool expanded, bool hasNativeDescription,
         bool noteFirst = false)
     {
+        internal Content(string name, string description, string? note, string? category, string? categoryText,
+            string? id, string? idText, string? modText, BookmarkItemData? snapshot, bool expanded, bool hasNativeDescription,
+            bool noteFirst, string kind, string? itemId)
+            : this(name, description, note, category, categoryText, id, idText, modText, snapshot, expanded, hasNativeDescription, noteFirst)
+        {
+            Kind = kind;
+            ItemId = itemId;
+        }
+
         internal string Name { get; } = name;
         internal string Description { get; } = description;
         internal string? Note { get; } = note;
@@ -25,6 +34,20 @@ internal static class NativeTooltip
         private BookmarkItemData? Snapshot { get; } = snapshot;
         private bool Expanded { get; } = expanded;
         private bool HasNativeDescription { get; } = hasNativeDescription;
+        private string Kind { get; } = "item";
+        private string? ItemId { get; }
+
+        internal Content WithOrigin(string origin, string? browseId) => new(Name, Description, Note, Category,
+            CategoryText, Id, IdText, ModText, Snapshot, Expanded, HasNativeDescription, NoteFirst, origin, browseId);
+
+        // Apply only to a temporary display copy, never to a pinned or cached source.
+        internal Content Customize(bool chinese)
+        {
+            var (title, details) = TooltipApi.Customize(Kind, ItemId, Name, Note ?? string.Empty, Description, Expanded, chinese);
+            if (title == Name && details == (Note ?? string.Empty)) return this;
+            return new Content(title, Description, details.Length == 0 ? null : details, Category, CategoryText,
+                Id, IdText, ModText, Snapshot, Expanded, HasNativeDescription, NoteFirst, Kind, ItemId);
+        }
 
         // A temporary failure to describe the inactive preview must not replace a
         // pinned snapshot with catalog text. Still accept real updates and new variants.
@@ -33,7 +56,7 @@ internal static class NativeTooltip
             if (Snapshot == null || !ReferenceEquals(Snapshot, current.Snapshot) || Expanded != current.Expanded ||
                 !HasNativeDescription || current.HasNativeDescription) return current;
             return new Content(Name, Description, current.Note, current.Category, current.CategoryText,
-                current.Id, current.IdText, current.ModText, Snapshot, Expanded, true, current.NoteFirst);
+                current.Id, current.IdText, current.ModText, Snapshot, Expanded, true, current.NoteFirst, current.Kind, current.ItemId);
         }
     }
 
@@ -81,7 +104,7 @@ internal static class NativeTooltip
         // Keep the provider's title and put plan quantities before long native descriptions.
         if (forPlan && !string.IsNullOrWhiteSpace(title)) name = title;
         return new Content(name, description.Trim(), note, category, categoryText, id, idText, modText,
-            data, expanded, hasNativeDescription, noteFirst: forPlan);
+            data, expanded, hasNativeDescription, noteFirst: forPlan, kind: forPlan ? "plan" : "item", itemId: entry?.BrowseId);
     }
 
     internal static (string Name, string Description) WithInventoryCategory((string Name, string Description) tooltip,

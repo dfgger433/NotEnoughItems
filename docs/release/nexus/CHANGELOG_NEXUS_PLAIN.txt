@@ -1,2 +1,2 @@
-Version 1.0.0 uses recipe batches for orders and bookmarks. Automatic GitHub builds are -dev pre-releases. Latest stays on the stable release with combined notes.
-1.0.0 的订单和书签按配方逐批制作。GitHub 自动构建改为带 -dev 的预发布版，Latest 只用于汇总变更后的正式版。
+Added NEI APIs for bookmarks, orders, tooltips, search, recipes, crafting methods, custom UI and settings, with debug logs and an integration example. Starting an order still requires player confirmation.
+新增书签、下单、悬浮框、搜索、配方、制作方式、自定义界面和设置项 API，补充调试日志及接入示例。下单仍须玩家确认后才会开工。

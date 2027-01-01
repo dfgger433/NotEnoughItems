@@ -78,7 +78,8 @@ internal sealed partial class NeiWindow
                 }
                 else details = SlotDecoration.Append(details, decoration.Details);
                 ItemHover(absolute, title, item, details, candidates, candidateRequirement, selectCandidate, candidateSource,
-                    requirementIngredient, amount?.LiquidVolume, itemData: itemData, previewOnly: previewOnly, recipeSlot: recipeSlot);
+                    requirementIngredient, amount?.LiquidVolume, itemData: itemData, previewOnly: previewOnly, recipeSlot: recipeSlot,
+                    fallbackId: id);
             }
         }
         if (!hover || !interactive) return;

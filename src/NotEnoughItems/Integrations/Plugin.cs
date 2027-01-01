@@ -585,6 +585,7 @@ public sealed class Plugin : BaseUnityPlugin
         TogetherCraftCapability.Update(Logger);
         if (_window != null) _window.FlushDebugSnapshot();
         ReadInput();
+        NeiApi.DrainPending();
         if (_active == GameSurface.Kind.Closed) NeiActions.CancelSpawn();
         else NeiActions.TickSpawn();
     }

@@ -111,6 +111,9 @@ internal sealed partial class NeiWindow
     private object? _lastAttemptedRuleProfile;
     private IReadOnlyList<CatalogItem> _filtered = Array.Empty<CatalogItem>();
     private bool _catalogFilterDirty = true;
+    private int _searchRevision;
+    private bool CatalogFilterDirty => _catalogFilterDirty || _searchRevision != SearchApi.Revision ||
+        EffectiveCatalogSort != _sortedBrowseMode || RuleProfileChanged();
     private readonly DescriptionSearchIndex _descriptionIndex = new(NativeTooltip.ExpandedSearchDescription);
     private int? _descriptionIntelligence;
     private string? _lastError;
@@ -210,6 +213,7 @@ internal sealed partial class NeiWindow
 
     private void PositionPanels()
     {
+        UiApi.ResetBounds();
         var drag = _layoutDrag;
         int leftWidth = drag is { Resize: true, Right: false } ? _layoutPreviewWidth : _bookmarkWidth.Value;
         int rightWidth = drag is { Resize: true, Right: true } ? _layoutPreviewWidth : _catalogWidth.Value;
@@ -246,6 +250,7 @@ internal sealed partial class NeiWindow
 
     internal void Hide()
     {
+        UiApi.ResetBounds();
         _left = _right = _catalogControls = _inspector = _optionsBounds = _searchRect = _groupRect = _bookmarkEditorRect = default;
         _leftTools = default;
         _catalogLayout = default;
@@ -320,7 +325,9 @@ internal sealed partial class NeiWindow
     private bool ShowRight => !_plugin.IsCrafting && (_orderMode || CatalogSetting.Value);
     private ConfigEntry<bool> CatalogSetting => _plugin.IsNativeInventory ? _showInventoryGrid : _showGrid;
 
-    internal bool Hit(Vector2 pointer)
+    internal bool Hit(Vector2 pointer) => CustomUiHit(pointer / Mathf.Max(.01f, _scale)) || BuiltInHit(pointer);
+
+    private bool BuiltInHit(Vector2 pointer)
     {
         pointer /= Mathf.Max(.01f, _scale);
         if (ItemTooltipHit(pointer)) return true;
@@ -355,7 +362,11 @@ internal sealed partial class NeiWindow
         return ChainTipHit(pointer) || SupportedItemsHit(pointer);
     }
 
-    internal bool ItemTooltipPopupHit(Vector2 pointer) => ItemTooltipHit(pointer / Mathf.Max(.01f, _scale));
+    internal bool ItemTooltipPopupHit(Vector2 pointer)
+    {
+        pointer /= Mathf.Max(.01f, _scale);
+        return ItemTooltipHit(pointer) || CustomUiHit(pointer);
+    }
 
     private string? TextControlAt(Vector2 pointer)
     {
@@ -476,7 +487,7 @@ internal sealed partial class NeiWindow
     internal bool NativeTooltipHit(Vector2 pointer)
     {
         pointer /= Mathf.Max(.01f, _scale);
-        if (ItemTooltipHit(pointer)) return true;
+        if (ItemTooltipHit(pointer) || CustomUiHit(pointer)) return true;
         if (_plugin.IsCrafting) return (ShowLeft && _left.Contains(pointer)) || SupportedItemsHit(pointer);
         return LayoutEditHit(pointer) || ChainTipHit(pointer) || SupportedItemsHit(pointer) || _leftTools.Hit(pointer, !HideBookmarksForDrag) ||
             (ModalOpen && ActiveInspectorHit(pointer)) || NativeTooltip.Hit(pointer, (ShowLeft, _left), (ShowRight, _right), (ShowRight, _catalogControls),
@@ -582,7 +593,27 @@ internal sealed partial class NeiWindow
         _patternQuery.InvalidateResults();
     }
 
-    private void ApplyFilter()
+    internal PinyinSearch? SearchPinyin => _plugin?.Pinyin;
+
+    internal string GetSearchQuery(SearchScope scope) => scope == SearchScope.Patterns ? _patternSearch : _query;
+
+    internal void SetSearchQuery(SearchScope scope, string value)
+    {
+        if (GetSearchQuery(scope) == value) return;
+        if (scope == SearchScope.Patterns)
+        {
+            _patternSearch = value;
+            _patternScrollRow = 0;
+            _patternToReveal = null;
+            _dragPatternScroll = false;
+            return;
+        }
+        _query = value;
+        _page = 0;
+        _catalogFilterDirty = true;
+    }
+
+    private (bool SnapshotChanged, bool SortChanged) PrepareCatalogSearch()
     {
         var snapshot = _catalog.BrowseItems;
         if (_worldCatalog != null && (!_showWorldItems.Value || !ReferenceEquals(snapshot, _worldCatalog.BaseItems) || _worldCatalog.Outdated))
@@ -599,7 +630,6 @@ internal sealed partial class NeiWindow
         bool snapshotChanged = !ReferenceEquals(snapshot, _browseSnapshot);
         bool sortChanged = mode != _sortedBrowseMode;
         bool rulesChanged = mode == CatalogSortMode.Rules && !ReferenceEquals(profile, _lastAttemptedRuleProfile);
-        int before = _sortedBrowseItems.Length;
         if (sortChanged || rulesChanged) _page = 0;
         if (snapshotChanged || sortChanged || rulesChanged)
         {
@@ -610,8 +640,28 @@ internal sealed partial class NeiWindow
             _browseSnapshot = snapshot;
             _sortedBrowseMode = mode;
             _lastAttemptedRuleProfile = profile;
+            _catalogFilterDirty = true;
         }
-        _filtered = CatalogListing.Filter(_sortedBrowseItems, _query, _plugin.Pinyin, NativeTooltip.SourceName, _descriptionIndex.Get);
+        return (snapshotChanged, sortChanged);
+    }
+
+    internal CatalogItem[] SearchCatalog(string query)
+    {
+        PrepareCatalogSearch();
+        return FilterCatalog(query);
+    }
+
+    private CatalogItem[] FilterCatalog(string query) => CatalogListing.FilterWithRules(_sortedBrowseItems, query,
+        SearchPinyin, NativeTooltip.SourceName, _descriptionIndex.Get, SearchApi.Capture(SearchScope.Catalog, query));
+
+    private void ApplyFilter()
+    {
+        int before = _sortedBrowseItems.Length;
+        var (snapshotChanged, sortChanged) = PrepareCatalogSearch();
+        int revision = SearchApi.Revision;
+        if (_searchRevision != revision) _page = 0;
+        _filtered = FilterCatalog(_query);
+        _searchRevision = revision;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("catalog.search", $"query_length={_query.Length} query_empty={_query.Trim().Length == 0} revision={_catalog.Revision} source_count={_sortedBrowseItems.Length} previous_count={before} result_count={_filtered.Count} snapshot_changed={snapshotChanged} sort_changed={sortChanged} page={_page}");
         _catalogFilterDirty = false;
@@ -1032,6 +1082,25 @@ internal sealed partial class NeiWindow
         _skipFocusFrame = true;
     }
 
+    private bool CustomUiVisible => UiApi.Active && !_layoutEditing && !DialogOpen && ReferenceEquals(NeiApi.Window, this);
+    private bool CustomUiHit(Vector2 pointer) => CustomUiVisible && UiApi.Hit(pointer);
+
+    private void DispatchCustomUi(Event e)
+    {
+        if (!CustomUiVisible)
+        {
+            UiApi.ResetBounds();
+            return;
+        }
+        if (e.type != EventType.Repaint && (!UiApi.Hit(e.mousePosition) || GUIUtility.hotControl != 0 ||
+            _bookmarkDrag != null || _dragRecipeScroll || _dragPatternScroll || _sizePressButton >= 0 ||
+            ItemTooltipHit(e.mousePosition) || SupportedItemsHit(e.mousePosition) || ChainTipHit(e.mousePosition))) return;
+        var context = new UiContext(new Rect(0, 0, _width, _height), _center, ShowLeft ? _left : default,
+            ShowRight ? _right : default, _scale, _plugin.Chinese, _orderMode, ModalOpen, _plugin.IsCrafting,
+            e.type, e.mousePosition, e.button, e.delta, e.modifiers);
+        if (UiApi.Dispatch(context)) e.Use();
+    }
+
     internal void Draw(bool drawTooltips = true)
     {
         var e = Event.current;
@@ -1086,6 +1155,8 @@ internal sealed partial class NeiWindow
                 HandleSupportedItemsInput(e);
                 HandleChainTipInput(e);
             }
+            if (UiApi.Active && e.type is (EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.ScrollWheel))
+                DispatchCustomUi(e);
             bool modalAtStart = ModalOpen;
             // On a narrow screen the order dialog may overlap a sidebar editor. Keep sidebar control
             // IDs and paint order stable, but route the actual press to the visible foreground control.
@@ -1102,8 +1173,7 @@ internal sealed partial class NeiWindow
                 if (ShowLeft) DrawBookmarkPanel(_left);
                 if (ShowRight)
                 {
-                    if ((_catalogFilterDirty || EffectiveCatalogSort != _sortedBrowseMode || RuleProfileChanged()) &&
-                        e.type == EventType.Repaint) ApplyFilter();
+                    if (CatalogFilterDirty && e.type == EventType.Repaint) ApplyFilter();
                     DrawCatalogControls(_catalogControls, _catalogLayout);
                     DrawCatalog(_right, _catalogLayout);
                 }
@@ -1125,13 +1195,23 @@ internal sealed partial class NeiWindow
             DrawLayoutHandles();
             if (e.type == EventType.Repaint)
             {
+                if (UiApi.Active) DispatchCustomUi(e);
                 _guiTooltip = Hit(screenMouse) && !string.IsNullOrEmpty(GUI.tooltip) ? GUI.tooltip : null;
+                if (CustomUiHit(e.mousePosition))
+                {
+                    // Ignore hover text from obscured controls, but keep pinned popups above custom layers.
+                    _itemTip = null;
+                    _tipTitle = _guiTooltip = null;
+                    _bookmarkHelp = null;
+                    _bookmarkTip = null;
+                    _supportedItemsHover = null;
+                }
                 if (drawTooltips) DrawTooltipsRepaint(e);
             }
             _lastEditorName = FocusedEditor();
             _searchFocused = _lastEditorName != null;
             _lastEditorId = _searchFocused ? GUIUtility.keyboardControl : 0;
-            if (Hit(screenMouse) && (e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.ScrollWheel)) e.Use();
+            if (BuiltInHit(screenMouse) && (e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.ScrollWheel)) e.Use();
         }
         finally { GUI.matrix = savedMatrix; }
     }
@@ -1171,7 +1251,7 @@ internal sealed partial class NeiWindow
             // Hidden popups must not intercept clicks while the shortcut help is displayed.
             _chainTipDrawnSource = _chainTipBox = _supportedItemsBox = default;
             _chainTipItems.Clear();
-            NeiSkin.Tooltip(e.mousePosition, guiSize, help.Title, help.Rows);
+            DrawTextTip("bookmark_help", help.Title, help.Rows);
         }
         else
         {
@@ -1180,12 +1260,18 @@ internal sealed partial class NeiWindow
             {
                 if (_itemTip is { } itemTip) QueueItemTip(e.mousePosition, _itemTipSource, itemTip);
                 else if (_drawnItemTip == null && _tipTitle != null)
-                    NeiSkin.Tooltip(e.mousePosition, guiSize, _tipTitle, _tipBody);
+                    DrawTextTip("control", _tipTitle, _tipBody);
                 else if (_drawnItemTip == null && _guiTooltip != null)
-                    NeiSkin.Tooltip(e.mousePosition, guiSize, _guiTooltip);
+                    DrawTextTip("control", _guiTooltip, null);
             }
         }
         DrawQueuedItemTip();
+
+        void DrawTextTip(string kind, string title, string? details)
+        {
+            var tip = TooltipApi.Customize(kind, null, title, details ?? string.Empty, string.Empty, false, _plugin.Chinese);
+            NeiSkin.Tooltip(e.mousePosition, guiSize, tip.Title, tip.Details);
+        }
     }
 
     private void Tip(string title, string? text = null)

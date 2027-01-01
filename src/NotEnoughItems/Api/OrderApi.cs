@@ -20,25 +20,75 @@ public static class OrderApi
     /// <summary>Largest supported request, in output units (mL for liquids).</summary>
     public static int MaximumQuantity => BookmarkBook.MaximumQuantity;
 
-    private static NeiWindow? Window => Environment.CurrentManagedThreadId == _mainThread ? _window : null;
+    internal static bool OnMainThread => _mainThread == 0 || Environment.CurrentManagedThreadId == _mainThread;
+    internal static NeiWindow? Window => OnMainThread ? _window : null;
+    internal static bool Busy => _requesting || _notifying;
+    internal static string? SurfaceBlock() => Window == null ? "unavailable" : NeiApi.Busy ? "busy" : _requestBlock!();
 
     internal static void Attach(NeiWindow window, Func<string?> requestBlock)
     {
+        if (!ReferenceEquals(_window, window)) NeiApi.CancelPending();
         _mainThread = Environment.CurrentManagedThreadId;
         _requestBlock = requestBlock;
         _window = window;
+        NeiApi.Trace("global", "attach");
     }
 
     internal static void Detach(NeiWindow window)
     {
         if (!ReferenceEquals(_window, window)) return;
+        NeiApi.CancelPending();
         _window = null;
         _requestBlock = null;
+        NeiApi.Trace("global", "detach");
     }
 
     /// <summary>Reads the terminal's encoded patterns, including unavailable formulas.</summary>
     /// <returns>A detached list, empty if unavailable.</returns>
-    public static IReadOnlyList<OrderPattern> GetPatterns() => Window?.GetOrderPatterns() ?? Array.Empty<OrderPattern>();
+    public static IReadOnlyList<OrderPattern> GetPatterns()
+    {
+        var result = Window?.GetOrderPatterns() ?? Array.Empty<OrderPattern>();
+        NeiApi.Trace("orders", "patterns", reason: IsAvailable ? null : "unavailable", count: result.Count);
+        return result;
+    }
+
+    /// <summary>Encodes a current catalog producer into the player's library. Never starts crafting.</summary>
+    /// <param name="outputId">Typed output ID, not a recipe ID.</param>
+    /// <param name="producer">Exact catalog row. A stale or display-only row is rejected.</param>
+    /// <param name="reason">Null on success, otherwise a stable rejection code.</param>
+    /// <param name="replace">Explicitly replace a different saved formula, retaining manual-only status.</param>
+    /// <returns>True when the requested pattern is saved or was already present.</returns>
+    public static bool TryEncodePattern(string? outputId, Recipe producer, out string? reason, bool replace = false) =>
+        EditPattern(outputId, "encode", out reason, (window, id) => window.EncodeApiPattern(id, producer, replace), producer?.Source);
+
+    /// <summary>Includes or excludes a saved pattern from automatic planning.</summary>
+    /// <param name="outputId">Typed output ID.</param>
+    /// <param name="manualOnly">True to exclude the pattern.</param>
+    /// <param name="reason">Null on success, otherwise a stable rejection code.</param>
+    /// <returns>True if the requested mode is persisted.</returns>
+    public static bool TrySetManualOnly(string? outputId, bool manualOnly, out string? reason) =>
+        EditPattern(outputId, manualOnly ? "manual" : "automatic", out reason, (window, id) => window.ChangeApiPattern(id, manualOnly));
+
+    /// <summary>Deletes one saved pattern, including an unresolved one. Request player confirmation first.</summary>
+    /// <param name="outputId">Typed output ID.</param>
+    /// <param name="reason">Null on success, otherwise a stable rejection code.</param>
+    /// <returns>True only when the deletion was persisted.</returns>
+    public static bool TryDeletePattern(string? outputId, out string? reason) =>
+        EditPattern(outputId, "delete", out reason, (window, id) => window.ChangeApiPattern(id, null));
+
+    private static bool EditPattern(string? outputId, string action, out string? reason,
+        Func<NeiWindow, string, string?> edit, string? source = null)
+    {
+        reason = Validate(outputId, 1, out var id);
+        if (reason == null)
+        {
+            if (Window is not { } window) reason = "unavailable";
+            else if (NeiApi.Busy || !window.AcceptsApiRequest) reason = "busy";
+            else reason = edit(window, id);
+        }
+        NeiApi.Trace("orders", action, source, id, reason);
+        return reason == null;
+    }
 
     /// <summary>Calculates a fresh plan without opening the terminal or changing its draft.</summary>
     /// <param name="outputId">Typed browse ID from an encoded pattern.</param>
@@ -57,9 +107,12 @@ public static class OrderApi
     {
         plan = null;
         reason = Validate(outputId, quantity, out var id);
-        if (reason != null) return false;
-        if (Window is not { } window) { reason = "unavailable"; return false; }
-        plan = window.PreviewOrder(id, quantity, out reason);
+        if (reason == null)
+        {
+            if (Window is not { } window) reason = "unavailable";
+            else plan = window.PreviewOrder(id, quantity, out reason);
+        }
+        NeiApi.Trace("orders", "preview", id: id, reason: reason, count: quantity);
         return plan != null;
     }
 
@@ -114,17 +167,15 @@ public static class OrderApi
 
     private static bool Open(string? outputId, int quantity, OrderRequestPage page, out string? reason)
     {
-        reason = Validate(outputId, quantity, out var id);
-        if (reason != null) return false;
-        if (Window is not { } window) { reason = "unavailable"; return false; }
-        if (_requesting || _notifying || PlanTooltip.IsCustomizing) { reason = "busy"; return false; }
-        _requesting = true;
-        try
+        reason = Validate(outputId, quantity, out var id) ?? SurfaceBlock();
+        if (reason == null)
         {
-            reason = _requestBlock!() ?? window.RequestOrder(id, quantity, page);
-            return reason == null;
+            _requesting = true;
+            try { reason = Window!.RequestOrder(id, quantity, page); }
+            finally { _requesting = false; }
         }
-        finally { _requesting = false; }
+        NeiApi.Trace("orders", page.ToString(), id: id, reason: reason, count: quantity);
+        return reason == null;
     }
 
     private static string? Validate(string? outputId, int quantity, out string id)
@@ -147,20 +198,20 @@ public static class OrderApi
     {
         if (OrderPreviewed is not { } handlers) return;
         var snapshot = new OrderPlan(id, quantity, plan, block, autoMaterials, blockedEntry);
-        Notify(handlers, handler => handler(snapshot));
+        Notify(nameof(OrderPreviewed), handlers, handler => handler(snapshot));
     }
 
-    internal static void Cancelled(string id, int quantity) => Notify(OrderCancelled, handler => handler(id, quantity));
+    internal static void Cancelled(string id, int quantity) => Notify(nameof(OrderCancelled), OrderCancelled, handler => handler(id, quantity));
 
     internal static void Execution(int orderId, BookmarkChainBalanceAmount request, string outcome, int accepted, string? reason)
     {
         var handlers = outcome == "started" ? OrderStarted : OrderFinished;
         if (handlers == null) return;
         var snapshot = new OrderExecution(orderId, request, outcome, accepted, reason);
-        Notify(handlers, handler => handler(snapshot));
+        Notify(outcome == "started" ? nameof(OrderStarted) : nameof(OrderFinished), handlers, handler => handler(snapshot));
     }
 
-    private static void Notify<T>(T? handlers, Action<T> invoke) where T : Delegate
+    private static void Notify<T>(string eventName, T? handlers, Action<T> invoke) where T : Delegate
     {
         if (handlers == null || _notifying) return;
         _notifying = true;
@@ -171,7 +222,7 @@ public static class OrderApi
                 try { invoke(subscriber); }
                 catch (Exception error)
                 {
-                    NeiDiagnostics.CaptureAction("order.api", () => $"subscriber_error={error.GetType().Name}");
+                    NeiApi.Trace("orders", "callback_error", id: eventName, reason: error.GetType().Name);
                 }
             }
         }

@@ -10,6 +10,11 @@
 | 已确定数量，直接查看计划 | `TryRequestOrder(outputId, quantity, out reason)` | 计算并打开计划页，仍需玩家确认 |
 | 只查询步骤和缺料 | `PreviewOrder(outputId, quantity)` | 返回计划快照，不打开页面 |
 | 查询计划或失败原因（0.18.0 起） | `TryPreviewOrder(outputId, quantity, out plan, out reason)` | 预览成功时返回 `true`，即使暂时不能开工 |
+| 单独编码样板 | `TryEncodePattern(outputId, producer, out reason, replace: false)` | 只接受当前目录的真实生产行；覆盖不同配方须显式传 `replace: true`，保留仅手动状态 |
+| 设置样板是否仅手动 | `TrySetManualOnly(outputId, manualOnly, out reason)` | 与样板管理页共用同一份存档 |
+| 删除样板 | `TryDeletePattern(outputId, out reason)` | 删除指定产物对应的样板，也可清理失效样板 |
+
+后三项自 1.1.0-dev 起提供，**直接修改玩家数据**。仅在玩家明确操作后调用，不要放在注册或绘制循环里。写入不需要打开终端，但要求 NEI 已启用且无冲突的界面、拖动或制作任务；不会替换正在编辑的订单。`invalid_producer` 表示不是当前目录中产出该物品的配方对象，或来源与配方 ID 无法唯一定位生产行；`pattern_exists` 表示需要确认覆盖，`library_unavailable` 表示库有读取问题，`write_failed` 表示未能保存（包括文件已在外部修改）。重新加载样板库、核对数据后再试，不要自行覆盖存档。见[全局 API 示例](<NEI_API.md#下单与样板>)。
 
 ## 引用 NEI 的 Mod
 

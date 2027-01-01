@@ -729,8 +729,95 @@ internal sealed partial class NeiWindow
         InvalidateBookmarkView();
     }
 
+    // An opaque token lets the public API reject stale row indices without keeping the window alive.
+    private object? _bookmarkSnapshotToken;
+    private bool _editingBookmarks;
+
+    internal BookmarkSnapshot SnapshotBookmarks() => new(_book, _bookmarkSnapshotToken ??= new object(),
+        _group, BookmarkPages(), _bookmarkStorage.SavingBlocked);
+
+    internal BookmarkBook.Entry? CurrentBookmark(BookmarkBook copy, BookmarkEntry? entry)
+    {
+        if (entry == null || !ReferenceEquals(entry.Token, _bookmarkSnapshotToken) || (uint)entry.Index >= (uint)copy.Entries.Count)
+            return null;
+        var row = copy.Entries[entry.Index];
+        return row.Page == entry.Page && row.Group == entry.Group && row.Id == entry.Id ? row : null;
+    }
+
+    internal string? BookmarkMaterial(string? id) => BookmarkBook.ValidMaterialId(id) &&
+        _catalog.TryGetItem(id, out var item) && SameId(id, item.BrowseId) ? item.BrowseId : null;
+
+    internal string? BookmarkOutput(string? key, string? product) => !string.IsNullOrEmpty(key) &&
+        BookmarkBook.ValidMaterialId(product) && BookmarkedRecipe(key!) is { } recipe
+            ? recipe.Outputs.FirstOrDefault(output => output.Amount > 0 && SameId(output.BrowseId, product))?.BrowseId : null;
+
+    internal string? EditBookmarkRoute(BookmarkBook copy, string product, string? key)
+    {
+        if (!BookmarkBook.ValidMaterialId(product)) return "invalid_item";
+        if (key != null)
+        {
+            if (BookmarkOutput(key, product) is not { } output) return "invalid_recipe_or_product";
+            product = output;
+        }
+
+        // As in ToggleFavorite, split old recipe-wide favorites before overriding a single output.
+        // Abort the entire edit if even one of the sibling outputs cannot be preserved.
+        bool migrated = false;
+        foreach (var old in copy.Favorites.ToArray())
+        {
+            if (BookmarkedRecipe(old) is not { } recipe || !ProducesFavorite(recipe, product)) continue;
+            foreach (var output in recipe.Outputs.Where(output => output.Amount > 0 && !SameId(output.BrowseId, product)))
+                if (copy.FavoriteRoute(output.BrowseId) == null && !copy.SetFavoriteRoute(output.BrowseId, old)) return "limit";
+            copy.ToggleFavorite(old);
+            migrated = true;
+        }
+        if (copy.FavoriteRoute(product) == key) return migrated ? null : "unchanged";
+        return copy.SetFavoriteRoute(product, key) ? null : "limit";
+    }
+
+    private bool BookmarkApiBusy => _editingBookmarks || _producing || _bookmarkDrag != null || _confirmBookmarkPageDelete;
+
+    internal string? NavigateApiBookmarks(string? page, bool reload = false)
+    {
+        if (BookmarkApiBusy || SearchFocused || _treeOpen) return "busy";
+        if (reload) return ReloadBookmarks() ? null : "reload_failed";
+        if (page == null || !BookmarkPages().Contains(page)) return "invalid_page";
+        CloseBookmarkPageEditor();
+        SelectBookmarkGroup(page);
+        return null;
+    }
+
+    internal string? EditBookmarks(Func<NeiWindow, BookmarkBook, string?> change)
+    {
+        if (BookmarkApiBusy) return "busy";
+        if (_bookmarkStorage.SavingBlocked) return "saving_blocked";
+        _editingBookmarks = true;
+        try
+        {
+            var token = _bookmarkSnapshotToken ??= new object();
+            var copy = _book.CopyForEdit();
+            if (change(this, copy) is { } reason) return reason;
+            if (!ReferenceEquals(token, _bookmarkSnapshotToken) || !ReferenceEquals(NeiApi.Window, this)) return "busy";
+            if (!_bookmarkStorage.TrySave(copy, checkForChanges: true)) return "save_failed";
+
+            _book = copy;
+            BookmarksChanged();
+            _itemTargets.Clear();
+            _firstOrderTarget = 0;
+            ClearItemTooltipInput();
+            if (_group != BookmarkBook.DefaultPage && !_book.PageNames.Contains(_group))
+            {
+                CloseBookmarkPageEditor();
+                SelectBookmarkGroup(BookmarkBook.DefaultPage);
+            }
+            return null;
+        }
+        finally { _editingBookmarks = false; }
+    }
+
     private void InvalidateBookmarkView()
     {
+        _bookmarkSnapshotToken = null;
         // Only a change to the bookmarks or catalog invalidates the candidate list
         // and its selection callback. Stock updates don't change which items qualify.
         if (_pinnedItems?.Origin is CandidateSource.Bookmark or CandidateSource.Chain) ClearSupportedItemsTip();

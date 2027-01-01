@@ -4,6 +4,8 @@ NEI 0.13.0 起，`NotEnoughItems.RecipeDisplayApi` 可以在玩家查询产物�
 
 这个接口**只展示**。物品槽仍可点击查询，但配方没有收藏、转入制作或下单按钮，也不写入游戏、U 用途索引、样板或制作链。如果还需要通过 `Catalog.Shared.GetRecipesProducing`、`GetRecipesUsing` 查询，请改用 `RecipeApi`。两种接口都不负责执行机器逻辑，也不会凭配方自动创建可浏览的新物品。
 
+1.1.0-dev 起，可用 `RecipeApi.GetMethods("item:example:plate")` 查询包含展示页签的只读快照。用返回的 `RecipeMethodInfo.Id` 调用 `RecipeApi.TryOpenLookup("item:example:plate", false, out var reason, method.Id)` 即可定位到该页签；这里的 `method` 是快照中的一项，不是登记时传入的 `RecipeCategory`。见[全局 API](<NEI_API.md>)。
+
 ## 登记一个制作方式
 
 编译时引用 `NotEnoughItems.dll`，不要把它打进自己的 Mod。若 NEI 是必需依赖，在 BepInEx 插件类加 `[BepInDependency("casualtiesunknown.notenoughitems", "0.13.0")]`。以下代码放在插件类中，文件顶部加 `using NotEnoughItems;`。将示例物品 ID 换成游戏或模组已登记的 ID；`Owner` 换成自己插件的 GUID。

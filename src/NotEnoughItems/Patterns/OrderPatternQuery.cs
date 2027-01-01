@@ -47,9 +47,13 @@ internal sealed class OrderPatternRow
             _source.Length == 0 ? string.Empty : sourceName?.Invoke(_source));
     }
 
-    internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName, Func<CatalogItem, string>? readDescription) =>
-        NeiSearch.Matches(query, _text, _source, _item?.CategoryId ?? string.Empty, _item?.Description ?? string.Empty,
+    internal bool Matches(string query, PinyinSearch? pinyin, Func<string, string>? sourceName,
+        Func<CatalogItem, string>? readDescription, Func<CatalogItem, bool, bool>? rules = null)
+    {
+        bool match = NeiSearch.Matches(query, _text, _source, _item?.CategoryId ?? string.Empty, _item?.Description ?? string.Empty,
             OutputId, pinyin, sourceName, _item == null || readDescription == null ? null : () => readDescription(_item));
+        return _item == null || rules == null ? match : rules(_item, match);
+    }
 }
 
 /// <summary>Lists only encoded patterns. Carried stock annotates those rows without adding any.</summary>
@@ -71,6 +75,7 @@ internal sealed class OrderPatternQuery
     private int _rankedCount;
 
     private string? _query;
+    private int _searchRevision;
     private PinyinSearch? _pinyin;
     private Func<CatalogItem, string>? _readDescription;
     private OrderPatternSort _sort;
@@ -87,7 +92,8 @@ internal sealed class OrderPatternQuery
         IReadOnlyDictionary<string, double> stock, string? query, OrderPatternSort sort = OrderPatternSort.Name,
         bool descending = false, PinyinSearch? pinyin = null, Func<string, string>? sourceName = null,
         Func<CatalogItem, string>? readDescription = null, RuleSort? ruleSort = null,
-        IReadOnlyList<CatalogItem>? ruleItems = null, OrderPatternView view = OrderPatternView.Terminal)
+        IReadOnlyList<CatalogItem>? ruleItems = null, OrderPatternView view = OrderPatternView.Terminal,
+        int searchRevision = 0, Func<string, Func<CatalogItem, bool, bool>?>? captureRules = null)
     {
         if (catalog == null) throw new ArgumentNullException(nameof(catalog));
         if (patterns == null) throw new ArgumentNullException(nameof(patterns));
@@ -135,8 +141,9 @@ internal sealed class OrderPatternQuery
 
         query ??= string.Empty;
         if (_query == query && _sort == sort && _view == view && _descending == descending && ReferenceEquals(_pinyin, pinyin) &&
-            _readDescription == readDescription) return _result;
+            _readDescription == readDescription && _searchRevision == searchRevision) return _result;
         string expression = ToNeiQuery(query);
+        var rules = captureRules?.Invoke(query);
         IEnumerable<OrderPatternRow> rows = _byName;
         if (sort == OrderPatternSort.Rules)
         {
@@ -144,7 +151,8 @@ internal sealed class OrderPatternQuery
             rows = descending ? _byRules.Take(_rankedCount).Reverse().Concat(_byRules.Skip(_rankedCount)) : _byRules;
         }
         if (view == OrderPatternView.Terminal) rows = rows.Where(row => row.IsCraftable);
-        if (expression.Length > 0) rows = rows.Where(row => row.Matches(expression, pinyin, sourceName, readDescription));
+        if (expression.Length > 0 || rules != null)
+            rows = rows.Where(row => row.Matches(expression, pinyin, sourceName, readDescription, rules));
         if (sort == OrderPatternSort.StoredAmount)
             // Zero is an actual stock count. Stable sorting keeps the name/ID order for ties.
             rows = descending ? rows.OrderByDescending(row => row.StoredAmount) : rows.OrderBy(row => row.StoredAmount);
@@ -152,6 +160,7 @@ internal sealed class OrderPatternQuery
 
         _result = Array.AsReadOnly(rows.ToArray());
         _query = query;
+        _searchRevision = searchRevision;
         _sort = sort;
         _view = view;
         _descending = descending;

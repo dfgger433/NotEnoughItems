@@ -505,6 +505,8 @@ namespace NotEnoughItems
         public string Description { get; }
         /// <summary>Registration source, or native for a game recipe.</summary>
         public string Source { get; }
+        /// <summary>Case-sensitive key used by recipe bookmarks and preferred routes. Only indexed rows can be bookmarked.</summary>
+        public string BookmarkKey => "recipe/" + Source + "/" + Id;
         /// <summary>Normalized inputs, including catalysts and generic quality requirements.</summary>
         public IReadOnlyList<RecipeIngredient> Inputs { get; }
         /// <summary>Normalized outputs.</summary>
@@ -726,7 +728,25 @@ namespace NotEnoughItems
         /// <summary>The process-wide catalog used by <see cref="RecipeApi"/>.</summary>
         public static Catalog Shared { get; } = new Catalog();
         internal RecipeDisplayRegistry Displays { get; } = new();
-        internal PlanTooltipRegistry PlanTooltips { get; } = new();
+        internal PlanTooltipRegistry PlanTooltips { get; } = new("recipes");
+
+        internal IEnumerable<string> DescribeProviders()
+        {
+            foreach (var row in Displays.Describe()) yield return row;
+            foreach (var row in PlanTooltips.Describe()) yield return row;
+            foreach (var row in _overlays.Describe()) yield return row;
+            foreach (var category in _providerCategories.Values) yield return NeiApi.Registration("category", category.Source, category.Id);
+            foreach (var source in _providerRecipes)
+                foreach (string id in source.Value.Keys) yield return NeiApi.Registration("recipes", source.Key, id);
+            foreach (var item in _providerItems.Values) yield return NeiApi.Registration("items", item.Source, item.BrowseId);
+        }
+
+        internal void ClearProvider(string owner)
+        {
+            var ids = _providerItems.Values.Where(item => SameId(owner, item.Source)).Select(item => item.BrowseId).ToArray();
+            foreach (string id in ids) _providerItems.Remove(id);
+            if (ClearSource(owner, false) || ids.Length != 0) Invalidate();
+        }
 
         /// <summary>Creates an independent catalog instance.</summary>
         public Catalog()
@@ -866,6 +886,7 @@ namespace NotEnoughItems
                 throw new ArgumentNullException(nameof(item));
             _providerItems[item.BrowseId] = item;
             Refresh();
+            if (this == Shared) NeiApi.Trace("items", "register", item.Source, item.BrowseId);
         }
 
         /// <summary>Registers a virtual item that has no live game object.</summary>
@@ -881,6 +902,7 @@ namespace NotEnoughItems
                 throw new ArgumentNullException(nameof(category));
             _providerCategories[category.Id] = category;
             Refresh();
+            if (this == Shared) NeiApi.Trace("recipes", "category", category.Source, category.Id);
         }
 
         /// <summary>Registers or replaces a provider recipe without requiring a machine object.</summary>
@@ -896,6 +918,7 @@ namespace NotEnoughItems
             }
             recipes[recipe.Id] = recipe;
             Refresh();
+            if (this == Shared) NeiApi.Trace("recipes", "register", source, recipe.Id);
         }
 
         /// <summary>Replaces one source's metadata on one native recipe. Applied on the next catalog query.</summary>
@@ -908,42 +931,32 @@ namespace NotEnoughItems
         {
             _overlays.Set(NormalizeSource(source), recipe, output, inputs);
             Invalidate();
+            if (this == Shared) NeiApi.Trace("recipes", "overlay", NormalizeSource(source), count: inputs?.Count ?? 0);
         }
 
         /// <summary>Replaces a source's categories and recipes and clears its overlays and plan tooltip provider.</summary>
         public void ReplaceSource(string source, IEnumerable<RecipeCategory> categories, IEnumerable<Recipe> recipes)
         {
-            ClearSource(source, false);
             string owner = NormalizeSource(source);
-            if (categories != null)
-            {
-                foreach (RecipeCategory category in categories)
-                {
-                    if (category != null)
-                        _providerCategories[category.Id] = WithSource(category, owner);
-                }
-            }
+            // Finish enumerating provider code before removing the previous batch.
+            var nextCategories = categories?.Where(c => c != null).Select(c => WithSource(c, owner)).ToArray();
+            var owned = new Dictionary<string, Recipe>(StringComparer.OrdinalIgnoreCase);
             if (recipes != null)
-            {
-                foreach (Recipe recipe in recipes)
-                {
-                    if (recipe == null)
-                        continue;
-                    if (!_providerRecipes.TryGetValue(owner, out Dictionary<string, Recipe> owned))
-                    {
-                        owned = new Dictionary<string, Recipe>(StringComparer.OrdinalIgnoreCase);
-                        _providerRecipes[owner] = owned;
-                    }
-                    owned[recipe.Id] = recipe;
-                }
-            }
+                foreach (var recipe in recipes)
+                    if (recipe != null) owned[recipe.Id] = recipe;
+            ClearSource(owner, false);
+            if (nextCategories != null)
+                foreach (var category in nextCategories) _providerCategories[category.Id] = category;
+            if (owned.Count != 0) _providerRecipes[owner] = owned;
             Refresh();
+            if (this == Shared) NeiApi.Trace("recipes", "replace", owner, count: owned.Count);
         }
 
         /// <summary>Clears a source's categories, recipes, overlays and plan tooltip provider.</summary>
         public void ClearSource(string source)
         {
             ClearSource(source, true);
+            if (this == Shared) NeiApi.Trace("recipes", "clear", NormalizeSource(source));
         }
 
         /// <summary>Looks up an item by stable ID.</summary>
@@ -1310,17 +1323,18 @@ namespace NotEnoughItems
             return Array.Empty<Recipe>();
         }
 
-        private void ClearSource(string source, bool refresh)
+        private bool ClearSource(string source, bool refresh)
         {
             string owner = NormalizeSource(source);
             var categoryIds = _providerCategories.Values.Where(x => string.Equals(x.Source, owner, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id).ToList();
             foreach (string categoryId in categoryIds)
                 _providerCategories.Remove(categoryId);
-            _providerRecipes.Remove(owner);
-            _overlays.Clear(owner);
+            bool removedRecipes = _providerRecipes.Remove(owner);
+            bool removedOverlays = _overlays.Clear(owner);
             PlanTooltips.Remove(owner);
             if (refresh)
                 Refresh();
+            return categoryIds.Count != 0 || removedRecipes || removedOverlays;
         }
 
         private static RecipeCategory WithSource(RecipeCategory category, string source)
@@ -1477,8 +1491,11 @@ namespace NotEnoughItems
     }
 
     /// <summary>Process-wide registration facade for future and optional machine mods.</summary>
-    public static class RecipeApi
+    public static partial class RecipeApi
     {
+        /// <summary>Contract major version, independent of the installed plugin release.</summary>
+        public static int ApiVersion => 1;
+
         /// <summary>The catalog receiving registrations.</summary>
         public static Catalog Catalog => NotEnoughItems.Catalog.Shared;
 
@@ -1526,6 +1543,7 @@ namespace NotEnoughItems
         public static void Refresh()
         {
             Catalog.Refresh();
+            NeiApi.Trace("recipes", "refresh", count: Catalog.Recipes.Count);
         }
     }
 }

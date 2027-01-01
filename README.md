@@ -172,6 +172,12 @@ Together 联机**刷取物品和液体**需要房主和使用该功能的客户�
 
 第三方署名、上游许可证和素材来源统一存放在 [docs/](<docs>)，构建和安装后也随插件放在 DLL 旁的 `docs/`。代码采用 LGPL 不代表含贴图的整包可以商业使用或直接公开分发。混合图集、两张来源待确认的控件图，以及第三方代码与依赖的署名和发布义务，见[第三方鸣谢与许可说明](<docs/THIRD_PARTY_NOTICES.md>)。
 
+## 全局 NEI API
+
+其他 BepInEx Mod 可以通过 `NotEnoughItems.NeiApi` 发现八个模块、检查窗口是否可用、延迟执行界面操作，并在卸载时按来源清理注册。`BookmarkApi` 读写实际书签，`OrderApi` 管理样板和下单，`SearchApi` 扩展目录和样板搜索，`TooltipApi` 修改悬浮文字，`RecipeApi` 和 `RecipeDisplayApi` 定义配方与制作方式，`UiApi` 添加交互层，`SettingsApi` 在扳手 →「模组」页注册设置。旧接口仍可单独使用。
+
+见[八类接口与调用时机](<docs/NEI_API.md>)及[随回归测试编译的完整插件示例](<docs/examples/NeiIntegration.cs>)。开启全量调试日志后，搜索 `[api.snapshot]` 查看已注册的来源和 ID，搜索 `[api.` 查看后续操作、拒绝原因及回调错误。
+
 ## 下单模式 API
 
 其他 BepInEx Mod 可通过 `NotEnoughItems.OrderApi` 查询样板、预览计划或订阅订单事件。0.18.0 起，`TryOpenOrder` 可让玩家先选配方、编码样板，再修改建议数量；`TryPreviewOrder` 可读取终端物料清单、步骤间的材料流向或预览失败原因。两者都遵守「仅手动」限制。只接受已编码样板时，仍用 `TryOpenOrderQuantity` 打开数量页，或用 `TryRequestOrder` 查看计划。**下单请求不会自动开工**，玩家点击「开始」后仍会重新核对库存与配方。见[调用示例及可选依赖接入](<docs/ORDER_API.md>)。

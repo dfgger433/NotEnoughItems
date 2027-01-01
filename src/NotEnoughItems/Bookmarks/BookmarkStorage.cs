@@ -14,7 +14,8 @@ internal sealed class BookmarkStorage(string directory)
     private static readonly ManualLogSource Log = Logger.CreateLogSource("NotEnoughItems.Bookmarks");
     private const int MaximumBytes = 64 * 1024 * 1024;
     private readonly string _path = Path.Combine(directory, "bookmarks.json");
-    private bool _hasFile, _blocked;
+    private string? _fileHash;
+    private bool _blocked;
     internal bool SavingBlocked => _blocked;
 
     internal BookmarkBook Load(ConfigFile config)
@@ -23,8 +24,8 @@ internal sealed class BookmarkStorage(string directory)
         {
             if (ReadFile(_path) is { } data)
             {
-                var book = BookmarkBook.FromJson(data, out bool needsUpgrade);
-                _hasFile = true;
+                var book = BookmarkBook.FromJson(Utf8.GetString(data).TrimStart('\uFEFF'), out bool needsUpgrade);
+                _fileHash = RecipePattern.Hash(data);
                 if (needsUpgrade) TrySave(book);
                 return book;
             }
@@ -46,12 +47,12 @@ internal sealed class BookmarkStorage(string directory)
             if (ReadFile(_path) is not { } data)
             {
                 // A new installation still needs to be able to save its first bookmark.
-                if (_hasFile) _blocked = true;
+                if (_fileHash != null) _blocked = true;
                 Log.LogWarning($"Cannot reload bookmarks: {_path} was not found.");
                 return null;
             }
-            var book = BookmarkBook.FromJson(data);
-            _hasFile = true;
+            var book = BookmarkBook.FromJson(Utf8.GetString(data).TrimStart('\uFEFF'));
+            _fileHash = RecipePattern.Hash(data);
             _blocked = false;
             return book;
         }
@@ -88,7 +89,7 @@ internal sealed class BookmarkStorage(string directory)
         finally { config.SaveOnConfigSet = autosave; }
     }
 
-    internal bool TrySave(BookmarkBook book)
+    internal bool TrySave(BookmarkBook book, bool checkForChanges = false)
     {
         if (_blocked) return false;
         string temp = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
@@ -97,6 +98,7 @@ internal sealed class BookmarkStorage(string directory)
         {
             byte[] bytes = Utf8.GetBytes(book.ToJson());
             if (bytes.Length > MaximumBytes) throw new InvalidDataException("Bookmark file is too large.");
+            string hash = RecipePattern.Hash(bytes);
             Directory.CreateDirectory(directory);
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -104,10 +106,16 @@ internal sealed class BookmarkStorage(string directory)
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(flushToDisk: true);
             }
-            if (_hasFile) File.Replace(temp, _path, null);
+            if (_fileHash != null)
+            {
+                // External callers must not overwrite a book edited on disk since the last load/save.
+                if (checkForChanges && (ReadFile(_path) is not { } current || RecipePattern.Hash(current) != _fileHash))
+                    throw new IOException("Bookmarks changed on disk. Reload before editing.");
+                File.Replace(temp, _path, null);
+            }
             else File.Move(temp, _path); // Initial creation and migration must not clobber a file that appeared meanwhile.
             ownsTemp = false;
-            _hasFile = true;
+            _fileHash = hash;
             return true;
         }
         catch (Exception ex) when (IsStorageError(ex))
@@ -122,7 +130,7 @@ internal sealed class BookmarkStorage(string directory)
         }
     }
 
-    private static string? ReadFile(string path)
+    private static byte[]? ReadFile(string path)
     {
         FileStream stream;
         try { stream = File.OpenRead(path); }
@@ -131,8 +139,10 @@ internal sealed class BookmarkStorage(string directory)
         using (stream)
         {
             if (stream.Length > MaximumBytes) throw new InvalidDataException("Bookmark file is too large.");
-            using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: false);
-            return reader.ReadToEnd().TrimStart('\uFEFF');
+            using var reader = new BinaryReader(stream);
+            var bytes = reader.ReadBytes((int)stream.Length);
+            if (bytes.Length != stream.Length) throw new EndOfStreamException();
+            return bytes;
         }
     }
 

@@ -62,11 +62,17 @@ internal static class CatalogListing
     }
 
     internal static CatalogItem[] Filter(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
-        Func<string, string>? sourceName = null, Func<CatalogItem, string>? readDescription = null) => sortedItems
-        .Where(item => NeiSearch.Matches(query, item.SearchText, item.Source,
-            item.CategoryId, item.Description, item.SearchIds, pinyin, sourceName,
-            readDescription == null ? null : () => readDescription(item)))
-        .ToArray();
+        Func<string, string>? sourceName = null, Func<CatalogItem, string>? readDescription = null) =>
+        FilterWithRules(sortedItems, query, pinyin, sourceName, readDescription, null);
+
+    internal static CatalogItem[] FilterWithRules(IEnumerable<CatalogItem> sortedItems, string query, PinyinSearch? pinyin,
+        Func<string, string>? sourceName, Func<CatalogItem, string>? readDescription, Func<CatalogItem, bool, bool>? rules) =>
+        sortedItems.Where(item =>
+        {
+            bool match = NeiSearch.Matches(query, item.SearchText, item.Source, item.CategoryId, item.Description,
+                item.SearchIds, pinyin, sourceName, readDescription == null ? null : () => readDescription(item));
+            return rules?.Invoke(item, match) ?? match;
+        }).ToArray();
 
     private static string SortName(string source, Func<string, string>? sourceName)
     {
