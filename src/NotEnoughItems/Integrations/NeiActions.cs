@@ -260,7 +260,7 @@ internal static partial class NeiActions
             return Submit(session, camera.body, [new(entry, amount, data)], false, out _, out dropped, out submitted);
         var error = PrepareGive(entry, out var prefabId, out bool custom);
         if (error != null) return error;
-        return GiveOffline(camera, entry, amount, prefabId, custom, out _, out dropped, data: data);
+        return GiveOffline(camera, entry, amount, prefabId, custom, out dropped, data);
     }
 
     internal static bool IsRegisteredLiquid(string id) =>
@@ -289,14 +289,6 @@ internal static partial class NeiActions
             LogFailure("Resolve give prefab", error);
             return Text("actions.error.prefab_missing", prefabId);
         }
-    }
-
-    // Count only accepted items. Do not allocate an array or attempt the rest of a
-    // potentially large chain request after the first placement refusal.
-    internal static void DeliverToCapacity(int requested, Func<int, bool> tryGive, out int delivered)
-    {
-        for (delivered = 0; delivered < requested; delivered++)
-            if (!tryGive(delivered)) break;
     }
 
     private static Item CreateItem(CatalogItem entry, string prefabId, bool custom, Vector2 position)
@@ -341,46 +333,24 @@ internal static partial class NeiActions
     }
 
     private static string? GiveOffline(PlayerCamera camera, CatalogItem entry, int amount, string prefabId, bool custom,
-        out int delivered, out int dropped, BookmarkItemData? data)
+        out int dropped, BookmarkItemData? data)
     {
-        var world = WorldGeneration.world;
-        var body = camera.body;
-        string itemId = entry.Id;
-        GameObject? instance = null;
-        int leftNearby = 0;
-        delivered = 0;
+        SpawnBatch? batch = null;
         try
         {
-            // Follow `spawn … player` in single-player without opening or writing to the console.
-            bool vanilla = UsesVanillaPickup(Plugin.Instance?.ItemSpawnMode ?? SpawnMode.Nei, entry.Kind);
-            var template = PrepareTemplate(data);
-            var inventory = vanilla ? null : new SpawnInventory(body);
-            inventory?.Scan();
-            Vector2 playerPosition = vanilla ? (Vector2)body.transform.position : default;
-            MarkCheat(world);
-            DeliverToCapacity(amount, index =>
-            {
-                var position = SpawnPosition(vanilla ? playerPosition : (Vector2)body.transform.position, index, vanilla);
-                var item = CreateGiveItem(entry, prefabId, custom, position, template, false);
-                instance = item.gameObject;
-                if (!(vanilla ? TryVanillaPickup(body, item!) : inventory!.Stow(item!, explicitPlacement: false))) leftNearby++;
-                instance = null; // This instance is now with the player or deliberately left nearby.
-                return true;
-            }, out delivered);
+            var delivery = UsesVanillaPickup(Plugin.Instance?.ItemSpawnMode ?? SpawnMode.Nei, entry.Kind)
+                ? SpawnDelivery.Vanilla : SpawnDelivery.Ordinary;
+            batch = new SpawnBatch(camera.body, [new(entry, amount, prefabId, custom, PrepareTemplate(data))],
+                camera, requiresDebug: false, delivery: delivery);
+            StartBatch(batch);
             return null;
         }
         catch (Exception error)
         {
-            if (instance) UnityEngine.Object.Destroy(instance);
             LogFailure("Give", error);
-            return Text("actions.error.partial_give", delivered, amount, itemId);
+            return Text("actions.error.partial_give", batch?.Cursor.Delivered ?? 0, amount, entry.Id);
         }
-        finally
-        {
-            dropped = leftNearby;
-            // Even a partially completed batch may already have changed the inventory.
-            Plugin.Instance?.QueueInventoryRefresh(camera);
-        }
+        finally { dropped = batch?.Dropped ?? 0; }
     }
 
     private static void FillTemporaryBottle(WaterContainerItem bottle, string liquidId)

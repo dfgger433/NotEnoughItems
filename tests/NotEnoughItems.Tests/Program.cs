@@ -237,9 +237,10 @@ static int RunTests()
         ("bookmark counts override catalog defaults without changing right-click or container limits", SharedSlotGiveAmount),
         ("multi-digit quantities parse, clamp and survive config reload", CatalogQuantityTests.Run),
         ("spawn mode defaults to NEI and persists both choices in BepInEx config", SpawnModeConfig),
-        ("frame spawning is opt-in and does not change the selected pickup mode", FrameSpawnConfig),
+        ("frame spawning defaults on, preserves explicit choices and does not change pickup mode", FrameSpawnConfig),
+        ("ordinary, bookmark and Together spawns use the same scheduler", InventoryMutationSmoke.SpawnScheduling),
         ("spawn runs resume in order, stop at capacity and never retry cancelled or failed writes", SpawnRuns),
-        ("large local bookmark runs yield even on existing default-off configurations", LargeSpawnRuns),
+        ("the same frame switch controls small and large local spawns without forced progress", LargeSpawnRuns),
         ("missing-material spawning is opt-in and the setting persists", MissingSpawnOptIn),
         ("requiring the crafting panel is opt-in, persists and only blocks backpack crafting", RequireCraftingPanelOptIn),
         ("vanilla spawning uses the player position for items and preserves NEI liquid delivery", SpawnPlacement),
@@ -1657,13 +1658,12 @@ static void SharedSlotGiveAmount()
 {
     var actions = typeof(Catalog).Assembly.GetType("NotEnoughItems.NeiActions", throwOnError: true)!;
     var slotAmount = actions.GetMethod("SlotGiveAmount", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-    var deliver = actions.GetMethod("DeliverToCapacity", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
     foreach (var (requested, room) in new[] { (137, 137), (137, 86), (int.MaxValue, 0) })
     {
         int attempts = 0;
-        object?[] args = [requested, (Func<int, bool>)(_ => attempts++ < room), null];
-        deliver.Invoke(null, args);
-        Check((int)args[2]! == room && attempts == (room < requested ? room + 1 : requested),
+        var cursor = new SpawnCursor([requested]);
+        cursor.Write((_, _) => attempts++ < room, sliced: false);
+        Check(cursor.Delivered == room && attempts == (room < requested ? room + 1 : requested),
             "Stop at the first inventory refusal without counting it or cutting off at 64.");
     }
     int Amount(int button, int value) => (int)slotAmount.Invoke(null, [button, value])!;
@@ -1737,20 +1737,26 @@ static void SpawnRuns()
 
 static void LargeSpawnRuns()
 {
-    Check(!new SpawnCursor([1]).NeedsFrames(true) && !new SpawnCursor([32, 32]).NeedsFrames(false) &&
-        new SpawnCursor([2]).NeedsFrames(true) && new SpawnCursor([32, 33]).NeedsFrames(false),
-        "Apply the automatic threshold to the whole request and preserve the small-batch setting.");
+    foreach (int[] counts in new int[][] { [1], [2], [32, 32], [32, 33], [18069] })
+    {
+        var instant = new SpawnCursor(counts);
+        Check(instant.NeedsFrames(true) == (instant.Total > 1) && !instant.NeedsFrames(false),
+            $"Only enabled multi-item requests may queue: total={instant.Total}.");
+        instant.Write((_, _) => true, instant.NeedsFrames(false));
+        Check(instant.State == SpawnCursor.Outcome.Complete && instant.Delivered == instant.Total,
+            "A disabled request must finish in one write, never returning a running progress message.");
+    }
     var run = new SpawnCursor([18069]);
     int next = 0, frames = 0;
-    while (run.State == SpawnCursor.Outcome.Running && frames < 600)
+    while (run.State == SpawnCursor.Outcome.Running && frames < run.Total)
     {
-        Check(run.NeedsFrames(false), "The last partial frame is still part of the original large request.");
+        Check(run.NeedsFrames(true) && !run.NeedsFrames(false), "Disabling must also stop an in-flight large request.");
         int before = next;
-        run.Advance((row, index) => row == 0 && index == next++, limit: SpawnCursor.FrameLimit);
+        run.Write((row, index) => row == 0 && index == next++, sliced: true);
         Check(next - before is > 0 and <= 32, "Bound per-frame placement, even if all writes are fast.");
         frames++;
     }
-    Check(run.State == SpawnCursor.Outcome.Complete && run.Delivered == 18069 && frames == 565,
+    Check(run.State == SpawnCursor.Outcome.Complete && run.Delivered == 18069 && frames >= 565,
         "The observed 18,069-item request must yield without losing or duplicating any items.");
 }
 
@@ -1759,17 +1765,23 @@ static void FrameSpawnConfig()
     var path = Path.Combine(AppContext.BaseDirectory, $"nei-frame-spawn-{Guid.NewGuid():N}.cfg");
     const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
     var bind = typeof(Plugin).GetMethod("BindFrameSpawn", flags)!;
-    BepInEx.Configuration.ConfigEntry<bool> Reload() => (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null,
-        [new BepInEx.Configuration.ConfigFile(path, saveOnInit: false)])!;
+    var bindMode = typeof(Plugin).GetMethod("BindSpawnMode", flags)!;
+    BepInEx.Configuration.ConfigEntry<bool> Reload(out BepInEx.Configuration.ConfigEntryBase mode)
+    {
+        var config = new BepInEx.Configuration.ConfigFile(path, saveOnInit: false);
+        mode = (BepInEx.Configuration.ConfigEntryBase)bindMode.Invoke(null, [config])!;
+        return (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null, [config])!;
+    }
     try
     {
-        var entry = Reload();
-        Check(!entry.Value && entry.Definition.Key == "FrameSpawn", "Opt-in only on existing and clean installs.");
-        entry.Value = true;
-        entry = Reload();
-        Check(entry.Value, "Persist the opt-in.");
+        var entry = Reload(out var mode);
+        Check(entry.Value && entry.Definition.Key == "FrameSpawn", "A missing FrameSpawn key must default on.");
+        mode.BoxedValue = Enum.Parse(mode.SettingType, "SpawnToPlayer");
         entry.Value = false;
-        Check(!Reload().Value, "Persist the opt-out.");
+        entry = Reload(out mode);
+        Check(!entry.Value && mode.BoxedValue.ToString() == "SpawnToPlayer", "Keep existing opt-outs and vanilla pickup.");
+        entry.Value = true;
+        Check(Reload(out mode).Value && mode.BoxedValue.ToString() == "SpawnToPlayer", "Re-enabling preserves pickup mode.");
     }
     finally { File.Delete(path); }
 }

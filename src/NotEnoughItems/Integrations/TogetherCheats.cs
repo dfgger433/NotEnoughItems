@@ -206,31 +206,12 @@ internal static class TogetherCheats
                 instance => PublishWorldItem(instance, validate, register, UnityEngine.Object.Destroy)));
         }
 
-        if (chain)
-        {
-            var batch = new NeiActions.SpawnBatch(body, prepared, remote ? null : PlayerCamera.main, requiresDebug);
-            try { NeiActions.StartBatch(batch); }
-            finally { given = batch.Cursor.Delivered; }
-            return true;
-        }
-        var inventory = remote ? null : new NeiActions.SpawnInventory(body);
-        try
-        {
-            inventory?.Scan();
-            NeiActions.MarkCheat(world);
-            foreach (var row in prepared)
-            for (int i = 0; i < row.Count; i++)
-            {
-                var position = NeiActions.SpawnPosition(body.transform.position, i, vanilla: false);
-                var item = row.Create(position);
-                if (!row.Publish!(item.gameObject)) return false;
-                // A remote forced pickup can snap back. Guests pick up ordinary gives on the ground.
-                if (remote || !inventory!.Stow(item, explicitPlacement: false)) dropped++;
-                given++;
-            }
-            return true;
-        }
-        finally { if (!remote) Plugin.Instance?.QueueInventoryRefresh(PlayerCamera.main); }
+        var delivery = chain ? NeiActions.SpawnDelivery.InventoryOnly
+            : remote ? NeiActions.SpawnDelivery.Ground : NeiActions.SpawnDelivery.Ordinary;
+        var batch = new NeiActions.SpawnBatch(body, prepared, remote ? null : PlayerCamera.main, requiresDebug, delivery);
+        try { NeiActions.StartBatch(batch); }
+        finally { given = batch.Cursor.Delivered; dropped = batch.Dropped; }
+        return true;
     }
 
     private static CatalogItem? ResolveEntry(Catalog catalog, string id, bool liquid) =>

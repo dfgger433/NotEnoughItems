@@ -11,6 +11,7 @@ internal static partial class NeiActions
 {
     private static SpawnBatch? _pending;
     internal static bool Spawning => _pending != null;
+    internal static string? PendingSpawnMessage => _pending?.Message();
 
     internal static void CancelSpawn()
     {
@@ -54,10 +55,11 @@ internal static partial class NeiActions
     internal sealed class SpawnRow(CatalogItem entry, int count, string prefab, bool custom,
         BookmarkItemState.SpawnTemplate? template, Func<GameObject, bool>? publish = null)
     {
+        internal readonly CatalogItem Entry = entry;
         internal readonly int Count = count;
         internal readonly Func<GameObject, bool>? Publish = publish;
 
-        internal Item Create(Vector2 position) => CreateGiveItem(entry, prefab, custom, position, template, Publish != null);
+        internal Item Create(Vector2 position) => CreateGiveItem(Entry, prefab, custom, position, template, Publish != null);
     }
 
     internal static BookmarkItemState.SpawnTemplate? PrepareTemplate(BookmarkItemData? data,
@@ -82,23 +84,33 @@ internal static partial class NeiActions
         }
     }
 
+    internal enum SpawnDelivery { InventoryOnly, Ordinary, Vanilla, Ground }
+
+    internal static string GiveMessage(bool liquid, int dropped) => liquid
+        ? dropped > 0 ? Text("item.liquid_dropped", dropped) : Text("item.liquid_given")
+        : dropped > 0 ? Text("item.given_dropped", dropped) : Text("item.given");
+
     internal sealed class SpawnBatch
     {
         internal readonly PlayerCamera? Camera;
         internal readonly Body Body;
         internal readonly SpawnCursor Cursor;
         internal readonly bool RequiresDebug;
+        internal int Dropped { get; private set; }
         internal int Frame { get; private set; } = Time.frameCount;
         private readonly List<SpawnRow> _rows;
-        private readonly SpawnInventory _inventory;
+        private readonly SpawnDelivery _delivery;
+        private readonly SpawnInventory? _inventory;
         private readonly Func<int, int, bool> _place;
         private readonly long _started = Stopwatch.GetTimestamp();
         private int _writes;
 
-        internal SpawnBatch(Body body, List<SpawnRow> rows, PlayerCamera? camera, bool requiresDebug)
+        internal SpawnBatch(Body body, List<SpawnRow> rows, PlayerCamera? camera, bool requiresDebug,
+            SpawnDelivery delivery = SpawnDelivery.InventoryOnly)
         {
             (Body, _rows, Camera, RequiresDebug) = (body, rows, camera, requiresDebug);
-            _inventory = new SpawnInventory(body);
+            _delivery = delivery;
+            if (delivery is SpawnDelivery.InventoryOnly or SpawnDelivery.Ordinary) _inventory = new SpawnInventory(body);
             Cursor = new SpawnCursor(rows.Select(row => row.Count).ToArray());
             _place = Place;
         }
@@ -108,7 +120,10 @@ internal static partial class NeiActions
             SpawnCursor.Outcome.Running => Text("bookmark.spawn.progress", Cursor.Delivered, Cursor.Total),
             SpawnCursor.Outcome.Cancelled => Text("bookmark.spawn.cancelled", Cursor.Delivered, Cursor.Total),
             SpawnCursor.Outcome.Full => Text("chain.spawn.full", Cursor.Delivered),
+            SpawnCursor.Outcome.Complete when _delivery != SpawnDelivery.InventoryOnly => GiveMessage(_rows[0].Entry.IsLiquid, Dropped),
             SpawnCursor.Outcome.Complete => Text("chain.spawn.complete", Cursor.Delivered),
+            SpawnCursor.Outcome.Failed when _delivery != SpawnDelivery.InventoryOnly =>
+                Text("actions.error.partial_give", Cursor.Delivered, Cursor.Total, _rows[0].Entry.Id),
             _ => Text("chain.spawn.partial", Cursor.Delivered, Text("bookmark.spawn.failed"))
         };
 
@@ -124,25 +139,29 @@ internal static partial class NeiActions
         {
             Frame = Time.frameCount;
             _writes++;
-            _inventory.Scan(); // Players can rearrange or discard their inventory between frames.
+            _inventory?.Scan(); // Players can rearrange or discard their inventory between frames.
             if (Cursor.Delivered == 0) MarkCheat(WorldGeneration.world);
-            // Budget placement separately: a large inventory scan alone can take
-            // longer than 2 ms. A one-item slice would repeat that scan for every item.
-            long deadline = sliced ? Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500 : long.MaxValue;
-            do { Cursor.Advance(_place, deadline, sliced ? SpawnCursor.FrameLimit : int.MaxValue); }
-            while (!sliced && Cursor.State == SpawnCursor.Outcome.Running);
+            Cursor.Write(_place, sliced);
         }
 
         private bool Place(int rowIndex, int index)
         {
-            if (!_inventory.HasSpace) return false;
+            bool inventoryOnly = _delivery == SpawnDelivery.InventoryOnly;
+            if (inventoryOnly && !_inventory!.HasSpace) return false;
             var row = _rows[rowIndex];
-            var item = row.Create(SpawnPosition(Body.transform.position, index, vanilla: false));
+            var item = row.Create(SpawnPosition(Body.transform.position, index, _delivery == SpawnDelivery.Vanilla));
             bool accepted = false;
             try
             {
                 if (row.Publish != null && !row.Publish(item.gameObject)) throw new InvalidOperationException("World registration failed.");
-                return accepted = _inventory.Stow(item, explicitPlacement: true);
+                bool stowed = _delivery switch
+                {
+                    SpawnDelivery.Ground => false, // Together guests pick up ordinary gives themselves.
+                    SpawnDelivery.Vanilla => TryVanillaPickup(Body, item),
+                    _ => _inventory!.Stow(item, explicitPlacement: inventoryOnly)
+                };
+                if (!stowed && !inventoryOnly) Dropped++;
+                return accepted = stowed || !inventoryOnly;
             }
             finally
             {

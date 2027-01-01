@@ -9,9 +9,7 @@ internal sealed class SpawnCursor
 {
     internal const int FrameLimit = 32;
 
-    // The option also slices small requests. Never drain an unbounded local
-    // bookmark group in a GUI event, including on pre-0.19.1 configurations.
-    internal bool NeedsFrames(bool enabled) => Total > CheatPermission.MaxItems || (enabled && Total > 1);
+    internal bool NeedsFrames(bool enabled) => enabled && Total > 1;
 
     internal enum Outcome { Running, Complete, Full, Cancelled, Failed }
     private readonly IReadOnlyList<int> _counts;
@@ -34,6 +32,14 @@ internal sealed class SpawnCursor
     internal void Cancel()
     {
         if (State == Outcome.Running) State = Outcome.Cancelled;
+    }
+
+    internal void Write(Func<int, int, bool> place, bool sliced)
+    {
+        // Start the placement budget after the inventory scan, which itself can exceed 2 ms.
+        long deadline = sliced ? Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500 : long.MaxValue;
+        do { Advance(place, deadline, sliced ? FrameLimit : int.MaxValue); }
+        while (!sliced && State == Outcome.Running);
     }
 
     internal void Advance(Func<int, int, bool> place, long deadline = long.MaxValue, int limit = int.MaxValue)

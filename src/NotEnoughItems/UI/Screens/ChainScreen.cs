@@ -640,7 +640,7 @@ internal sealed partial class NeiWindow
         }
         if (!_orderMode && BookmarkGiveItem(cell, button, shift, NeiActions.CanGive) is { } item)
         {
-            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), inventoryOnly: _plugin.FrameSpawn || UsesGroupInventory(entry),
+            GiveSlot(item, button, "bookmark", TrackedBookmarkQuantity(cell), inventoryOnly: UsesGroupInventory(entry),
                 itemData: ActiveBookmarkData(entry));
             return;
         }

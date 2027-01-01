@@ -387,8 +387,8 @@ public sealed class Plugin : BaseUnityPlugin
     internal static ConfigEntry<SpawnMode> BindSpawnMode(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnMode",
         SpawnMode.Nei, "Single-player cheat delivery. Nei stows without replacing gear; SpawnToPlayer uses vanilla automatic pickup.");
 
-    internal static ConfigEntry<bool> BindFrameSpawn(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawn", false,
-        "Also spread small inventory-only bookmark spawns over multiple frames. Local batches over 64 always use frames. Escape cancels the rest.");
+    internal static ConfigEntry<bool> BindFrameSpawn(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawn", true,
+        "Spread all multi-item spawns for yourself across frames in single-player or as host. Escape cancels the rest. When disabled, even large batches run immediately.");
 
     internal static ConfigEntry<int> BindSpawnAmount(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnAmount", 1,
         new ConfigDescription("Shared quantity for left-click item giving in Cheat mode and bookmark quantity shortcuts.",

@@ -196,7 +196,11 @@ internal sealed partial class NeiWindow
                 out int amount, out var error, out int dropped, out bool submitted, itemData)) return;
         if (NeiDiagnostics.Enabled)
             NeiDiagnostics.CaptureAction("item.action", $"phase=give source={NeiDiagnostics.Value(source)} id={NeiDiagnostics.Value(item.Id)} kind={item.Kind} liquid={item.IsLiquid} button={button} amount={amount}");
-        if (error != null)
+        if (NeiActions.PendingSpawnMessage is { } progress)
+        {
+            Status(progress);
+        }
+        else if (error != null)
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("item.give", $"result=error id={NeiDiagnostics.Value(item.Id)} amount={amount} error={NeiDiagnostics.Value(error)} dropped={dropped} submitted={submitted}");
@@ -206,10 +210,7 @@ internal sealed partial class NeiWindow
         {
             if (NeiDiagnostics.Enabled)
                 NeiDiagnostics.CaptureAction("item.give", $"result=success id={NeiDiagnostics.Value(item.Id)} amount={amount} dropped={dropped} submitted={submitted} mode={NeiActions.Mode}");
-            if (submitted) Status(L("item.give_submitted"));
-            else if (item.IsLiquid)
-                Status(dropped > 0 ? L("item.liquid_dropped", dropped) : L("item.liquid_given"));
-            else Status(dropped > 0 ? L("item.given_dropped", dropped) : L("item.given"));
+            Status(submitted ? L("item.give_submitted") : NeiActions.GiveMessage(item.IsLiquid, dropped));
         }
     }
 

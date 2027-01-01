@@ -37,14 +37,32 @@ internal static class InventoryMutationSmoke
         var ambiguous = wrap([new CodeInstruction(OpCodes.Call, weight), new CodeInstruction(OpCodes.Callvirt, weight)]);
         Check(ambiguous.Count(i => Equals(i.operand, weight)) == 2 && !wrap([]).Any(), "Do not rewrite unknown native layouts.");
 
-        static int Calls(MethodInfo caller, MethodInfo target)
-        {
-            var il = caller.GetMethodBody()!.GetILAsByteArray()!;
-            int calls = 0;
-            for (int i = 0; i + 4 < il.Length; i++)
-                if ((il[i] == OpCodes.Call.Value || il[i] == OpCodes.Callvirt.Value) && BitConverter.ToInt32(il, i + 1) == target.MetadataToken) calls++;
-            return calls;
-        }
+    }
+
+    internal static void SpawnScheduling()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var actions = Nei.GetType("NotEnoughItems.NeiActions", true)!;
+        var start = actions.GetMethod("StartBatch", Static)!;
+        var together = Nei.GetType("NotEnoughItems.TogetherCheats", true)!;
+        Check(Calls(actions.GetMethod("GiveOffline", Static)!, start) == 1 &&
+            Calls(actions.GetMethod("SpawnBookmarkBatch", Static)!, start) == 1 &&
+            Calls(together.GetMethod("Deliver", Static)!, start) == 1,
+            "Ordinary, inventory-only and Together spawns must pass through the same scheduler.");
+        var frameSpawn = typeof(Plugin).GetMethod("get_FrameSpawn", instance)!;
+        var window = Nei.GetType("NotEnoughItems.NeiWindow", true)!;
+        Check(Calls(start, frameSpawn) == 1 && Calls(actions.GetMethod("TickSpawn", Static)!, frameSpawn) == 1 &&
+            Calls(window.GetMethod("ClickBookmark", instance)!, frameSpawn) == 0,
+            "Only scheduling and continuation depend on FrameSpawn, not the bookmark's pickup or quantity rules.");
+    }
+
+    private static int Calls(MethodInfo caller, MethodInfo target)
+    {
+        var il = caller.GetMethodBody()!.GetILAsByteArray()!;
+        int calls = 0;
+        for (int i = 0; i + 4 < il.Length; i++)
+            if ((il[i] == OpCodes.Call.Value || il[i] == OpCodes.Callvirt.Value) && BitConverter.ToInt32(il, i + 1) == target.MetadataToken) calls++;
+        return calls;
     }
 
     internal static void OfflineSimulation()
