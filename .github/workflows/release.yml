@@ -7,9 +7,18 @@ on:
     paths:
       - src/Directory.Build.props
   workflow_dispatch:
+    inputs:
+      release_channel:
+        description: 'Use stable only when the user explicitly authorized the formal release'
+        required: true
+        type: choice
+        default: preview
+        options:
+          - preview
+          - stable
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: github-release-${{ github.repository }}
@@ -19,6 +28,11 @@ jobs:
   publish-release:
     name: Build and publish Pre-release or explicitly requested Latest
     if: github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+    # A stable run must use the protected release-stable environment. Configure
+    # required reviewers there; push-triggered previews never enter that gate.
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.release_channel == 'stable' && 'release-stable' || 'release-preview' }}
     # The plugin references proprietary game assemblies and local BepInEx/CUCoreLib.
     # GitHub-hosted runners do not contain them; use a Windows runner with the game installed.
     runs-on: [self-hosted, windows, x64, nei-release]
@@ -64,6 +78,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
+          RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.release_channel || 'preview' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          & "$env:GITHUB_WORKSPACE/scripts/Publish-GitHubRelease.ps1" -Target $env:TARGET_SHA
+          $publishParameters = @{ Target = $env:TARGET_SHA }
+          if ($env:RELEASE_CHANNEL -eq 'stable') {
+            $publishParameters.AllowStable = $true
+          }
+          & "$env:GITHUB_WORKSPACE/scripts/Publish-GitHubRelease.ps1" @publishParameters

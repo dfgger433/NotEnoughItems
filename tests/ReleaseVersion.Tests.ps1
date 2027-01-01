@@ -52,7 +52,10 @@ try {
     Assert-Rejected { & $release -Bump major } 'AllowMajor'
     Assert-Rejected { & $release -Bump 2.0.0 -Stable } 'AllowMajor'
     Assert-Rejected { Assert-ReleaseIntent '1.0.0' '2.0.0' @('Release-Latest: 2.0.0') } 'Release-Major:'
+    Assert-ReleaseIntent '1.0.0' '1.0.1' @('Release-Latest: 1.0.1')
     Assert-Rejected { Assert-ReleaseStep '1.0.0' '1.0.0-dev' '1.0.0' } 'must be higher'
+    Assert-Rejected { Assert-ReleaseStep '1.0.0' '3.0.0-dev' '1.0.0' } 'exactly one major'
+    Assert-Rejected { Assert-ReleaseStep '1.0.0' '3.0.0' '1.0.0' } 'exactly one major'
     Test-Bump '1.0.1-dev' 'patch'
     Add-Notes 'two'
     Test-Bump '1.0.2-dev' 'patch'

@@ -31,11 +31,15 @@ function Assert-ReleaseStep([string]$Current, [string]$Next, [version]$Baseline)
     $to = Get-ReleaseNumber $Next
     if ($Next.EndsWith('-dev')) {
         if ($to -le $from) { throw "Development version $Next must be higher than $Current." }
-        if ($to.Major -gt $from.Major -and ($to.Minor -ne 0 -or $to.Build -ne 0)) { throw 'A major development release must start at x.0.0-dev.' }
+        if ($to.Major -gt $from.Major -and ($to.Major -ne $from.Major + 1 -or $to.Minor -ne 0 -or $to.Build -ne 0)) {
+            throw 'A major development release must advance exactly one major and start at x.0.0-dev.'
+        }
         return
     }
     if ($to.Major -gt $Baseline.Major) {
-        if ($to.Minor -ne 0 -or $to.Build -ne 0 -or $to.Major -lt $from.Major) { throw 'A major release must start at x.0.0.' }
+        if ($to.Major -ne $Baseline.Major + 1 -or $to.Minor -ne 0 -or $to.Build -ne 0 -or $to.Major -lt $from.Major) {
+            throw 'A major release must advance exactly one major from the stable baseline and start at x.0.0.'
+        }
     } elseif ($to.Major -ne $Baseline.Major -or $from.Major -ne $Baseline.Major -or
         !(($to.Minor -eq $Baseline.Minor + 1 -and $to.Build -eq 0) -or
           ($from.Minor -eq $Baseline.Minor -and $to.Minor -eq $Baseline.Minor -and $to.Build -eq $Baseline.Build + 1))) {
@@ -43,11 +47,11 @@ function Assert-ReleaseStep([string]$Current, [string]$Next, [version]$Baseline)
     }
 }
 
-function Assert-ReleaseIntent([string]$Current, [string]$Next, [string[]]$Message) {
-    if (!$Next.EndsWith('-dev') -and "Release-Latest: $Next" -cnotin $Message) {
-        throw "A formal release requires explicit user approval and the commit line 'Release-Latest: $Next'."
+function Assert-ReleaseIntent([string]$Current, [string]$Next, [string[]]$BodyLines) {
+    if (!$Next.EndsWith('-dev') -and "Release-Latest: $Next" -cnotin $BodyLines) {
+        throw "A formal release requires an explicit stable-release command and the standalone body line 'Release-Latest: $Next'."
     }
-    if ((Get-ReleaseNumber $Current).Major -ne (Get-ReleaseNumber $Next).Major -and "Release-Major: $Next" -cnotin $Message) {
-        throw "Changing x requires explicit user approval and the commit line 'Release-Major: $Next'."
+    if ((Get-ReleaseNumber $Current).Major -ne (Get-ReleaseNumber $Next).Major -and "Release-Major: $Next" -cnotin $BodyLines) {
+        throw "Changing x requires explicit user approval and the standalone body line 'Release-Major: $Next'."
     }
 }

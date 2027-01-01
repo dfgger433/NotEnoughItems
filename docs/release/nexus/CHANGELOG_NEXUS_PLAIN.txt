@@ -1,2 +1,2 @@
-In Items settings, the Frame-spawn threshold and Items per frame labels now align to the left, with both input fields on the right.
-「设置 → 物品」中的「分帧刷取阈值」和「每帧刷取数量」改为标签靠左、输入框靠右。
+Formal releases now require the explicit stable workflow channel and protected approval; automatic builds remain -dev Pre-releases and never replace Latest.
+正式版现在必须使用明确的 stable 工作流通道并通过受保护审批；自动构建仍为 -dev Pre-release，不会替换 Latest。

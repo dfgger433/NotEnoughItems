@@ -4,6 +4,20 @@
 
 ---
 
+## 1.2.2-dev
+
+### English
+
+- Formal releases now require the explicit stable workflow channel and protected approval; automatic builds remain `-dev` Pre-releases and never replace Latest.
+- Stable intent markers are accepted only as standalone commit-body lines, and major-version jumps are constrained to one major at a time.
+
+### 中文
+
+- 正式版现在必须使用明确的 stable 工作流通道并通过受保护审批；自动构建仍为 `-dev` Pre-release，不会替换 Latest。
+- 正式发布授权标记仅接受提交正文中的独立行，并将主版本跳跃限制为一次一个主版本。
+
+---
+
 ## 1.2.1-dev
 
 ### English

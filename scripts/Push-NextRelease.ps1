@@ -37,7 +37,7 @@ foreach ($commit in (Invoke-ReleaseGit @('rev-list', '--first-parent', '--revers
     if ($version -ne $remoteVersion) {
         $log = (Invoke-ReleaseGit @('show', "${remoteHead}:docs/CHANGELOG.md")) -join "`n"
         Assert-ReleaseStep $remoteVersion $version (Get-StableBaseline $remoteVersion $log)
-        Assert-ReleaseIntent $remoteVersion $version (Invoke-ReleaseGit @('show', '-s', '--format=%B', $commit))
+        Assert-ReleaseIntent $remoteVersion $version (Invoke-ReleaseGit @('show', '-s', '--format=%b', $commit))
         $target = $commit
         break
     }

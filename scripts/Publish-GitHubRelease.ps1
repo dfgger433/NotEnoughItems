@@ -7,6 +7,7 @@ Prepares the current version's GitHub Release and publishes it as a public relea
 Reads the version from src/Directory.Build.props and the release notes from
 docs/CHANGELOG.md, validates the built ZIP and its checksum, then creates or
 updates a public Pre-release (-dev) or explicitly requested Latest release.
+Stable publication is denied unless the caller explicitly supplies -AllowStable.
 Use -PrepareOnly to validate and inspect the release payload
 without contacting GitHub.
 #>
@@ -16,6 +17,7 @@ param(
     [string]$Target = $env:GITHUB_SHA,
     [string]$OutputDirectory,
     [switch]$PrepareOnly,
+    [switch]$AllowStable,
     [string]$Repository = $env:GH_REPO
 )
 
@@ -164,6 +166,9 @@ function Test-UploadedAsset($Release, [string]$Name, [long]$Size, [string]$Diges
 
 $version = Get-ProjectVersion
 $prerelease = $version.EndsWith('-dev')
+if (!$prerelease -and !$AllowStable -and !$PrepareOnly) {
+    throw "Stable publication of $version is disabled by default. Run the explicitly approved stable workflow with -AllowStable."
+}
 $makeLatest = if ($prerelease) { 'false' } else { 'true' }
 $tag = "v$version"
 $title = "Not Enough Items $version"
@@ -207,7 +212,7 @@ if ($LASTEXITCODE -ne 0 -or $checkout -ne $Target) {
 $parentProps = (& git -C $ProjectRoot show 'HEAD^:src/Directory.Build.props') -join "`n"
 if ($LASTEXITCODE -ne 0) { throw 'Release verification requires the parent commit.' }
 $previous = Get-ReleaseVersion $parentProps
-$message = & git -C $ProjectRoot show -s --format=%B HEAD
+$message = & git -C $ProjectRoot show -s --format=%b HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read release intent.' }
 Assert-ReleaseIntent $previous $version $message
 $parentLog = (& git -C $ProjectRoot show 'HEAD^:docs/CHANGELOG.md') -join "`n"

@@ -157,7 +157,7 @@ try {
         throw "Unexpected gh invocation: $joined"
     }
 
-    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+    & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput | Out-Null
     if ($fakeState.Payload.draft -ne $false -or $fakeState.Payload.name -ne 'Not Enough Items 1.2.3' -or $fakeState.Payload.tag_name -ne 'v1.2.3' -or $fakeState.Payload.make_latest -ne 'true') {
         throw 'New releases must be public, latest, and use the expected tag and title.'
     }
@@ -171,7 +171,7 @@ try {
 
     $fakeState.Existing = $true
     $fakeState.Calls.Clear()
-    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+    & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput | Out-Null
     if ($fakeState.Payload.PSObject.Properties.Name -contains 'tag_name') {
         throw 'Updating an existing release must not try to recreate its tag.'
     }
@@ -191,7 +191,7 @@ try {
         upload = [Collections.Generic.Queue[string]]::new([string[]]@('Post: EOF'))
         verify = [Collections.Generic.Queue[string]]::new([string[]]@('gh: Service Unavailable (HTTP 503)'))
     }
-    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
+    & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput 3>$null | Out-Null
     if (($fakeState.Delays -join ',') -ne '2,4,2,2,2' -or @($fakeState.Calls -match '^api --method POST ').Count -ne 2) {
         throw 'Transient lookup, create, upload and verification EOFs must retry with bounded backoff.'
     }
@@ -200,7 +200,7 @@ try {
     $fakeState.Existing = $false
     $fakeState.Delays.Clear()
     $fakeState.Calls.Clear()
-    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
+    & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput 3>$null | Out-Null
     if (($fakeState.Delays -join ',') -ne '2' -or @($fakeState.Calls -match '^api --method POST ').Count -ne 1 -or
         @($fakeState.Calls -match '^api repos/.+/releases/tags/').Count -ne 2) {
         throw 'A lost creation response must recover the release by tag, without a second POST.'
@@ -211,7 +211,7 @@ try {
     $fakeState.LoseUploadResponse = $true
     $fakeState.Delays.Clear()
     $fakeState.Calls.Clear()
-    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
+    & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput 3>$null | Out-Null
     if (($fakeState.Delays -join ',') -ne '2' -or @($fakeState.Calls -match '^release upload ').Count -ne 1) {
         throw 'A partial upload must be repaired; a lost upload response must not replace the successful asset.'
     }
@@ -219,7 +219,7 @@ try {
     $fakeState.TagCommit = '0' * 40
     $fakeState.Calls.Clear()
     try {
-        & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+        & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput | Out-Null
         throw 'A release targeting a different commit unexpectedly proceeded.'
     } catch {
         if ($_.Exception.Message -notlike 'Remote tag * does not point at *') { throw }
@@ -229,14 +229,14 @@ try {
 
     $fakeState.Delays.Clear()
     $fakeState.Failures.update = [Collections.Generic.Queue[string]]::new([string[]]@('Patch: EOF'))
-    & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
+    & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput 3>$null | Out-Null
     if (($fakeState.Delays -join ',') -ne '2') { throw 'An idempotent PATCH must retry on EOF.' }
 
     $fakeState.Delays.Clear()
     $fakeState.Calls.Clear()
     $fakeState.Failures.lookup = [Collections.Generic.Queue[string]]::new([string[]](@($lookupEof) * 4))
     try {
-        & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput 3>$null | Out-Null
+        & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput 3>$null | Out-Null
         throw 'A persistent EOF unexpectedly succeeded.'
     } catch {
         if ($_.Exception.Message -notlike "*Could not read the existing GitHub Release*${lookupEof}") { throw }
@@ -249,7 +249,7 @@ try {
     $fakeState.Calls.Clear()
     $fakeState.Failures.lookup.Enqueue('gh: Bad credentials (HTTP 401)')
     try {
-        & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+        & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput | Out-Null
         throw 'An authentication failure unexpectedly succeeded.'
     } catch {
         if ($_.Exception.Message -notmatch 'HTTP 401') { throw }
@@ -260,7 +260,7 @@ try {
     $fakeState.Latest = 'v1.2.4'
     $fakeState.Calls.Clear()
     try {
-        & $publishScript -ProjectRoot $testRoot -Target $target -OutputDirectory $fixtureOutput | Out-Null
+        & $publishScript -ProjectRoot $testRoot -Target $target -AllowStable -OutputDirectory $fixtureOutput | Out-Null
         throw 'Stale release was allowed to replace Latest.'
     } catch {
         if ($_.Exception.Message -notmatch 'newer Latest' -or $fakeState.Calls -match '--method|release upload') { throw }
@@ -293,15 +293,35 @@ try {
     $stableZip = 'NotEnoughItems-1.2.4.zip'
     Copy-Item -LiteralPath $zip -Destination (Join-Path $testRoot "dist/$stableZip")
     Write-FixtureFile $testRoot "dist/$stableZip.sha256" "$((Get-FileHash -LiteralPath $zip).Hash)  $stableZip"
-    & git -C $testRoot commit --quiet -am 'missing release authorization'
+    & git -C $testRoot commit --quiet -am 'Release-Latest: 1.2.4'
+    $fakeState.Calls.Clear()
+    try {
+        & $publishScript -ProjectRoot $testRoot -Target (& git -C $testRoot rev-parse HEAD) -AllowStable -OutputDirectory $fixtureOutput | Out-Null
+        throw 'A subject-only stable release was accepted.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'standalone body line' -or $fakeState.Calls.Count) { throw }
+    }
+    Write-FixtureFile $testRoot 'docs/CHANGELOG.md' "## 1.2.4`n`n- Explicitly authorized release.`n"
+    & git -C $testRoot commit --amend --quiet -am 'stable fixture release' -m 'Release-Latest: 1.2.4'
     $fakeState.Calls.Clear()
     try {
         & $publishScript -ProjectRoot $testRoot -Target (& git -C $testRoot rev-parse HEAD) -OutputDirectory $fixtureOutput | Out-Null
-        throw 'An unapproved stable release was accepted.'
+        throw 'A stable release without -AllowStable was accepted.'
     } catch {
-        if ($_.Exception.Message -notmatch 'Release-Latest:' -or $fakeState.Calls.Count) { throw }
+        if ($_.Exception.Message -notmatch 'disabled by default' -or $fakeState.Calls.Count) { throw }
     }
-    Write-Output 'PASS stable publication requires explicit intent before any API call'
+    $fakeState.Tag = 'v1.2.4'
+    $fakeState.Latest = 'v1.2.4'
+    $fakeState.Existing = $false
+    $fakeState.TagCommit = (& git -C $testRoot rev-parse HEAD).Trim()
+    $fakeState.Uploaded.Clear()
+    $fakeState.Calls.Clear()
+    & $publishScript -ProjectRoot $testRoot -Target $fakeState.TagCommit -AllowStable -OutputDirectory $fixtureOutput | Out-Null
+    if ($fakeState.Payload.prerelease -ne $false -or $fakeState.Payload.make_latest -cne 'true' -or
+        $fakeState.Payload.tag_name -cne 'v1.2.4') {
+        throw 'An explicitly approved stable release did not publish as Latest.'
+    }
+    Write-Output 'PASS stable publication requires explicit intent and explicit stable channel'
     $fixtureSucceeded = $true
 } finally {
     $env:GH_TOKEN = $savedToken

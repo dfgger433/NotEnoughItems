@@ -38,9 +38,9 @@ pwsh -File ./scripts/Release.ps1
 
 ### GitHub Actions 自动发布
 
-**日常自动发布为 Pre-release**，例如 `v1.0.1-dev`，不替换 Latest。只有用户明确要求发布正式版才去掉后缀并设为 Latest。两次小改即使已发 `1.0.1-dev` 和 `1.0.2-dev`，从 `1.0.0` 转正式也只升到 `1.0.1`；本周期含大改则升到 `1.1.0`。已发预发布保留，下一轮跳过用过的标签。
+**日常自动发布为 Pre-release**，例如 `v1.0.1-dev`，不替换 Latest。只有用户明确要求发布正式版，且在 GitHub 工作流中人工选择 `stable` 并通过受保护的 `release-stable` 环境，才去掉后缀并设为 Latest。普通 push、默认 `preview`、指定数字版本和重跑工作流都不能代表正式版授权。两次小改即使已发 `1.0.1-dev` 和 `1.0.2-dev`，从 `1.0.0` 转正式也只升到 `1.0.1`；本周期含大改则升到 `1.1.0`。已发预发布保留，下一轮跳过用过的标签。
 
-本地检查通过后，按[提交与发布规则](../../AGENTS.md)使用 `pwsh -File ./scripts/Push-NextRelease.ps1` 逐版推送（`-Preview` 预览），核对工作流、提交、标签、发布类型和两个附件。正式版提交正文需单独写 `Release-Latest: x.y.z`，改主版本另需 `Release-Major: <完整版本>`，均替换为实际版本。重跑不改变发布类型。
+本地检查通过后，按[提交与发布规则](../../AGENTS.md)使用 `pwsh -File ./scripts/Push-NextRelease.ps1` 逐版推送（`-Preview` 预览），核对工作流、提交、标签、发布类型和两个附件。正式版提交正文需单独写 `Release-Latest: x.y.z`，改主版本另需 `Release-Major: <完整版本>`，均替换为实际版本；之后还必须人工选择工作流的 `stable` 并通过 `release-stable` 环境。重跑不改变发布类型。
 
 [发布工作流](../../.github/workflows/release.yml) 在 `master` 的版本源变更时运行，也可在该分支手动重跑升版提交。[发布脚本](../../scripts/Publish-GitHubRelease.ps1) 使用完整版本生成 `v<版本>`、`Not Enough Items <版本>`、`NotEnoughItems-<版本>.zip` 和 `.zip.sha256`，正文取自[项目更新记录](../CHANGELOG.md) 对应章节。重跑不移动已有标签。插件的产品版本保留后缀，Windows 文件版本和 BepInEx 注册版本只用数字。
 
