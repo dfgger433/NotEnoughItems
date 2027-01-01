@@ -80,15 +80,40 @@ internal static class NativeCraftBatchSmoke
         bool Accept(float before, float cost, float after) =>
             (bool)debit.Invoke(null, [before, cost, after])!;
         const float grill = .598667562f, baseCost = .001f;
+        Check(Accept(1f, .001f, .999f) && Accept(1f, .01f, .99f) && !Accept(1f, .01f, MathF.BitIncrement(.99f)),
+            "A tool's stored charge may round up to the nearest float, but not to the next higher value.");
         Check(Accept(grill, baseCost, grill - baseCost - .008333333f) &&
             Accept(grill, baseCost, grill - baseCost) &&
             Accept(grill, 0f, grill - .008333333f),
             "Fast debit validation allows compatible mods to consume extra finite charge while retaining the base recipe cost.");
         Check(!Accept(grill, baseCost, grill - baseCost + .0001f) &&
             !Accept(grill, baseCost, grill) &&
+            !Accept(1f, float.Epsilon, 1f) &&
             !Accept(grill, baseCost, float.NaN) &&
             !Accept(grill, baseCost, float.PositiveInfinity),
             "Fast debit validation rejects restored, skipped and non-finite condition changes.");
+    }
+
+    internal static void FastLeather()
+    {
+        var drain = Batch.GetMethod("DrainedStack", Static)!.CreateDelegate<Func<List<LiquidStack>, string, float, List<LiquidStack>>>();
+        var same = Batch.GetMethod("SameLiquids", Static)!.CreateDelegate<Func<List<LiquidStack>, List<LiquidStack>, bool>>();
+        var fill = Batch.GetMethod("MatchesFillLevel", Static)!.CreateDelegate<Func<float, float, float, bool>>();
+        // Leather uses two distinct crafting bottles before its meat and cutting-tool choices.
+        foreach (int water in new[] { 150, 350 })
+        {
+            var chemical = drain([new("biochem", 1000)], "biochem", 30);
+            var clean = drain([new("water", water)], "water", 30);
+            Check(same(chemical, [new("biochem", 970)]) && fill(.97f, chemical[0].amount, 1000) &&
+                same(clean, [new("water", water - 30)]) && fill(water == 150 ? .12f : .32f, clean[0].amount, 1000),
+                "A 30 mL draw after three or seven water batches matches the single-precision bottle level.");
+            Check(!same(clean, [new("biochem", water - 30)]) && !same(clean, [new("water", water - 29)]) &&
+                !same(clean, [new("water", water)]) && !same(clean, [new("water", water - 31)]),
+                "A matching bottle type cannot mask a wrong, short, skipped or excessive liquid debit.");
+        }
+        Check(fill(0, 0, 1000) && !fill(MathF.BitIncrement(.12f), 120, 1000) && !fill(.15f, 120, 1000) &&
+            !fill(0, 0, 0) && !fill(0, 120, float.PositiveInfinity) && !fill(float.NaN, 120, 1000),
+            "The level check requires the exact stored float, a valid capacity and a finite condition.");
     }
 
     internal static void FastWater()

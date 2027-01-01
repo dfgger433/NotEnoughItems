@@ -106,7 +106,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         var input = recipe.items[1];
         float before = tool.condition;
         float cost = quality.amount / Item.GetQualityThatMeetsCriteria(quality, tool.Stats.qualities).amount;
-        Require(float.IsFinite(before) && float.IsFinite(cost) && cost > 0f && before >= cost && before - cost < before);
+        Require(float.IsFinite(before) && float.IsFinite(cost) && cost > 0f && before >= cost && (float)(before - cost) < before);
         Require(float.IsFinite(bottle.condition) && Liquids.Registry.ContainsKey(input.specificId));
         var vessel = bottle.GetComponent<WaterContainerItem>();
         var expected = DrainedStack(vessel.stack, input.specificId, input.minimumCondition);
@@ -193,8 +193,9 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
                 (pin == null || string.Equals(pin, "liquid:" + id, StringComparison.OrdinalIgnoreCase)));
             var expected = DrainedStack(vessel.stack, id, amount);
             slot.UseItem(item);
-            Require(item && vessel && !_inputs[item].Consumed && SameLiquids(expected, vessel.stack) &&
-                float.IsFinite(item.condition) && item.condition == vessel.CurrentTotal / vessel.Capacity);
+            Require(item && vessel && !_inputs[item].Consumed);
+            Require(SameLiquids(expected, vessel.stack));
+            Require(MatchesFillLevel(item.condition, vessel.CurrentTotal, vessel.Capacity));
             return true;
         }
 
@@ -206,7 +207,7 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         float cost = slot.specific ? slot.minimumCondition :
             slot.quality.amount / Item.GetQualityThatMeetsCriteria(slot.quality, item.Stats.qualities).amount;
         float before = item.condition;
-        Require(float.IsFinite(cost) && cost >= 0f && (destroy || cost == 0f || (before >= cost && before - cost < before)));
+        Require(float.IsFinite(cost) && cost >= 0f && (destroy || cost == 0f || (before >= cost && (float)(before - cost) < before)));
         slot.UseItem(item);
         // RecipeItem.UseItem can have a Harmony postfix from an item mod. For example,
         // Oc and Snow's Item Extension drains an electric grill in addition to the
@@ -218,18 +219,24 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         return destroy || cost > 0f || item.condition < before;
     }
 
+    // Mono can keep intermediate results wider than the game's float fields. Round
+    // at the same point as the native store, without allowing any tolerance in mL.
+    private static bool MatchesFillLevel(float condition, float total, float capacity) =>
+        float.IsFinite(condition) && float.IsFinite(total) && total >= 0f && float.IsFinite(capacity) && capacity > 0f &&
+        condition == (float)(total / capacity);
+
     // The native debit must happen, while compatible item mods may consume additional
     // durability/charge during RecipeItem.UseItem. Never accept a repair, NaN or infinity.
     internal static bool AcceptsUsedCondition(float before, float cost, float after) =>
         float.IsFinite(before) && float.IsFinite(cost) && float.IsFinite(after) && cost >= 0f &&
-        after <= before - cost;
+        (cost == 0f || after < before) && after <= (float)(before - cost);
 
     private static List<LiquidStack> DrainedStack(List<LiquidStack> stack, string id, float amount)
     {
         var expected = CopyLiquidStack(stack);
         Require(expected.Count(s => s.liquidId == id) == 1);
         var liquid = expected.First(s => s.liquidId == id);
-        float remaining = liquid.amount - amount;
+        float remaining = (float)(liquid.amount - amount);
         Require(remaining >= 0f && remaining < liquid.amount && expected.All(s => float.IsFinite(s.amount) && s.amount > 0f));
         // Drain prunes sub-0.5 mL residues. A different liquid must not disappear.
         if (remaining < .5f) expected.Remove(liquid);

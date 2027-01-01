@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.8
+
+### English
+
+- Fixed single-player fast crafting stopping on recipes such as leather because of rounding differences in bottle fill levels or tool durability. Liquid types, exact amounts and tool costs are still checked.
+
+### 中文
+
+- 修复单机快速制作皮革等配方时，因瓶内液量比例或工具耐久的计算精度差异误报「配方已变更或无法安全核对」的问题。仍严格核对液体种类、扣除量和工具消耗。
+
 ## 0.21.7
 
 ### English
