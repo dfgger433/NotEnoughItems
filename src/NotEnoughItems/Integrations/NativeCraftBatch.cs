@@ -171,10 +171,21 @@ internal sealed class NativeCraftBatch(Body body, global::Recipe recipe, IReadOn
         float before = item.condition;
         Require(float.IsFinite(cost) && cost >= 0f && (destroy || cost == 0f || (before >= cost && before - cost < before)));
         slot.UseItem(item);
-        Require(item && _inputs[item].Consumed == destroy && item.condition == before - cost &&
+        // RecipeItem.UseItem can have a Harmony postfix from an item mod. For example,
+        // Oc and Snow's Item Extension drains an electric grill in addition to the
+        // heatsource recipe cost. Require the recipe's base debit, but permit a finite
+        // extra debit instead of treating that legitimate extension as a changed recipe.
+        Require(item && _inputs[item].Consumed == destroy &&
+            AcceptsUsedCondition(before, cost, item.condition) &&
             (!destroy || !item.transform.parent));
-        return destroy || cost > 0f;
+        return destroy || cost > 0f || item.condition < before;
     }
+
+    // The native debit must happen, while compatible item mods may consume additional
+    // durability/charge during RecipeItem.UseItem. Never accept a repair, NaN or infinity.
+    internal static bool AcceptsUsedCondition(float before, float cost, float after) =>
+        float.IsFinite(before) && float.IsFinite(cost) && float.IsFinite(after) && cost >= 0f &&
+        after <= before - cost;
 
     private static bool SameLiquids(List<LiquidStack> expected, List<LiquidStack> actual) =>
         expected.Count == actual.Count && expected.Select(s => (s.liquidId, s.amount)).SequenceEqual(actual.Select(s => (s.liquidId, s.amount)));

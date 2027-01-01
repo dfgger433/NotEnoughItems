@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.4
+
+### English
+
+- Fixed fast crafting falsely stopping when another mod applies an additional finite durability or charge cost to a tool. The base recipe debit is still required, while restored, skipped or invalid condition changes remain rejected.
+
+### 中文
+
+- 修复快速模式遇到其他模组为工具额外扣除耐久或电量时误报「配方已变更或无法安全核对」。仍要求配方基础消耗已发生，并拒绝恢复耐久、跳过扣料或非法数值。
+
 ## 0.21.3
 
 ### English

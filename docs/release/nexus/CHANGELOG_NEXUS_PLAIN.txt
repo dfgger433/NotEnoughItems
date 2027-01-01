@@ -1,2 +1,2 @@
-Fixed repeated order change warnings when starting a craft. Unrelated inventory changes, reordered items and natural decay that leaves ordinary materials eligible no longer interrupt confirmation. Shortages, failed condition checks and changed plans still require review.
-修复点击「开始制作」时反复提示「订单有变化」的问题。无关物品的变化、同类物品顺序变化和不影响选料的普通材料自然损耗不再打断确认。材料不足、耐久跌破要求或制作计划改变时仍会要求复核。
+Fixed fast crafting falsely stopping when another mod applies an additional finite durability or charge cost to a tool. The base recipe debit is still required, while restored, skipped or invalid condition changes remain rejected.
+修复快速模式遇到其他模组为工具额外扣除耐久或电量时误报「配方已变更或无法安全核对」。仍要求配方基础消耗已发生，并拒绝恢复耐久、跳过扣料或非法数值。

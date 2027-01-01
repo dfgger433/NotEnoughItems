@@ -75,6 +75,20 @@ internal static class NativeCraftBatchSmoke
             "Reject incomplete, duplicate, empty and oversized allocations.");
         bytes[10] = 4;
         Check(Decode(bytes) == null, "Unknown mode flags cannot invoke a craft.");
+
+        var debit = Batch.GetMethod("AcceptsUsedCondition", Static)!;
+        bool Accept(float before, float cost, float after) =>
+            (bool)debit.Invoke(null, [before, cost, after])!;
+        const float grill = .598667562f, baseCost = .001f;
+        Check(Accept(grill, baseCost, grill - baseCost - .008333333f) &&
+            Accept(grill, baseCost, grill - baseCost) &&
+            Accept(grill, 0f, grill - .008333333f),
+            "Fast debit validation allows compatible mods to consume extra finite charge while retaining the base recipe cost.");
+        Check(!Accept(grill, baseCost, grill - baseCost + .0001f) &&
+            !Accept(grill, baseCost, grill) &&
+            !Accept(grill, baseCost, float.NaN) &&
+            !Accept(grill, baseCost, float.PositiveInfinity),
+            "Fast debit validation rejects restored, skipped and non-finite condition changes.");
     }
 
     private static void VerifyFastAllocation(Type guard)
