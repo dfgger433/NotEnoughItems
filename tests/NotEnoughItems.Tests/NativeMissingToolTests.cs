@@ -243,7 +243,7 @@ internal static class NativeMissingToolTests
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(Path.Combine(configured, "patterns.json"))) return configured;
         for (DirectoryInfo? current = new(AppContext.BaseDirectory); current != null; current = current.Parent)
         {
-            string candidate = Path.Combine(current.FullName, "BepInEx", "plugins", "NotEnoughItems", "Patterns");
+            string candidate = Path.Combine(current.FullName, "BepInEx", "plugins", "NotEnoughItems", "Data");
             if (File.Exists(Path.Combine(candidate, "patterns.json"))) return candidate;
         }
         return null;
