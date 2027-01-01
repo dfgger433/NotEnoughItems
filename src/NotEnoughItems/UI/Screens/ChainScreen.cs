@@ -1074,34 +1074,15 @@ internal sealed partial class NeiWindow
 
     private Recipe? FavoriteForProduct(string id)
     {
-        if (_book.FavoriteRoute(id) is { } route && BookmarkedRecipe(route) is { } chosen &&
+        // Internal preferred producer route only; recipe favorites do not exist.
+        if (_book.PreferredRoute(id) is { } route && BookmarkedRecipe(route) is { } chosen &&
             ProducesFavorite(chosen, id)) return chosen;
-        return _book.Favorites.Select(BookmarkedRecipe).FirstOrDefault(recipe =>
-            recipe != null && ProducesFavorite(recipe, id));
+        return null;
     }
 
     private HashSet<string>? _preferredMaterials;
-    private HashSet<string> PreferredMaterials => _preferredMaterials ??= _book.FavoriteMaterials
-        .Concat(_book.FavoriteRoutes.Where(pair => BookmarkedRecipe(pair.Value) is { } recipe && ProducesFavorite(recipe, pair.Key))
-            .Select(pair => pair.Key))
-        .Concat(_book.Favorites.Select(BookmarkedRecipe).OfType<Recipe>().SelectMany(recipe => recipe.Outputs)
-            .Where(output => output.Amount > 0).Select(output => output.BrowseId))
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    private void ToggleFavorite(string product, string key)
-    {
-        bool remove = FavoriteForProduct(product) is { } current && SameId(RecipeKey(current), key);
-        // Migrate any pre-product favorites touching this output, preserving their other outputs.
-        foreach (string old in _book.Favorites.Where(k => BookmarkedRecipe(k)?.Outputs.Any(output => SameId(output.BrowseId, product)) == true).ToArray())
-        {
-            if (BookmarkedRecipe(old) is { } recipe)
-                foreach (var output in recipe.Outputs.Where(output => !SameId(output.BrowseId, product)))
-                    if (_book.FavoriteRoute(output.BrowseId) == null) _book.SetFavoriteRoute(output.BrowseId, old);
-            _book.ToggleFavorite(old);
-        }
-        _book.SetFavoriteRoute(product, remove ? null : key);
-        SaveBookmarks();
-    }
+    private HashSet<string> PreferredMaterials => _preferredMaterials ??=
+        _book.FavoriteMaterials.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     internal bool OrderFavoriteAt(Vector2 pointer)
     {
@@ -1121,7 +1102,7 @@ internal sealed partial class NeiWindow
         pointer /= Mathf.Max(.01f, _scale);
         var recipe = _recipeTargets.Find(target => target.Actions.CanOrderAt(pointer)).Recipe;
         if (recipe == null) return false;
-        BookmarkOrder(recipe, 1, FavoriteProduct(recipe), inspect: true);
+        BookmarkOrder(recipe, 1, RecipeProduct(recipe), inspect: true);
         return true;
     }
 

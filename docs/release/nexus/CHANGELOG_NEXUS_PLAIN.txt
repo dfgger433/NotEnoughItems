@@ -1,2 +1,2 @@
-Frame-spawn requests now process one group of 64 items per frame by default, with a configurable 1–1000 per-frame amount while retaining the total-item threshold.
-分帧刷取默认每帧处理一组 64 件，可填写 1–1000 的每帧数量，同时保留原有总件数阈值。
+Patterns, bookmarks and item favorites now use Data/ beside the DLL (patterns.json, bookmarks.json, favorites.json); old Patterns data migrates once and is archived. Item favorites live in favorites.json and cover items and liquids only: recipe hearts, preferred-recipe routes in the API and snapshots, and the terminal reload button are removed. Reload bookmarks, favorites and patterns from Debug settings.
+样板、书签和物品收藏改用 DLL 旁的 Data/ 目录（patterns.json、bookmarks.json、favorites.json），旧 Patterns 数据只迁移一次并归档。物品收藏独立保存在 favorites.json，只记录物品和液体：配方旁的爱心、API 与快照中的首选配方路线以及终端重载按钮已移除，重载书签、收藏和样板统一到「设置 → 调试」。

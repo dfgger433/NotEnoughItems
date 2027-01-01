@@ -24,14 +24,14 @@
 **Not Enough Items (NEI)** 是将经典物品与配方查询体验无缝移植至《Casualties: Unknown》的本地 BepInEx 插件。本模组不仅完全适配原版背包与主流扩展终端（如 Unknown Inventory Terminal），更针对游戏的原生机制进行了深度优化：
 - **直观无感**：与原版容器、制作、交易、液体转移和医疗面板完美协同，按需智能隐藏与恢复；
 - **全方位查询**：支持物品正查配方（Recipe）、反查用途（Usage）、机器与性质查询、流体含量展示及自动材料轮播；
-- **工业级规划**：拥有 GTNH 级别的书签分组、配方样板收藏与自动配平合成链（Crafting Chains）；
+- **工业级规划**：拥有 GTNH 级别的书签分组、物品收藏与自动配平合成链（Crafting Chains）；
 - **多人联机支持**：在单机作弊之余，深度集成 Together 联机协议，支持联机环境下的自动排队批量制作与受控物品分发。
 
 ### English
 **Not Enough Items (NEI)** is a dedicated BepInEx port of the quintessential inventory catalog and recipe viewer for *Casualties: Unknown*. Built with deep game engine integration, NEI brings order to complex crafting trees and sprawling item collections:
 - **Seamless Integration:** Elegantly embeds into the vanilla player inventory and community terminals (Unknown Inventory Terminal), automatically tucking away when native trade, medical, or fluid transfer menus open;
 - **Bi-Directional Recipe Discovery:** Inspect direct recipes (`R`), reverse lookup usages (`U`), explore machine processes, verify fluid capacities in mL, and browse property-driven alternatives;
-- **Industrial Crafting Chains:** Organize goals with drag-and-drop bookmark groups, bookmark preferred recipes with hearts, and let NEI balance dependencies, required materials, tools, and residual outputs;
+- **Industrial Crafting Chains:** Organize goals with drag-and-drop bookmark groups, favorite materials with hearts, and let NEI balance dependencies, required materials, tools, and residual outputs;
 - **Multiplayer & Cheat Integration:** Enjoy single-player spawning and cheat tools, plus native Together multiplayer cooperative crafting with server-side receipt confirmation.
 
 ---
@@ -53,7 +53,7 @@
 - **快捷正反查**：对任意物品悬停按 `R` 查看制作配方，按 `U` 查看所有可用用途（含直接原料、机器加工、性质原料与工具）。
 - **分页与制作方式导航**：顶部页签直接切换工作台、熔炉、加热器、各模组自定义机器等方式；箭头支持平滑翻页与逐个切换。
 - **动态替代材料与流体**：可替代的材料（如矿物字典/性质需求）在格内自动轮播；流体在左下角精确标注 mL 容量（支持 `1k` = `1000mL` 等清晰进位），按 `R` 可查询全游戏所有满足该性质的容器或材料。
-- **爱心样板 (Preferred Recipe)**：点击配方旁的爱心可将该配方标为首选产出方式；即使无配方物品也可标为首选原料。
+- **爱心收藏 (Favorite Materials)**：爱心用于收藏材料，收藏只记录物品和液体，不含配方；无配方物品可在物品旁点击爱心收藏，配方旁的爱心和滚轮切换副产物已移除。
 
 ### 3. 书签管理与合成链规划 (Bookmarks & Crafting Chains)
 - **书签收藏**：对物品按 `A` 快速加入左侧书签栏，`Shift+A` 收藏当前配方，`Ctrl+Shift+A` 携带目标批数收藏。

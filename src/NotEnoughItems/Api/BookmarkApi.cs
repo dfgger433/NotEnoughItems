@@ -18,14 +18,11 @@ public sealed class BookmarkSnapshot
         Groups = Array.AsReadOnly(pages.SelectMany(page => groups[page].Prepend("").Distinct(StringComparer.Ordinal)
             .Select(group => new BookmarkGroup(book, page, group))).ToArray());
         FavoriteMaterials = Array.AsReadOnly(book.FavoriteMaterials.ToArray());
-        FavoriteRoutes = new ReadOnlyDictionary<string, string>(book.FavoriteRoutes.ToDictionary(
-            pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase));
-        LegacyFavoriteRecipes = Array.AsReadOnly(book.Favorites.ToArray());
     }
 
     /// <summary>Currently selected page, even while the panel is hidden.</summary>
     public string ActivePage { get; }
-    /// <summary>True if storage has blocked writes, for example after an unreadable save.</summary>
+    /// <summary>True if storage has blocked writes, for example after an unreadable bookmark or favorites file.</summary>
     public bool SavingBlocked { get; }
     /// <summary>Case-sensitive page names in navigation order, including the implicit default page.</summary>
     public IReadOnlyList<string> Pages { get; }
@@ -33,12 +30,8 @@ public sealed class BookmarkSnapshot
     public IReadOnlyList<BookmarkEntry> Entries { get; }
     /// <summary>Display settings for every page's ungrouped lane and each named group.</summary>
     public IReadOnlyList<BookmarkGroup> Groups { get; }
-    /// <summary>Explicit material preferences, independent of preferred recipes.</summary>
+    /// <summary>Saved item favorites. Favorites never include recipes.</summary>
     public IReadOnlyList<string> FavoriteMaterials { get; }
-    /// <summary>Saved product IDs mapped to full recipe keys, including temporarily missing routes.</summary>
-    public IReadOnlyDictionary<string, string> FavoriteRoutes { get; }
-    /// <summary>Older recipe-wide favorites that apply to outputs without a resolved explicit route.</summary>
-    public IReadOnlyList<string> LegacyFavoriteRecipes { get; }
 }
 
 /// <summary>Display settings for one bookmark group or ungrouped lane.</summary>
@@ -285,9 +278,9 @@ public static class BookmarkApi
         return changed ? null : "unchanged";
     });
 
-    /// <summary>Sets a material preference without changing any preferred recipe.</summary>
+    /// <summary>Sets an item favorite, stored separately from bookmarks and without any recipe favorite.</summary>
     /// <param name="itemId">Typed catalog ID. Missing items can still be unfavorited.</param>
-    /// <param name="favorite">Desired explicit material preference.</param>
+    /// <param name="favorite">Desired item favorite state.</param>
     /// <param name="reason">Failure code or null on success.</param>
     /// <returns>True when the preference changed and was saved.</returns>
     public static bool TrySetFavoriteMaterial(string itemId, bool favorite, out string? reason) => Edit("favorite_material",
@@ -297,21 +290,28 @@ public static class BookmarkApi
             if (id == null || !BookmarkBook.ValidMaterialId(id)) return "invalid_item";
             if (book.IsFavoriteMaterial(id) == favorite) return "unchanged";
             return book.ToggleFavoriteMaterial(id) ? null : "limit";
-        });
+        }, favoritesOnly: true);
 
-    /// <summary>Sets or clears one product's preferred recipe while preserving other outputs of legacy favorites.</summary>
-    /// <param name="productId">Typed product ID.</param>
-    /// <param name="recipeKey">Full recipe/source/id key producing the product, or null to clear.</param>
-    /// <param name="reason">Failure code or null on success.</param>
-    /// <returns>True when the route changed and was saved.</returns>
-    public static bool TrySetFavoriteRoute(string productId, string? recipeKey, out string? reason) =>
-        Edit("favorite_route", out reason, (window, book) => window.EditBookmarkRoute(book, productId, recipeKey));
+    /// <summary>Compatibility entry for the removed recipe-favorite API. Favorites contain items only.</summary>
+    /// <param name="productId">Ignored.</param>
+    /// <param name="recipeKey">Ignored.</param>
+    /// <param name="reason">Always item_only.</param>
+    /// <returns>Always false; recipes cannot be favorited.</returns>
+    public static bool TrySetFavoriteRoute(string productId, string? recipeKey, out string? reason)
+    {
+        reason = "item_only";
+        NeiApi.Trace("bookmarks", "favorite_route", reason: reason);
+        return false;
+    }
 
     private static bool HasPage(BookmarkBook book, string page) => page == DefaultPage || book.PageNames.Contains(page);
     private static bool ValidQuantity(int quantity) => quantity >= 0 && quantity <= MaximumQuantity;
 
     private static bool Edit(string action, out string? reason, Func<NeiWindow, BookmarkBook, string?> change) =>
         Request(action, out reason, window => window.EditBookmarks(change));
+
+    private static bool Edit(string action, out string? reason, Func<NeiWindow, BookmarkBook, string?> change, bool favoritesOnly) =>
+        Request(action, out reason, window => favoritesOnly ? window.EditFavorites(change) : window.EditBookmarks(change));
 
     private static bool Request(string action, out string? reason, Func<NeiWindow, string?> request)
     {

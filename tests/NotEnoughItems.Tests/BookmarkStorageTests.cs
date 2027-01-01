@@ -19,6 +19,169 @@ internal static class BookmarkStorageTests
         FailedMigrationPreservesConfig();
         DamagedFileIsNotOverwritten();
         RemembersPositionAndReloadsFromDisk();
+        FavoritesFileIsIndependentAndRecoverable();
+        MigratesLegacyFavoritesOnce();
+        MigratesLegacyFavoritesDirectory();
+    }
+
+    private static void MigratesLegacyFavoritesDirectory()
+    {
+        using (var storage = new TestDirectory())
+        {
+            Directory.CreateDirectory(storage.LegacyPatterns);
+            string oldFavorites = Path.Combine(storage.LegacyPatterns, "favorites.json");
+            string oldBookmarks = Path.Combine(storage.LegacyPatterns, "bookmarks.json");
+            File.WriteAllText(oldFavorites, "{\"format\":1,\"items\":[\"item:from-patterns\"]}");
+            File.WriteAllText(oldBookmarks, """
+                {"format":3,"pages":[{"name":"0","display":{}}],
+                 "entries":[{"page":"0","id":"item:book","quantity":1}],
+                 "favorites":["item:old","recipe/demo/press"],
+                 "favoriteRoutes":{"item:panel":"recipe/demo/press"}}
+                """);
+            var window = Open(storage, storage.OpenConfig());
+            string data = storage.Patterns;
+            var bookmarks = JObject.Parse(File.ReadAllText(Path.Combine(data, "bookmarks.json")));
+            Check(BookmarkBook.FavoritesFromJson(File.ReadAllText(Path.Combine(data, "favorites.json"))).SequenceEqual(["item:from-patterns"]),
+                "The old Patterns favorites file migrates to Data/favorites.json.");
+            Check((int?)bookmarks["format"] == 4 && bookmarks["favorites"] == null &&
+                (string?)bookmarks["preferredRoutes"]?["item:panel"] == "recipe/demo/press",
+                "The old Patterns bookmarks migrate to format 4 with internal preferred routes.");
+            Check(Snapshot(window).Contains("|F:item%3Afrom-patterns"), "The migrated window exposes the item favorites.");
+            Check(!File.Exists(oldFavorites) && !File.Exists(oldBookmarks),
+                "The old Patterns favorites and bookmarks files are removed from their former location. " +
+                $"favorites={File.Exists(oldFavorites)} bookmarks={File.Exists(oldBookmarks)} " +
+                $"files=[{string.Join(",", Directory.EnumerateFiles(storage.LegacyPatterns, "*", SearchOption.AllDirectories).Select(path => Path.GetRelativePath(storage.LegacyPatterns, path)))}]");
+            Check(File.Exists(Path.Combine(storage.LegacyPatterns, "legacy-data", "favorites.json")) &&
+                File.Exists(Path.Combine(storage.LegacyPatterns, "legacy-data", "bookmarks.json")),
+                "The migrated favorites and bookmarks originals are archived under Patterns/legacy-data.");
+        }
+        using (var storage = new TestDirectory())
+        {
+            Directory.CreateDirectory(storage.LegacyPatterns);
+            string oldBookmarks = Path.Combine(storage.LegacyPatterns, "bookmarks.json");
+            File.WriteAllText(oldBookmarks, """
+                {"format":3,"pages":[{"name":"0","display":{}}],"entries":[],
+                 "favorites":["item:legacy-only","recipe/demo/press"],"favoriteRoutes":{}}
+                """);
+            Open(storage, storage.OpenConfig());
+            Check(BookmarkBook.FavoritesFromJson(File.ReadAllText(storage.Favorites)).SequenceEqual(["item:legacy-only"]) &&
+                !File.Exists(oldBookmarks) && !File.Exists(Path.Combine(storage.LegacyPatterns, "favorites.json")),
+                "Legacy item favorites from Patterns/bookmarks.json migrate into Data/favorites.json when no favorites file exists.");
+        }
+    }
+
+    private static void FavoritesFileIsIndependentAndRecoverable()
+    {
+        using var storage = new TestDirectory();
+        object window = Open(storage, storage.OpenConfig());
+        FieldInfo Field(string name) => Window.GetField(name, Instance)!;
+        object Book() => Field("_book").GetValue(window)!;
+        object? Call(string name, params object?[] args) => Window.GetMethod(name, Instance)!.Invoke(window, args);
+        bool FavoritesBlocked() => (bool)Field("_bookmarkStorage").FieldType.GetProperty("FavoritesSavingBlocked", Instance)!.GetValue(Field("_bookmarkStorage").GetValue(window))!;
+        string Favorites() => string.Join(",", ((IEnumerable<string>)Book().GetType().GetProperty("FavoriteMaterials", Instance)!.GetValue(Book())!)
+            .OrderBy(id => id, StringComparer.Ordinal));
+        void ToggleFavorite(string id)
+        {
+            var book = Book();
+            Check((bool)book.GetType().GetMethod("ToggleFavoriteMaterial", Instance)!.Invoke(book, [id])!, "Toggle the item favorite.");
+            Call("SaveBookmarks");
+        }
+
+        ToggleFavorite("item:apple");
+        Check(File.Exists(storage.Favorites) && !File.Exists(storage.Bookmarks) &&
+            BookmarkBook.FavoritesFromJson(File.ReadAllText(storage.Favorites)).SequenceEqual(["item:apple"]) &&
+            File.ReadAllText(storage.Favorites).ReplaceLineEndings("\n") == "{\n  \"format\": 1,\n  \"items\": [\n    \"item:apple\"\n  ]\n}\n",
+            "Saving the first item favorite creates only favorites.json in the documented item-only format.");
+        string favorites = File.ReadAllText(storage.Favorites);
+        Call("ToggleBookmark", "item:book", 1);
+        Check(File.Exists(storage.Bookmarks) && File.ReadAllText(storage.Favorites) == favorites,
+            "Saving a bookmark does not rewrite favorites.json.");
+        File.AppendAllText(storage.Bookmarks, "\n\n");
+        string bookmarks = File.ReadAllText(storage.Bookmarks);
+        Check((bool)Call("ReloadBookmarks")!, "Reload externally formatted bookmarks and favorites.");
+        ToggleFavorite("item:pear");
+        Check(File.ReadAllText(storage.Bookmarks) == bookmarks &&
+            BookmarkBook.FavoritesFromJson(File.ReadAllText(storage.Favorites)).SequenceEqual(["item:apple", "item:pear"]),
+            "Saving a favorite never rewrites bookmarks.json, even after loading an externally formatted file.");
+
+        File.WriteAllText(storage.Favorites, "{");
+        Check((bool)Call("ReloadBookmarks")! && Favorites() == "item:apple,item:pear" && FavoritesBlocked(),
+            "Reloading bookmarks with a damaged favorites file keeps the current favorites and pauses favorite writes.");
+        ToggleFavorite("item:tmp");
+        Check(File.ReadAllText(storage.Favorites) == "{", "A damaged favorites file is never overwritten.");
+        File.WriteAllText(storage.Favorites, "{\"format\":1,\"items\":[\"item:apple\",\"item:pear\"]}");
+        Check((bool)Call("ReloadFavorites")! && !FavoritesBlocked() && Favorites() == "item:apple,item:pear",
+            "Reloading favorites recovers the repaired favorites and re-enables saving.");
+        File.Delete(storage.Favorites);
+        Check(!(bool)Call("ReloadFavorites")! && FavoritesBlocked() && Favorites() == "item:apple,item:pear",
+            "A missing favorites file keeps the current favorites and pauses favorite writes.");
+        Check((bool)Call("ReloadBookmarks")! && FavoritesBlocked() && Favorites() == "item:apple,item:pear",
+            "A full bookmark reload also preserves current favorites when favorites.json is missing.");
+        ToggleFavorite("item:kiwi");
+        Check(!File.Exists(storage.Favorites), "A missing favorites file is not recreated while favorite writes are paused.");
+        File.WriteAllText(storage.Favorites, "{\"format\":1,\"items\":[\"item:apple\",\"item:pear\"]}");
+        Check((bool)Call("ReloadFavorites")! && !FavoritesBlocked() && Favorites() == "item:apple,item:pear",
+            "Restoring and reloading favorites resumes saving.");
+
+        File.WriteAllText(storage.Favorites, "{\"format\":1,\"items\":[\"recipe/demo/press\"]}");
+        window = Open(storage, storage.OpenConfig());
+        Check(FavoritesBlocked() && Favorites() == "" && File.ReadAllText(storage.Favorites).Contains("recipe/demo/press"),
+            "A favorites file containing a recipe is invalid, kept intact and blocks favorite writes.");
+        File.WriteAllText(storage.Favorites, "{\"format\":1,\"items\":[\"item:apple\"]}");
+        Check((bool)Call("ReloadFavorites")! && !FavoritesBlocked() && Favorites() == "item:apple",
+            "The debug reload recovers favorites after a startup load failed.");
+    }
+
+    private static void MigratesLegacyFavoritesOnce()
+    {
+        using var storage = new TestDirectory();
+        Directory.CreateDirectory(storage.Patterns);
+        const string legacy = """
+            {"format":3,"pages":[{"name":"0","display":{}}],
+             "entries":[{"page":"0","id":"item:book","quantity":1}],
+             "favorites":["item:fav","recipe/demo/press"],
+             "favoriteRoutes":{"item:panel":"recipe/demo/press"}}
+            """;
+        File.WriteAllText(storage.Bookmarks, legacy);
+        Open(storage, storage.OpenConfig());
+        var saved = JObject.Parse(File.ReadAllText(storage.Bookmarks));
+        Check(BookmarkBook.FavoritesFromJson(File.ReadAllText(storage.Favorites)).SequenceEqual(["item:fav"]) &&
+            (int?)saved["format"] == 4 && saved["favorites"] == null && saved["favoriteRoutes"] == null &&
+            (string?)saved["preferredRoutes"]?["item:panel"] == "recipe/demo/press" &&
+            BookmarkBook.FromJson(File.ReadAllText(storage.Bookmarks)).Entries.Any(entry => entry.Id == "item:book"),
+            "Legacy material favorites migrate to favorites.json; recipe favorites are dropped and routes become internal preferred routes.");
+        string migrated = File.ReadAllText(storage.Bookmarks);
+        File.WriteAllText(storage.Favorites, "{\"format\":1,\"items\":[\"item:existing\"]}");
+        File.WriteAllText(storage.Bookmarks, legacy);
+        Open(storage, storage.OpenConfig());
+        Check(BookmarkBook.FavoritesFromJson(File.ReadAllText(storage.Favorites)).SequenceEqual(["item:existing"]) &&
+            File.ReadAllText(storage.Bookmarks) == migrated,
+            "An existing favorites.json is authoritative; repeated legacy bookmarks are upgraded without re-importing favorites.");
+
+        using var recipesOnly = new TestDirectory();
+        Directory.CreateDirectory(recipesOnly.Patterns);
+        File.WriteAllText(recipesOnly.Bookmarks, """
+            {"format":3,"pages":[{"name":"0","display":{}}],"entries":[],
+             "favorites":["recipe/demo/press"],"favoriteRoutes":{}}
+            """);
+        Open(recipesOnly, recipesOnly.OpenConfig());
+        var root = JObject.Parse(File.ReadAllText(recipesOnly.Bookmarks));
+        Check(!File.Exists(recipesOnly.Favorites) && (int?)root["format"] == 4 && root["favorites"] == null,
+            "Recipe-only favorites are dropped without creating an empty favorites file.");
+
+        using var blocked = new TestDirectory();
+        Directory.CreateDirectory(blocked.Patterns);
+        File.WriteAllText(blocked.Bookmarks, legacy);
+        File.WriteAllText(blocked.Favorites, "{");
+        Open(blocked, blocked.OpenConfig());
+        Check(File.ReadAllText(blocked.Bookmarks) == legacy && File.ReadAllText(blocked.Favorites) == "{",
+            "A damaged favorites file leaves legacy favorites fields retryable instead of rewriting bookmarks.json.");
+        File.WriteAllText(blocked.Favorites, "{\"format\":1,\"items\":[\"item:kept\"]}");
+        Open(blocked, blocked.OpenConfig());
+        var repaired = JObject.Parse(File.ReadAllText(blocked.Bookmarks));
+        Check((int?)repaired["format"] == 4 && repaired["favorites"] == null &&
+            BookmarkBook.FavoritesFromJson(File.ReadAllText(blocked.Favorites)).SequenceEqual(["item:kept"]),
+            "After favorites.json is repaired, the next startup completes the one-time migration.");
     }
 
     private static void RemembersPositionAndReloadsFromDisk()
@@ -49,6 +212,7 @@ internal static class BookmarkStorageTests
         book.Add(page, "item:external", 4);
         string external = book.ToJson() + "\n";
         File.WriteAllText(storage.Bookmarks, external);
+        File.WriteAllText(storage.Favorites, book.FavoritesToJson());
         Call("SetBookmarkScreen", 1);
         Field("_confirmBookmarkPageDelete").SetValue(window, true);
         Check(Reload() && Snapshot(window) == book.Serialize() && At(page, 1) &&
@@ -109,6 +273,9 @@ internal static class BookmarkStorageTests
         using var storage = new TestDirectory();
         var legacy = JObject.Parse(book.ToJson());
         legacy["format"] = 2;
+        legacy.Remove("preferredRoutes");
+        legacy["favorites"] = new JArray();
+        legacy["favoriteRoutes"] = new JObject();
         legacy["savedItems"] = new JObject { [id] = new JObject { ["name"] = "Old flask", ["source"] = "Old mod" } };
         var group = legacy["entries"]![0]!["group"]!;
         group[0]!["itemData"] = a.Json;
@@ -559,8 +726,8 @@ internal static class BookmarkStorageTests
     {
         var library = typeof(Catalog).Assembly.GetType("NotEnoughItems.RecipePatternLibrary", true)!;
         string directory = (string)library.GetProperty("LocalDirectory", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        Check(directory == Path.Combine(Path.GetDirectoryName(Window.Assembly.Location)!, "Patterns"),
-            "The production directory is Patterns next to the plugin DLL, not the config or game save directory.");
+        Check(directory == Path.Combine(Path.GetDirectoryName(Window.Assembly.Location)!, "Data"),
+            "The production directory is Data next to the plugin DLL, not the config or game save directory.");
     }
 
     private static void MigratesWholeBookWithoutChangingPatterns()
@@ -582,7 +749,7 @@ internal static class BookmarkStorageTests
         original.SetIngredientOrder(recipe, [1, 0]);
         original.ToggleCollapsed("独立页", "lot");
         original.ToggleChain("独立页", "lot");
-        original.SetFavoriteRoute("item:panel", "recipe/demo/press");
+        original.SetPreferredRoute("item:panel", "recipe/demo/press");
         original.ToggleFavoriteMaterial("item:favorite");
         var requirement = original.Add("独立页", "quality:filter:liquid:1", 500, "lot")!;
         requirement.IsRequirement = true;
@@ -603,13 +770,16 @@ internal static class BookmarkStorageTests
         var window = Open(storage, storage.OpenConfig());
         string json = File.ReadAllText(storage.Bookmarks);
         var root = JObject.Parse(json);
-        Check(Snapshot(window) == payload && BookmarkBook.FromJson(json).Serialize() == payload,
-            "Migration and JSON reload preserve recipe settings, requirements and favorites without presentation records.");
+        Check(Snapshot(window) == payload && BookmarkBook.FromJson(json).PreferredRoute("item:panel") == "recipe/demo/press" &&
+            BookmarkBook.FavoritesFromJson(File.ReadAllText(storage.Favorites)).SequenceEqual(["item:favorite"]) &&
+            root["favorites"] == null && root["favoriteRoutes"] == null,
+            "Migration and JSON reload preserve recipe settings and requirements; item favorites move to favorites.json and routes become internal preferred routes.");
         var entries = (JArray)root["entries"]!;
         var members = (JArray)entries[1]["group"]!;
         Check(json.Contains("\n  \"entries\": [") && json.Contains("独立页") && !json.Contains("%E7") &&
             root["savedItems"] == null && !json.Contains("旧物品") && !json.Contains("旧模组") &&
-            (int?)root["format"] == 3 && root["groups"] == null && entries.Count == 3 && members.Count == 3 &&
+            (int?)root["format"] == 4 && root["groups"] == null && entries.Count == 3 && members.Count == 3 &&
+            (string?)root["preferredRoutes"]?["item:panel"] == "recipe/demo/press" &&
             (string?)entries[0]["id"] == "item:before" && (string?)entries[2]["id"] == "item:after" &&
             (string?)entries[1]["uuid"] == "lot" && (bool?)entries[1]["display"]?["chain"] == true &&
             members.All(row => row["page"] == null && row["group"] == null) &&
@@ -645,7 +815,8 @@ internal static class BookmarkStorageTests
         Toggle(window, "item:temporary");
         storage.OpenConfig().Bind("Bookmarks", "Entries", "").Value = "0:item%3Astale-config";
         Check(((JArray)JObject.Parse(File.ReadAllText(storage.Bookmarks))["entries"]!).Count == 0 &&
-            Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window) && File.ReadAllText(storage.LegacyText) == ignoredText,
+            Snapshot(Open(storage, storage.OpenConfig())) == Snapshot(window) && File.ReadAllText(storage.LegacyText) == ignoredText &&
+            !File.Exists(storage.Favorites),
             "Removing the final bookmark persists an empty JSON book and does not revive stale cfg or text entries.");
     }
 
@@ -669,7 +840,8 @@ internal static class BookmarkStorageTests
         }
         var window = Open(storage, storage.OpenConfig());
         var saved = JObject.Parse(File.ReadAllText(storage.Bookmarks));
-        Check(Snapshot(window).Contains("|G:0:stable:2|") && (int?)saved["format"] == 3 && saved["savedItems"] == null &&
+        Check(Snapshot(window).Contains("|G:0:stable:2|") && (int?)saved["format"] == 4 && saved["savedItems"] == null &&
+            saved["favorites"] == null && saved["favoriteRoutes"] == null && saved["preferredRoutes"] != null &&
             (string?)saved["entries"]?[0]?["uuid"] == "stable" && (int?)saved["entries"]?[0]?["group"]?[1]?["quantity"] == 3,
             "Startup converts existing JSON before any edit, preserving the group UUID, settings and members.");
 
@@ -784,8 +956,10 @@ internal static class BookmarkStorageTests
     internal sealed class TestDirectory : IDisposable
     {
         private readonly DirectoryInfo _root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"nei-bookmarks-{Guid.NewGuid():N}"));
-        internal string Patterns => Path.Combine(_root.FullName, "Patterns");
+        internal string Patterns => Path.Combine(_root.FullName, "Data");
+        internal string LegacyPatterns => Path.Combine(_root.FullName, "Patterns");
         internal string Bookmarks => Path.Combine(Patterns, "bookmarks.json");
+        internal string Favorites => Path.Combine(Patterns, "favorites.json");
         internal string LegacyText => Path.Combine(Patterns, "bookmarks.txt");
         internal string ConfigPath => Path.Combine(_root.FullName, "nei.cfg");
         internal ConfigFile OpenConfig(bool autosave = true) => new(ConfigPath, saveOnInit: false) { SaveOnConfigSet = autosave };

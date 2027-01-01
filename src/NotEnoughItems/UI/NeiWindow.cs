@@ -720,7 +720,7 @@ internal sealed partial class NeiWindow
 
     private bool ReloadBookmarks()
     {
-        if (_bookmarkStorage.Reload() is not { } book) return false;
+        if (_bookmarkStorage.Reload(_book) is not { } book) return false;
         _book = book;
         RestoreBookmarkPosition();
         _bookmarkDrag = null;
@@ -731,6 +731,13 @@ internal sealed partial class NeiWindow
         _firstOrderTarget = 0;
         ClearItemTooltipInput();
         ClearSupportedItemsTip();
+        BookmarksChanged();
+        return true;
+    }
+
+    internal bool ReloadFavorites()
+    {
+        if (!_bookmarkStorage.ReloadFavorites(_book)) return false;
         BookmarksChanged();
         return true;
     }
@@ -769,7 +776,7 @@ internal sealed partial class NeiWindow
         {
             if (_bookmarkDrag != null) return true;
             var row = _open ? _recipeTargets.Find(target => target.Row.Contains(local)).Recipe : null;
-            if (row != null) EncodePattern(row, PatternEncoding.RowProduct(row, id, FavoriteProduct(row)));
+            if (row != null) EncodePattern(row, PatternEncoding.RowProduct(row, id, RecipeProduct(row)));
             else if (id != null) EncodeHoveredProduct(local, id);
             else return Hit(pointer);
             return true;
@@ -808,11 +815,10 @@ internal sealed partial class NeiWindow
         var hit = _recipeTargets.Find(target => target.Row.Contains(pointer));
         if (_open && hit.Recipe is { } recipe)
         {
-            if (hit.Actions.Favorite.Contains(pointer)) return false;
             if (hit.Actions.Plus.Contains(pointer))
             {
                 if (!shift || !hit.Actions.CanOrderAt(pointer)) return false;
-                BookmarkOrder(recipe, control ? BookmarkQuantity : 1, FavoriteProduct(recipe));
+                BookmarkOrder(recipe, control ? BookmarkQuantity : 1, RecipeProduct(recipe));
                 return true;
             }
             string? product = recipe.Outputs.FirstOrDefault(output => SameId(output.BrowseId, id))?.BrowseId;
@@ -825,26 +831,19 @@ internal sealed partial class NeiWindow
             }
         }
         if (id == null) return false;
-        if (shift && FavoriteForProduct(id) is { } preferred)
+        BookmarkItemData? data = null;
+        if (nativeItem && _saveBookmarkItemData.Value)
         {
-            if (_book.ToggleRecipe(_group, RecipeKey(preferred), control ? BookmarkQuantity : 1, true, id, showQuantity: control)) SaveBookmarks();
-        }
-        else
-        {
-            BookmarkItemData? data = null;
-            if (nativeItem && _saveBookmarkItemData.Value)
+            try { data = BookmarkItemState.Capture(nativeItem!); }
+            catch (Exception error)
             {
-                try { data = BookmarkItemState.Capture(nativeItem!); }
-                catch (Exception error)
-                {
-                    Debug.LogWarning("NEI could not capture bookmark item: " + error.Message);
-                    Status(L("bookmark.data.failed"));
-                    return true;
-                }
+                Debug.LogWarning("NEI could not capture bookmark item: " + error.Message);
+                Status(L("bookmark.data.failed"));
+                return true;
             }
-            if (_book.Toggle(_group, id, control ? BookmarkQuantity : 1, string.Empty, control, data)) SaveBookmarks();
-            else if (data != null) Status(L("bookmark.data.failed"));
         }
+        if (_book.Toggle(_group, id, control ? BookmarkQuantity : 1, string.Empty, control, data)) SaveBookmarks();
+        else if (data != null) Status(L("bookmark.data.failed"));
         return true;
     }
 

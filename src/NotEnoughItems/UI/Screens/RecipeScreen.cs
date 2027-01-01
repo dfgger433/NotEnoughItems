@@ -140,10 +140,8 @@ internal sealed partial class NeiWindow
                 _expandedRequirement = RequirementToken(recipe, ingredientToExpand);
         }
         float height = PrepareRecipePage(panel.Content, page, jump >= 0 && delta == 0 && ingredientToExpand >= 0 ? jump : -1);
-        // Candidate popups handle input before the inspector. Resolve the favorite
-        // button ahead of paging and scrolling using the same clipped rect as its tooltip.
         if (e.type == EventType.ScrollWheel && e.delta.y != 0 && panel.Bounds.Contains(e.mousePosition) &&
-            GUI.enabled && GUIUtility.hotControl == 0 && !_dragRecipeScroll && !HandleRecipeFavoriteWheel(panel.Content, page, e))
+            GUI.enabled && GUIUtility.hotControl == 0 && !_dragRecipeScroll)
         {
             delta = panel.PageWheelDirection(e.mousePosition, e.delta.y, _recipePages.Count, height);
             if (delta != 0)
@@ -204,7 +202,6 @@ internal sealed partial class NeiWindow
     {
         _containerSlots = null;
         _containerLabel = null;
-        _favoriteProductRecipe = _favoriteProductChoice = null;
         _recipeMethods = null;
         _pagedMethod = null;
         _pageRows = Array.Empty<Recipe>();
@@ -421,35 +418,14 @@ internal sealed partial class NeiWindow
 
     private void DrawRecipeActions(Rect row, RecipeGridLayout grid, Recipe recipe, Rect viewport, Vector2 offset)
     {
-        // No favorite/transfer controls or recipe hit targets for read-only displays. Slots remain browsable.
+        // No transfer controls or recipe hit targets for read-only displays. Slots remain browsable.
         if (_pagedMethod!.DisplayOnly) return;
         bool hasOutputs = recipe.Outputs.Count > 0;
         var actions = new RecipeActionHits(grid, viewport, offset, hasOutputs);
         var pointer = Event.current.mousePosition + offset;
-        bool hover = actions.Favorite.Contains(pointer);
-        string? product = FavoriteProduct(recipe);
         var clip = new Rect(viewport.position - offset, viewport.size);
         if (Event.current.type == EventType.Repaint)
-        {
             _recipeTargets.Add((RecipeListLayout.VisibleHit(row, viewport, offset), actions, recipe));
-            var (first, end) = grid.VisibleOutputs(clip, recipe.Outputs.Count);
-            for (int i = first; i < Math.Min(end, recipe.Outputs.Count); i++)
-            {
-                string output = recipe.Outputs[i].BrowseId;
-                bool preview = hover && SameId(output, product);
-                bool selected = ReferenceEquals(FavoriteForProduct(output), recipe);
-                if (preview || selected) NeiSkin.FavoriteMark(grid.Output(i), selected, preview);
-            }
-        }
-        // Custom IMGUI buttons retain their full visual bounds, but only the visible scroll clip can activate them.
-        if (product is not null)
-        {
-            bool favorite = ReferenceEquals(FavoriteForProduct(product), recipe);
-            string hint = hover
-                ? L(recipe.Outputs.Any(output => output.Amount > 0 && !SameId(output.BrowseId, product)) ? "recipe.favorite_switch_output" : "recipe.favorite_hint")
-                : string.Empty;
-            if (DrawFavorite(grid.Favorite, favorite, hover, hint, clip)) ToggleFavorite(product, RecipeKey(recipe));
-        }
         // A click opens native crafting when available. Bookmark orders are independent of that menu.
         var native = recipe.NativeRecipe;
         bool enabled = native is not null && _plugin.CanOpenCrafting(native);
@@ -465,38 +441,6 @@ internal sealed partial class NeiWindow
         }
     }
 
-    private string? _favoriteProductRecipe, _favoriteProductChoice;
-
-    private string? FavoriteProduct(Recipe recipe)
-    {
-        string? selected = SameId(_favoriteProductRecipe, RecipeKey(recipe)) ? _favoriteProductChoice : _item;
-        return recipe.Outputs.FirstOrDefault(output => output.Amount > 0 && SameId(output.BrowseId, selected))?.BrowseId ??
-            recipe.Outputs.FirstOrDefault(output => output.Amount > 0)?.BrowseId;
-    }
-
-    private bool HandleRecipeFavoriteWheel(Rect viewport, int page, Event e)
-    {
-        if (_pagedMethod!.DisplayOnly) return false;
-        viewport = RecipePanelLayout.ScrollClip(viewport);
-        if (!viewport.Contains(e.mousePosition)) return false;
-        Vector2 offset = viewport.position - _recipeScroll;
-        var (first, end) = _recipePages.Range(page);
-        for (int i = first; i < end; i++)
-        {
-            Recipe recipe = _pageRows[i];
-            Rect heart = _pagePlans[i - first].Grid.Favorite;
-            if (recipe.Outputs.Count < 2 || !RecipeListLayout.VisibleHit(heart, viewport, offset).Contains(e.mousePosition)) continue;
-            var products = recipe.Outputs.Where(output => output.Amount > 0).Select(output => output.BrowseId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (products.Count < 2) return false;
-            string? selected = FavoriteProduct(recipe);
-            _favoriteProductRecipe = RecipeKey(recipe);
-            _favoriteProductChoice = products[Wrap(products.FindIndex(product => SameId(product, selected)) + Math.Sign(e.delta.y), products.Count)];
-            e.Use();
-            return true;
-        }
-        return false;
-    }
-
     private static Sprite? NativeCraftingButtonSprite()
     {
         var camera = PlayerCamera.main;
@@ -508,6 +452,9 @@ internal sealed partial class NeiWindow
     }
 
     private string Display(string id) => _catalog.TryGetItem(id, out var item) ? item!.DisplayName : id;
+    private string? RecipeProduct(Recipe recipe) =>
+        recipe.Outputs.FirstOrDefault(output => output.Amount > 0 && SameId(output.BrowseId, _item))?.BrowseId ??
+        recipe.Outputs.FirstOrDefault(output => output.Amount > 0)?.BrowseId;
     private static string RecipeKey(Recipe recipe) => recipe.BookmarkKey;
     private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 

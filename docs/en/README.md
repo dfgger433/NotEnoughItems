@@ -7,7 +7,7 @@ NEI adds a searchable catalog and bookmarks to your inventory. To plan a campfir
 ## Install or update
 
 1. Use the **Mono** game with **BepInEx 5** and **CUCoreLib 1.1+** installed. For a second place to browse the catalog, install **Unknown Inventory Terminal 0.4.4+**. It is optional. The ZIP includes none of these dependencies.
-2. Close the game. Before updating, back up saves, BepInEx configuration, custom `Lang/` files, resource packs and the entire `Patterns/` directory beside the DLL. The mod is in early development; formats and behavior can change.
+2. Close the game. Before updating, back up saves, BepInEx configuration, custom `Lang/` files, resource packs and the entire `Data/` directory beside the DLL. When updating from 1.1.1 or earlier, also keep the old `Patterns/` directory until the first load has migrated it. The mod is in early development; formats and behavior can change.
 3. Under **Releases → Assets**, choose `NotEnoughItems-<version>.zip`, not **Source code**. Extract its one `NotEnoughItems/` folder into the game's `BepInEx/plugins/`. Do not nest it inside another `NotEnoughItems/`. Keep only one copy of the DLL in the plugins tree. Merge custom translations carefully.
 4. Check for `BepInEx/plugins/NotEnoughItems/NotEnoughItems.dll`. Start the game, open your inventory and look for bookmarks on the left and the catalog on the right.
 

@@ -7,7 +7,7 @@ Not Enough Items（NEI）是《Casualties: Unknown》的 BepInEx 模组，在背
 ## 安装与升级
 
 1. 使用 **Mono 版**游戏，先安装 **BepInEx 5** 和 **CUCoreLib 1.1+**。如需在终端查看目录，可另装 **Unknown Inventory Terminal 0.4.4+**。这些依赖都不在 ZIP 内。
-2. 退出游戏。升级前备份存档、BepInEx 配置、自定义语言文件、材质包以及 DLL 旁完整的 `Patterns/` 目录。模组仍处于早期开发阶段，功能和文件格式可能变化。
+2. 退出游戏。升级前备份存档、BepInEx 配置、自定义语言文件、材质包以及 DLL 旁完整的 `Data/` 目录。从 1.1.1 或更早版本升级时，在首次加载完成迁移前也请保留旧 `Patterns/` 目录。模组仍处于早期开发阶段，功能和文件格式可能变化。
 3. 在发布页的 **Releases → Assets** 下载 `NotEnoughItems-<版本>.zip`，不要选 **Source code**。将包内顶层唯一的 `NotEnoughItems/` 文件夹拖入游戏的 `BepInEx/plugins/`，不要再套一层同名目录。移除其他位置重复的旧 DLL，合并时注意保留自定义翻译。
 4. 确认 DLL 路径为 `BepInEx/plugins/NotEnoughItems/NotEnoughItems.dll`。启动游戏并打开背包，左侧应显示书签，右侧应显示物品目录。
 

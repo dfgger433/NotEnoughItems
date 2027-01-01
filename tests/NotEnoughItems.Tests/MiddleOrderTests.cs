@@ -145,10 +145,10 @@ internal static class MiddleOrderTests
 
             Field("_patternSearch").SetValue(window, "private search draft");
             File.WriteAllText(file, "not valid JSON");
-            Call("ReloadOrderPatterns", "reload_button");
+            Call("ReloadOrderPatterns", "debug_button");
             Call("ResetView");
             Call("ResetView");
-            Check(Logged("[order.pattern] phase=load source=reload_button result=issues patterns=0 issues=1") &&
+            Check(Logged("[order.pattern] phase=load source=debug_button result=issues patterns=0 issues=1") &&
                 !Logged(Path.GetFileName(file)) && !Logged(root) && !Logged("private search draft"), "A bad reload reports counts, not file details or the filter.");
             Check(logs.Count(line => line.Contains("[order.mode] phase=exit source=view_reset")) == 1,
                 "Resetting an active order reports its exit once; resetting an idle view does not.");

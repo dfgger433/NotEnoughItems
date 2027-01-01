@@ -25,8 +25,10 @@ internal sealed partial class BookmarkBook
     // Page and group settings are independent; the empty group denotes the page's ungrouped lane.
     private readonly Dictionary<string, DisplayState> _pages = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Page, string Group), DisplayState> _groups = new();
+    // Item favorites are persisted separately in favorites.json. Preferred routes are an internal
+    // planner preference for a product's producer, not a favorite.
     private readonly HashSet<string> _favorites = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _favoriteRoutes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _preferredRoutes = new(StringComparer.OrdinalIgnoreCase);
     internal readonly List<Entry> Entries = new();
 
     private readonly struct DisplayState(bool compact, bool chain, bool collapsed, bool legacyQueue = false)
@@ -97,7 +99,7 @@ internal sealed partial class BookmarkBook
         foreach (var page in _pages) copy._pages.Add(page.Key, page.Value);
         foreach (var group in _groups) copy._groups.Add(group.Key, group.Value);
         copy._favorites.UnionWith(_favorites);
-        foreach (var route in _favoriteRoutes) copy._favoriteRoutes.Add(route.Key, route.Value);
+        foreach (var route in _preferredRoutes) copy._preferredRoutes.Add(route.Key, route.Value);
         foreach (var entry in Entries) copy.Entries.Add(entry.Copy());
         return copy;
     }
@@ -105,17 +107,17 @@ internal sealed partial class BookmarkBook
     internal static bool ValidMaterialId(string? id) => id != null && ValidId(id) && IsOrderTarget(id);
 
     internal IEnumerable<string> PageNames => _pages.Keys.Concat(Entries.Select(entry => entry.Page)).Distinct(StringComparer.Ordinal);
-    internal IEnumerable<string> Favorites => _favorites.Where(IsRecipeKey);
-    internal IEnumerable<string> FavoriteMaterials => _favorites.Where(IsMaterialKey);
-    internal IEnumerable<KeyValuePair<string, string>> FavoriteRoutes => _favoriteRoutes;
-    internal string? FavoriteRoute(string product) => _favoriteRoutes.TryGetValue(product, out var recipe) ? recipe : null;
+    internal IEnumerable<string> FavoriteMaterials => _favorites;
+    internal bool HasFavorites => _favorites.Count != 0;
+    internal IEnumerable<KeyValuePair<string, string>> PreferredRoutes => _preferredRoutes;
+    internal string? PreferredRoute(string product) => _preferredRoutes.TryGetValue(product, out var recipe) ? recipe : null;
 
-    internal bool SetFavoriteRoute(string product, string? recipe)
+    internal bool SetPreferredRoute(string product, string? recipe)
     {
         if (!IsMaterialKey(product) || !ValidId(product)) return false;
-        if (recipe == null) return _favoriteRoutes.Remove(product);
-        if (!TryRecipeKey(recipe, out var key) || (!_favoriteRoutes.ContainsKey(product) && _favoriteRoutes.Count >= Limit)) return false;
-        _favoriteRoutes[product] = key;
+        if (recipe == null) return _preferredRoutes.Remove(product);
+        if (!TryRecipeKey(recipe, out var key) || (!_preferredRoutes.ContainsKey(product) && _preferredRoutes.Count >= Limit)) return false;
+        _preferredRoutes[product] = key;
         return true;
     }
     internal IEnumerable<Entry> Page(string page) => Entries.Where(entry => entry.Page == page);
@@ -135,15 +137,15 @@ internal sealed partial class BookmarkBook
         return true;
     }
 
-    internal bool IsFavorite(string recipeKey) => TryRecipeKey(recipeKey, out var key) && _favorites.Contains(key);
-
-    internal bool ToggleFavorite(string recipeKey)
+    internal void ReplaceFavorites(IEnumerable<string> items)
     {
-        if (!TryRecipeKey(recipeKey, out var key)) return false;
-        return _favorites.Remove(key) || (_favorites.Count < Limit && _favorites.Add(key));
+        _favorites.Clear();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string id in items)
+            if (ValidMaterialId(id) && seen.Add(id)) _favorites.Add(id);
     }
 
-    // Material IDs follow the catalog, while legacy recipe keys remain ordinal.
+    // Item IDs follow the catalog and ignore case when compared or cleared.
     internal bool IsFavoriteMaterial(string id) => IsMaterialKey(id) && _favorites.Contains(id, StringComparer.OrdinalIgnoreCase);
 
     internal bool ToggleFavoriteMaterial(string id) => ValidId(id) && IsMaterialKey(id) &&
@@ -689,7 +691,7 @@ internal sealed partial class BookmarkBook
         if (fullSave)
         {
             foreach (string favorite in _favorites.OrderBy(id => id, StringComparer.Ordinal)) text.Append("|F:").Append(Escape(favorite));
-            foreach (var pair in _favoriteRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            foreach (var pair in _preferredRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 text.Append("|F:").Append(Escape(pair.Value)).Append(':').Append(Escape(pair.Key));
         }
         return text.ToString();
@@ -735,8 +737,12 @@ internal sealed partial class BookmarkBook
                         valid = false;
                         if (fields.Length >= 2 && Decode(fields[1], IdLimit, out var favorite))
                         {
-                            if (fields.Length == 2 && (IsRecipeKey(favorite) || IsMaterialKey(favorite)))
-                                valid = favorites.Count < Limit && favorites.Add(favorite);
+                            if (fields.Length == 2)
+                            {
+                                // Recipe-wide favorites are no longer stored. Accept old records so they can be dropped.
+                                valid = (IsRecipeKey(favorite) || IsMaterialKey(favorite)) &&
+                                    (IsRecipeKey(favorite) || favorites.Count < Limit && favorites.Add(favorite));
+                            }
                             else if (!import && fields.Length == 3 && IsRecipeKey(favorite) && Decode(fields[2], IdLimit, out var product) && IsMaterialKey(product))
                                 valid = routes.Count < Limit && routes.TryAdd(product, favorite);
                         }
@@ -788,7 +794,7 @@ internal sealed partial class BookmarkBook
         foreach (string favorite in favorites)
             if (_favorites.Count < Limit) changed |= _favorites.Add(favorite);
         foreach (var pair in routes)
-            if (_favoriteRoutes.Count < Limit) changed |= _favoriteRoutes.TryAdd(pair.Key, pair.Value);
+            if (_preferredRoutes.Count < Limit) changed |= _preferredRoutes.TryAdd(pair.Key, pair.Value);
 
         var replacements = new Dictionary<(string Page, string Group), string>();
         var seenLegacy = !v3 ? Entries.Where(entry => entry.ItemData == null).Select(entry => (entry.Page, entry.Group, entry.Id)).ToHashSet() : null;

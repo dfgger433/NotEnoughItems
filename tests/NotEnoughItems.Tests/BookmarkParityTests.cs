@@ -79,22 +79,22 @@ internal static class BookmarkParityTests
     private static void FavoriteMaterialsRoundTrip()
     {
         var book = new BookmarkBook();
-        Check(book.ToggleFavoriteMaterial("liquid:water") && book.ToggleFavorite("recipe/game/filter"), "Raw and recipe favorites can coexist.");
+        Check(book.ToggleFavoriteMaterial("liquid:water"), "Item favorites are saved.");
         var saved = new BookmarkBook();
         Check(saved.Load(book.Serialize()) && saved.IsFavoriteMaterial("liquid:water") &&
-            saved.Favorites.SequenceEqual(new[] { "recipe/game/filter" }) && !saved.Entries.Any(),
-            "A favorite material persists without adding an ordinary bookmark or being parsed as a recipe.");
+            !saved.Entries.Any(), "A favorite material persists without adding an ordinary bookmark or being parsed as a recipe.");
+        Check(!book.ToggleFavoriteMaterial("recipe/game/filter") && !book.FavoriteMaterials.Any(id => id.StartsWith("recipe/", StringComparison.Ordinal)),
+            "Recipe keys can never become favorites.");
         Check(saved.IsFavoriteMaterial("LIQUID:Water") && saved.ToggleFavoriteMaterial("liquid:Water") &&
             !saved.FavoriteMaterials.Any(), "The visible favorite and the planner must agree after the provider changes ID casing.");
         var legacy = new BookmarkBook();
-        Check(legacy.Load(book.Serialize() + "|F:liquid%3AWater") && legacy.ToggleFavoriteMaterial("liquid:water") &&
-            !legacy.FavoriteMaterials.Any() && legacy.IsFavorite("recipe/game/filter"),
-            "One toggle clears both previously saved spellings without touching recipe identities.");
-        Check(saved.SetFavoriteRoute("item:filter", "recipe/game/filter") && saved.SetFavoriteRoute("liquid:water", "recipe/game/filter"), "Coproducts can have independent favorites.");
+        Check(legacy.Load(book.Serialize() + "|F:liquid%3AWater|F:recipe%2Fgame%2Ffilter") && legacy.ToggleFavoriteMaterial("liquid:water") &&
+            !legacy.FavoriteMaterials.Any(), "One toggle clears both previously saved spellings and old recipe records are dropped.");
+        Check(saved.SetPreferredRoute("item:filter", "recipe/game/filter") && saved.SetPreferredRoute("liquid:water", "recipe/game/filter"), "Coproducts can have independent preferred routes.");
         var copy = new BookmarkBook();
-        Check(copy.Load(saved.Serialize()) && copy.FavoriteRoute("liquid:water") == "recipe/game/filter" &&
-            copy.SetFavoriteRoute("item:filter", null) && copy.FavoriteRoute("item:filter") == null &&
-            copy.FavoriteRoute("liquid:water") != null, "Changing one route does not unfavorite its coproduct.");
+        Check(copy.Load(saved.Serialize()) && copy.PreferredRoute("liquid:water") == "recipe/game/filter" &&
+            copy.SetPreferredRoute("item:filter", null) && copy.PreferredRoute("item:filter") == null &&
+            copy.PreferredRoute("liquid:water") != null, "Changing one preferred route does not affect its coproduct.");
     }
 
     private static void GroupDropsRespectBrackets()
@@ -402,7 +402,7 @@ internal static class BookmarkParityTests
         Check(book.SetVariant(recipe, 127, variant) && book.SetVariant(recipe, 0, "item:fiber"), "First and last supported ingredient slots accept variants.");
         Check(!book.SetVariant(recipe, 128, variant) && !book.SetIngredientOrder(recipe, [0, 0]), "Reject an out-of-bounds slot and duplicate ingredient order.");
         Check(book.SetIngredientOrder(recipe, [127, 0]), "Persist a sparse, reordered slot list.");
-        Check(book.ToggleFavorite(key) && book.IsFavorite("api/press:01|%"), "Favorites normalize the optional recipe prefix.");
+        Check(book.SetPreferredRoute(product, key), "Preferred routes normalize the optional recipe prefix.");
         Check(book.ToggleCompact(page) && book.ToggleChain(page, group) && book.ToggleCollapsed(page, group) && book.EnsurePage("empty"),
             "Persist page and group flags and an empty page.");
         Check(book.ToggleRecipeCollapsed(recipe), "Persist the recipe's independent fold state.");
@@ -419,9 +419,9 @@ internal static class BookmarkParityTests
         Check(entry!.Variant(127) == variant && entry.Variant(0) == "item:fiber" && entry.IngredientOrder.SequenceEqual(new[] { 127, 0 }),
             "Escaped variant IDs and ingredient order round-trip independently.");
         Check(restored.Find(page, plain.Id) is { Quantity: 0, ShowQuantity: true }, "An explicit zero amount survives a save round-trip.");
-        Check(restored.IsFavorite(key) && restored.PageNames.Contains("empty") && restored.IsCompact(page) &&
+        Check(restored.PreferredRoute(product) == key && restored.PageNames.Contains("empty") && restored.IsCompact(page) &&
             !restored.IsCompact(page, group) && !restored.IsChainEnabled(page) && restored.IsChainEnabled(page, group) &&
-            restored.IsCollapsed(page, group) && !restored.IsCollapsed(page), "Full saves restore favorites, empty pages, and independent flags.");
+            restored.IsCollapsed(page, group) && !restored.IsCollapsed(page), "Full saves restore preferred routes, empty pages, and independent flags.");
         Check(restored.Serialize() == data, "The save payload is stable after a full round-trip.");
     }
 
@@ -432,7 +432,7 @@ internal static class BookmarkParityTests
         Add(source, "source", "item:two", "same-id");
         Add(source, "source", "item:loose");
         Add(source, "other", "item:other", "same-id");
-        Check(source.ToggleCompact("source", "same-id") && source.ToggleChain("source", "same-id") && source.ToggleFavorite("api/favorite"),
+        Check(source.ToggleCompact("source", "same-id") && source.ToggleChain("source", "same-id") && source.ToggleFavoriteMaterial("item:api-favorite"),
             "Set source metadata for scope checks.");
         Check(source.EnsurePage("empty") && source.ToggleCompact("empty"), "An empty page still has clipboard state.");
         Check(source.ToggleChain("source") && source.ToggleCollapsed("source"), "Set default-lane metadata separately.");
@@ -445,7 +445,7 @@ internal static class BookmarkParityTests
         Check(groups.Length == 2 && groups.All(group => group.Key.Length > 0 && group.Key != original.Group &&
             group.Select(entry => entry.Id).SequenceEqual(new[] { "item:one", "item:two" }) &&
             dest.IsCompact("dest", group.Key) && dest.IsChainEnabled("dest", group.Key)), "Each paste preserves membership, order, and flags under its own group ID.");
-        Check(dest.IsCompact("dest") && !dest.IsCompact("dest", original.Group) && !dest.IsFavorite("api/favorite"),
+        Check(dest.IsCompact("dest") && !dest.IsCompact("dest", original.Group) && !dest.IsFavoriteMaterial("item:api-favorite"),
             "Group copies preserve destination page and group settings and exclude favorites.");
         Check(dest.Import(source.CopyEntry(one), "single") && dest.Page("single").Single().Id == one.Id && dest.IsCompact("single"),
             "Entry copy includes exactly one entry and preserves destination page settings.");
@@ -503,8 +503,8 @@ internal static class BookmarkParityTests
 
         string Key(ProviderRecipe recipe) => "recipe/" + recipe.Source + "/" + recipe.Id;
         var initial = new BookmarkBook();
-        Check(initial.SetFavoriteRoute(tool.Outputs[0].BrowseId, Key(tool)) &&
-            initial.SetFavoriteRoute(material.Outputs[0].BrowseId, Key(material)), "Set preferred routes for both inputs.");
+        Check(initial.SetPreferredRoute(tool.Outputs[0].BrowseId, Key(tool)) &&
+            initial.SetPreferredRoute(material.Outputs[0].BrowseId, Key(material)), "Set preferred routes for both inputs.");
         Check(initial.Add(page, Key(material), 1, "existing", showRecipe: true,
             productId: material.Outputs[0].BrowseId, showQuantity: true) != null, "Save an upstream material bookmark first.");
         using var storage = new BookmarkStorageTests.TestDirectory();
@@ -519,9 +519,9 @@ internal static class BookmarkParityTests
         windowType.GetMethod("BookmarkOrder", instance)!.Invoke(window, [target, 3, target.Outputs[0].BrowseId, true]);
 
         var reloaded = BookmarkBook.FromJson(System.IO.File.ReadAllText(storage.Bookmarks));
-        Check(reloaded.FavoriteRoute(tool.Outputs[0].BrowseId) == Key(tool) &&
-            reloaded.FavoriteRoute(material.Outputs[0].BrowseId) == Key(material),
-            "Ordering must preserve both favorite routes.");
+        Check(reloaded.PreferredRoute(tool.Outputs[0].BrowseId) == Key(tool) &&
+            reloaded.PreferredRoute(material.Outputs[0].BrowseId) == Key(material),
+            "Ordering must preserve both preferred routes.");
         var entries = reloaded.Page(page).ToArray();
         var targetEntry = entries.Single(entry => entry.Id == Key(target));
         var order = entries.Where(entry => entry.Group == targetEntry.Group).ToArray();
@@ -540,20 +540,18 @@ internal static class BookmarkParityTests
         var live = windowType.GetField("_book", instance)!.GetValue(window)!;
         var depleted = Recipe("depleted", [], [new("gone", 0), new("left")]);
         catalog.RegisterRecipe(depleted);
-        live.GetType().GetMethod("ToggleFavorite", instance)!.Invoke(live, [Key(depleted)]);
-        live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:side-product", Key(pair)]);
-        live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:main-product", Key(tool)]);
-        live.GetType().GetMethod("SetFavoriteRoute", instance)!.Invoke(live, ["item:orphan", "recipe/removed/provider"]);
+        live.GetType().GetMethod("SetPreferredRoute", instance)!.Invoke(live, ["item:side-product", Key(pair)]);
+        live.GetType().GetMethod("SetPreferredRoute", instance)!.Invoke(live, ["item:main-product", Key(tool)]);
+        live.GetType().GetMethod("SetPreferredRoute", instance)!.Invoke(live, ["item:orphan", "recipe/removed/provider"]);
         live.GetType().GetMethod("ToggleFavoriteMaterial", instance)!.Invoke(live, ["liquid:water"]);
         windowType.GetMethod("BookmarksChanged", instance)!.Invoke(window, null);
         var preferred = Property<HashSet<string>>(window, "PreferredMaterials");
-        Check(preferred.Contains("item:left") && !preferred.Contains("item:gone") &&
-            (string?)windowType.GetMethod("FavoriteProduct", instance)!.Invoke(window, [depleted]) == "item:left" &&
+        Check(preferred.SetEquals(["liquid:water"]) &&
             windowType.GetMethod("FavoriteForProduct", instance)!.Invoke(window, ["item:gone"]) == null &&
-            preferred.Contains("item:side-product") && preferred.Contains("liquid:water") &&
-            !preferred.Contains("item:main-product") && !preferred.Contains("item:orphan"),
-            "Missing producers and routes that no longer produce their saved item cannot silently prioritize it.");
-        Check((string?)live.GetType().GetMethod("FavoriteRoute", instance)!.Invoke(live, ["item:orphan"]) == "recipe/removed/provider",
+            ReferenceEquals(windowType.GetMethod("FavoriteForProduct", instance)!.Invoke(window, ["item:side-product"]), pair) &&
+            windowType.GetMethod("FavoriteForProduct", instance)!.Invoke(window, ["item:main-product"]) == null,
+            "Only item favorites drive material preferences; preferred routes remain internal and must produce the requested item.");
+        Check((string?)live.GetType().GetMethod("PreferredRoute", instance)!.Invoke(live, ["item:orphan"]) == "recipe/removed/provider",
             "An unavailable provider may return; do not erase its saved route.");
         var saved = live.GetType().GetMethod("Add", instance)!.Invoke(live, [page, Key(pair), 1, "outputs", true, "item:main-product", true]);
         var paired = windowType.GetMethod("BalanceEntry", instance)!.Invoke(window, [saved])!;
@@ -607,8 +605,8 @@ internal static class BookmarkParityTests
                 productId: "item:manual-final", showQuantity: true) != null &&
             reachableElsewhere.Add(page, Key(producer), 1, "upstream", showRecipe: true,
                 productId: "item:manual-part", showQuantity: true) != null &&
-            reachableElsewhere.SetFavoriteRoute("item:manual-part", Key(producer)) &&
-            reachableElsewhere.ToggleChain(page, "chain"), "Save the producer in another bracket with a favorite route.");
+            reachableElsewhere.SetPreferredRoute("item:manual-part", Key(producer)) &&
+            reachableElsewhere.ToggleChain(page, "chain"), "Save the producer in another bracket with a preferred route.");
         foreach (var book in new[] { onlyTarget, reachableElsewhere })
         {
             var (_, plan) = Plan(book);
@@ -920,7 +918,7 @@ internal static class BookmarkParityTests
         original.ToggleCompact(populated);
         original.ToggleChain(populated, group);
         original.ToggleCollapsed(retained, group);
-        original.SetFavoriteRoute("item:filter", "recipe/game/filter");
+        original.SetPreferredRoute("item:filter", "recipe/game/filter");
 
         using (var storage = new BookmarkStorageTests.TestDirectory())
         {
@@ -966,8 +964,8 @@ internal static class BookmarkParityTests
             var reloaded = BookmarkBook.FromJson(ReadSaved());
             Check(reloaded.PageNames.SequenceEqual(new[] { BookmarkBook.DefaultPage, retained }) &&
                 reloaded.Entries.Select(entry => entry.Id).SequenceEqual(new[] { "item:default", "item:keep" }) &&
-                reloaded.IsCollapsed(retained, group) && reloaded.FavoriteRoute("item:filter") == "recipe/game/filter",
-                "Reload preserves only the other pages, their entries and flags, and global recipe favorites.");
+                reloaded.IsCollapsed(retained, group) && reloaded.PreferredRoute("item:filter") == "recipe/game/filter",
+                "Reload preserves only the other pages, their entries and flags, and preferred routes.");
         }
     }
 

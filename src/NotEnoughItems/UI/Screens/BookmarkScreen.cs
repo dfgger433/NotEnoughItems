@@ -734,7 +734,7 @@ internal sealed partial class NeiWindow
     private bool _editingBookmarks;
 
     internal BookmarkSnapshot SnapshotBookmarks() => new(_book, _bookmarkSnapshotToken ??= new object(),
-        _group, BookmarkPages(), _bookmarkStorage.SavingBlocked);
+        _group, BookmarkPages(), _bookmarkStorage.SavingBlocked || _bookmarkStorage.FavoritesSavingBlocked);
 
     internal BookmarkBook.Entry? CurrentBookmark(BookmarkBook copy, BookmarkEntry? entry)
     {
@@ -751,30 +751,6 @@ internal sealed partial class NeiWindow
         BookmarkBook.ValidMaterialId(product) && BookmarkedRecipe(key!) is { } recipe
             ? recipe.Outputs.FirstOrDefault(output => output.Amount > 0 && SameId(output.BrowseId, product))?.BrowseId : null;
 
-    internal string? EditBookmarkRoute(BookmarkBook copy, string product, string? key)
-    {
-        if (!BookmarkBook.ValidMaterialId(product)) return "invalid_item";
-        if (key != null)
-        {
-            if (BookmarkOutput(key, product) is not { } output) return "invalid_recipe_or_product";
-            product = output;
-        }
-
-        // As in ToggleFavorite, split old recipe-wide favorites before overriding a single output.
-        // Abort the entire edit if even one of the sibling outputs cannot be preserved.
-        bool migrated = false;
-        foreach (var old in copy.Favorites.ToArray())
-        {
-            if (BookmarkedRecipe(old) is not { } recipe || !ProducesFavorite(recipe, product)) continue;
-            foreach (var output in recipe.Outputs.Where(output => output.Amount > 0 && !SameId(output.BrowseId, product)))
-                if (copy.FavoriteRoute(output.BrowseId) == null && !copy.SetFavoriteRoute(output.BrowseId, old)) return "limit";
-            copy.ToggleFavorite(old);
-            migrated = true;
-        }
-        if (copy.FavoriteRoute(product) == key) return migrated ? null : "unchanged";
-        return copy.SetFavoriteRoute(product, key) ? null : "limit";
-    }
-
     private bool BookmarkApiBusy => _editingBookmarks || _producing || _bookmarkDrag != null || _confirmBookmarkPageDelete;
 
     internal string? NavigateApiBookmarks(string? page, bool reload = false)
@@ -787,10 +763,14 @@ internal sealed partial class NeiWindow
         return null;
     }
 
-    internal string? EditBookmarks(Func<NeiWindow, BookmarkBook, string?> change)
+    internal string? EditBookmarks(Func<NeiWindow, BookmarkBook, string?> change) => EditBookmarks(change, favoritesOnly: false);
+
+    internal string? EditFavorites(Func<NeiWindow, BookmarkBook, string?> change) => EditBookmarks(change, favoritesOnly: true);
+
+    private string? EditBookmarks(Func<NeiWindow, BookmarkBook, string?> change, bool favoritesOnly)
     {
         if (BookmarkApiBusy) return "busy";
-        if (_bookmarkStorage.SavingBlocked) return "saving_blocked";
+        if (favoritesOnly ? _bookmarkStorage.FavoritesSavingBlocked : _bookmarkStorage.SavingBlocked) return "saving_blocked";
         _editingBookmarks = true;
         try
         {

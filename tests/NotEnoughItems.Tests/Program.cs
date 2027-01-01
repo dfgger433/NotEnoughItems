@@ -769,9 +769,9 @@ static void InspectorLayout()
     RectEqual(new Rect(434, 244, 432, 288), physical.Grid, "The six-column grid has four complete 72-pixel rows");
     Check(sizes.Select(s => new OrderTerminalLayout(1280, 720, 1f, s).Rows).SequenceEqual(new[] { 4, 5, 6, 8 }),
         "720p must have four different heights without shrinking the slots or reserving a nonexistent lower panel.");
-    Equal(physical.Rail.yMax, physical.Board.yMax, "Small ends flush with the four-button backplate");
-    Check(ContainsRect(physical.Bounds, physical.Rail) && physical.Covers(physical.Tool(3).center),
-        "The entire rail and its fourth control fit within the compact terminal bounds.");
+    Equal(physical.Rail.yMax, physical.Board.yMax, "Small ends flush with the rail backplate");
+    Check(ContainsRect(physical.Bounds, physical.Rail) && physical.Covers(physical.Tool(2).center),
+        "The entire rail and its last visible control fit within the compact terminal bounds.");
     Check(OrderTerminalLayout.ValidSize((OrderTerminalSize)99) == sizes[0], "An unknown config value falls back to Small.");
     for (int i = 0; i < sizes.Length; i++)
     {
@@ -785,9 +785,9 @@ static void InspectorLayout()
             Check(board.Rows >= 4 && board.Board.yMax + .001f >= board.Rail.yMax && board.Pitch == new OrderTerminalLayout(w, h, 1f).Pitch &&
                 ContainsRect(viewport, board.Board) && ContainsRect(viewport, board.Rail) && ContainsRect(viewport, board.Close),
                 $"Even at {w}×{h}, {size} keeps the board, rail and close button on screen without changing pitch.");
-            for (int t = 0; t < 4; t++)
+            for (int t = 0; t < 3; t++)
                 Check(board.Covers(board.Tool(t).center) && (t == 0 || !board.Tool(t - 1).Overlaps(board.Tool(t))),
-                    "Both sort tools, size and reload are separate foreground targets.");
+                    "Both sort tools and size are separate foreground targets.");
             Check(board.Grid.Contains(board.Cell(0).center) && board.Grid.Contains(board.Cell(board.Rows * 6 - 1).center) &&
                 !board.Grid.Contains(board.Cell(board.Rows * 6).center) &&
                 !board.Search.Overlaps(board.Close) && !board.Search.Overlaps(board.Grid) && board.ScrollHit.xMin >= board.Grid.xMax,
@@ -2848,12 +2848,12 @@ static void WindowSidebarPassThroughAndHelpModal()
         windowType.GetMethod("ToggleOrderMode", instance)!.Invoke(window, null);
         var inspector = (Rect)windowType.GetField("_inspector", instance)!.GetValue(window)!;
         var order = new OrderTerminalLayout(1280, 720, 1f);
-        var fourthTool = order.Tool(3).center;
+        var sizeTool = order.Tool(2).center;
         var fourthRow = order.Cell(3 * OrderTerminalLayout.Columns + 2).center;
         var belowBoard = new Vector2(fourthRow.x, order.Board.yMax + 1);
         string? TextAt(Vector2 pointer) => (string?)windowType.GetMethod("TextControlAt", instance)!.Invoke(window, [pointer]);
-        Check(TextAt(order.Search.center) == "NEI.OrderSearch" && TextAt(fourthTool) == null,
-            "A focused pattern search must hand its first click on the reload button to that button.");
+        Check(TextAt(order.Search.center) == "NEI.OrderSearch" && TextAt(sizeTool) == null,
+            "A focused pattern search must hand its first click on a rail tool to that tool.");
         var pageField = windowType.GetField("_orderPage", instance)!;
         pageField.SetValue(window, Enum.Parse(pageField.FieldType, "Plan"));
         Check(CornerClear(), "The plan must not create an extra close target in the screen corner.");
@@ -2867,9 +2867,9 @@ static void WindowSidebarPassThroughAndHelpModal()
             "The quantity editor keeps clicks inside it, not clicks on Next or on a field obscured by Next.");
         windowType.GetField("_groupRect", instance)!.SetValue(window, default(Rect));
         pageField.SetValue(window, Enum.Parse(pageField.FieldType, "Library"));
-        Check(order.Bounds.Contains(fourthTool) && Hit(fourthTool) && DragBlocks(fourthTool) &&
+        Check(order.Bounds.Contains(sizeTool) && Hit(sizeTool) && DragBlocks(sizeTool) &&
             Hit(fourthRow) && DragBlocks(fourthRow) && !Hit(belowBoard) && !DragBlocks(belowBoard),
-            "The fourth button and fourth row both capture input; the area below the aligned edges stays clear.");
+            "The size tool and fourth row both capture input; the area below the aligned edges stays clear.");
         bool FocusSearch() => (bool)windowType.GetMethod("RequestSearchFocus", instance)!.Invoke(window, null)!;
         string? RequestedFocus() => (string?)windowType.GetField("_focusSearch", instance)!.GetValue(window);
         Check(FocusSearch() && RequestedFocus() == (string)windowType.GetField("OrderSearchControl", staticFlags)!.GetRawConstantValue()! &&

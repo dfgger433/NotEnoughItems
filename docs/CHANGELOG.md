@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.2.0-dev
+
+- 数据目录改为 DLL 旁的 `Data/`，样板、书签和物品收藏分别保存在 `Data/patterns.json`、`Data/bookmarks.json` 和 `Data/favorites.json`。首次加载会把旧 `Patterns/` 中的样板、书签和物品收藏迁入 `Data/`，校验并写入成功后归档旧文件，之后不再读取旧目录。升级前请备份整个 `Patterns/`，升级后备份 `Data/`。
+- 物品收藏拆到独立的 `Data/favorites.json`，只保存物品和液体收藏，不保存配方。配方旁的爱心和滚轮切换副产物已移除；`BookmarkApi.TrySetFavoriteRoute` 为兼容保留，但固定返回 `item_only`，`BookmarkApi.GetSnapshot()` 不再提供 `FavoriteRoutes` 和 `LegacyFavoriteRecipes`。旧书签里已保存的首选配方路线只作为内部选料偏好保留在 `bookmarks.json` 中，不能再新增或修改。
+- 「设置 → 调试」新增「重载收藏」和「重载样板」，与原有的「重载书签」并列；样板管理和下单终端里的重载按钮已移除。
+
 ## 1.1.1-dev
 
 - 分帧刷取默认每帧处理一组 64 件；新增每帧数量设置，可填写 1–1000，仍由原有总件数阈值决定是否分帧。

@@ -179,16 +179,6 @@ internal sealed partial class NeiWindow
             changed = true;
         }
         if (DrawSizeTool(face.Tool(2), u)) return;
-        var issues = _orderPatterns.Issues;
-        string reload = L(issues.Count == 0 ? "order.reload" : "order.reload_issues", issues.Count);
-        if (OrderTerminalSkin.Tool(face.Tool(3), u, "order_reload", reload, 8))
-        {
-            ReloadOrderPatterns("reload_button");
-            Status(L(_orderPatterns.Issues.Count > 0 ? "order.read_errors" : "order.reloaded", _orderPatterns.Issues.Count));
-            return;
-        }
-        if (face.Tool(3).Contains(e.mousePosition))
-            Tip(reload, _orderPatterns.DirectoryPath + (issues.Count == 0 ? "" : "\n" + issues[0]));
         if (changed)
         {
             _confirmPatternDelete = _dragPatternScroll = false;

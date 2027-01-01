@@ -35,7 +35,7 @@ if (snapshot != null && !snapshot.SavingBlocked &&
 }
 ```
 
-`GetSnapshot()` 在不可用时返回 `null`，否则包含 `ActivePage`、`Pages`、`Entries`、`Groups`、`FavoriteMaterials`、`FavoriteRoutes` 和旧收藏。页面名区分大小写。默认页是 `BookmarkApi.DefaultPage`。记录中保留缺失模组的行，物品状态只报告 `HasItemData`，不暴露存档载荷。
+`GetSnapshot()` 在不可用时返回 `null`，否则包含 `ActivePage`、`Pages`、`Entries`、`Groups` 和 `FavoriteMaterials`。收藏只含物品和液体，不含配方；快照已移除 `FavoriteRoutes` 和 `LegacyFavoriteRecipes`。页面名区分大小写。默认页是 `BookmarkApi.DefaultPage`。记录中保留缺失模组的行，物品状态只报告 `HasItemData`，不暴露存档载荷。
 
 | 操作 | 调用（`out reason` 成功时为 `null`） |
 | --- | --- |
@@ -47,9 +47,9 @@ if (snapshot != null && !snapshot.SavingBlocked &&
 | 改量、删除 | `TrySetQuantity(entry, quantity, out reason)`、`TryRemoveEntry(entry, out reason)` |
 | 同页连续分组、解组 | `TryGroup(first, last, out reason)`、`TryUngroup(page, group, out reason)` |
 | 改显示与制作链 | `TrySetGroupDisplay(page, group, out reason, compact: true, chain: true, collapsed: false)`；省略的选项保持不变，空组名代表未分组区 |
-| 材料收藏、首选配方 | `TrySetFavoriteMaterial(id, true, out reason)`、`TrySetFavoriteRoute(id, row.BookmarkKey, out reason)`；传 `null` 清除该产物的首选配方 |
+| 收藏物品 | `TrySetFavoriteMaterial(id, true, out reason)`；收藏只含物品和液体，不含配方。旧的 `TrySetFavoriteRoute` 仅为兼容保留，会忽略参数并始终返回 `false` 和 `item_only`。 |
 
-数量范围 `0..MaximumQuantity`，实物按件、液体按 mL、配方按批。零不等于删除。使用最新快照中的 `BookmarkEntry` 定位行，不能只靠物品 ID。成功编辑或相关视图变化后重新读取；旧句柄返回 `stale_entry`。`unchanged` 表示无需写入。`saving_blocked` 或 `save_failed` 时检查并重新加载书签，不要用旧快照反复写回。
+数量范围 `0..MaximumQuantity`，实物按件、液体按 mL、配方按批。零不等于删除。使用最新快照中的 `BookmarkEntry` 定位行，不能只靠物品 ID。成功编辑或相关视图变化后重新读取；旧句柄返回 `stale_entry`。`unchanged` 表示无需写入。`saving_blocked` 或 `save_failed` 时检查并重新加载书签或收藏，不要用旧快照反复写回。收藏写入独立文件，书签文件被暂停写入时仍可调用 `TrySetFavoriteMaterial` 保存。
 
 ## 下单与样板
 

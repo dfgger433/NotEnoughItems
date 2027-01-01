@@ -39,7 +39,7 @@ if (snapshot != null && !snapshot.SavingBlocked &&
 }
 ```
 
-`GetSnapshot()` returns `null` when unavailable. Otherwise the snapshot contains `ActivePage`, `Pages`, `Entries`, `Groups`, `FavoriteMaterials`, `FavoriteRoutes` and legacy favorites. Page names are case-sensitive. The default page is `BookmarkApi.DefaultPage`. The snapshot retains rows from missing mods. For item state, it reports only `HasItemData`, not the saved payload.
+`GetSnapshot()` returns `null` when unavailable. Otherwise the snapshot contains `ActivePage`, `Pages`, `Entries`, `Groups` and `FavoriteMaterials`. Favorites contain items and liquids only, never recipes; `FavoriteRoutes` and `LegacyFavoriteRecipes` have been removed from the snapshot. Page names are case-sensitive. The default page is `BookmarkApi.DefaultPage`. The snapshot retains rows from missing mods. For item state, it reports only `HasItemData`, not the saved payload.
 
 | Operation | Call (`out reason` is `null` on success) |
 | --- | --- |
@@ -51,9 +51,9 @@ if (snapshot != null && !snapshot.SavingBlocked &&
 | Change quantity or remove an entry | `TrySetQuantity(entry, quantity, out reason)`, `TryRemoveEntry(entry, out reason)` |
 | Group consecutive rows on one page or ungroup them | `TryGroup(first, last, out reason)`, `TryUngroup(page, group, out reason)` |
 | Adjust group display and crafting chains | `TrySetGroupDisplay(page, group, out reason, compact: true, chain: true, collapsed: false)`. Omitted options keep their values. An empty group name refers to the ungrouped section. |
-| Mark a favorite material or set a preferred recipe | `TrySetFavoriteMaterial(id, true, out reason)`, `TrySetFavoriteRoute(id, row.BookmarkKey, out reason)`. Pass `null` as the recipe key to clear the preferred recipe for that product. |
+| Mark or clear an item favorite | `TrySetFavoriteMaterial(id, true, out reason)`. Favorites include items and liquids only, never recipes. The legacy `TrySetFavoriteRoute` call still compiles but ignores its arguments and always returns `false` with `item_only`. |
 
-Quantities range from `0..MaximumQuantity`. Count items in units, liquids in mL and recipes in batches. Setting a quantity to zero does not delete the row. Identify a row by its `BookmarkEntry` from the latest snapshot, not by item ID alone. Read a fresh snapshot after a successful edit or a change to the relevant view. An outdated handle returns `stale_entry`. The `unchanged` result means no write was needed. On `saving_blocked` or `save_failed`, check and reload the bookmarks instead of retrying writes from an old snapshot.
+Quantities range from `0..MaximumQuantity`. Count items in units, liquids in mL and recipes in batches. Setting a quantity to zero does not delete the row. Identify a row by its `BookmarkEntry` from the latest snapshot, not by item ID alone. Read a fresh snapshot after a successful edit or a change to the relevant view. An outdated handle returns `stale_entry`. The `unchanged` result means no write was needed. On `saving_blocked` or `save_failed`, check and reload the bookmarks or favorites instead of retrying writes from an old snapshot. Favorites are saved to their own file, so a blocked bookmarks file does not prevent `TrySetFavoriteMaterial` from saving.
 
 ## Orders and patterns
 

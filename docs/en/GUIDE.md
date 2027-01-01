@@ -43,7 +43,7 @@ Enter **1–64** beside search or use `+` and `−`. This quantity controls coun
 
 ## Bookmarks and chains
 
-Press `A` on an item to add or remove it, or `Ctrl+A` to save the selected quantity. Hover a recipe diagram, excluding the heart and `+`, and press `Shift+A` to bookmark the recipe, or `Ctrl+Shift+A` with quantity. `B` or the book button toggles the panel.
+Press `A` on an item to add or remove it, or `Ctrl+A` to save the selected quantity. Hover a recipe diagram, excluding the `+` button, and press `Shift+A` to bookmark the recipe, or `Ctrl+Shift+A` with quantity. `B` or the book button toggles the panel.
 
 ### Groups, views and pages
 
@@ -63,9 +63,9 @@ Click the bottom page name to create or open a page; use the arrows to switch. D
 
 ### Plan a chain
 
-Click the heart for a preferred recipe; scroll on it to select a co-product. For an item without recipes the heart marks a preferred material. **A heart alone neither saves a bookmark nor places an order.**
+Favorites mark items and liquids only. For an item without recipes, the heart marks a favorite material. Recipes no longer have a favorite heart, and there is no longer a shortcut to pick a preferred recipe. **A heart alone neither saves a bookmark nor places an order.**
 
-Hover `+` and press `Shift+A` to add the current recipe to an order, `Ctrl+Shift+A` to use the selected quantity, or `Shift+T` to create a group and inspect dependencies. `Shift+F` on a catalog item orders via its preferred recipe. A bookmark chain uses only recipes in its own group. Add upstream recipes to that group yourself; NEI does not silently borrow them from the catalog, hearts or other groups. Missing inputs remain external requirements. This differs from [encoded patterns](ORDERS.md).
+Hover `+` and press `Shift+A` to add the current recipe to an order, `Ctrl+Shift+A` to use the selected quantity, or `Shift+T` to create a group and inspect dependencies. A bookmark chain uses only recipes in its own group. Add upstream recipes to that group yourself; NEI does not silently borrow them from the catalog or other groups. Missing inputs remain external requirements. This differs from [encoded patterns](ORDERS.md).
 
 Right-click a bracket to toggle the chain. The top page number controls ungrouped entries; `Ctrl`-right-click it to toggle all groups, or hold `Ctrl` over it for totals.
 

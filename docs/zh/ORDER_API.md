@@ -16,7 +16,7 @@
 | 设置样板是否仅手动 | `TrySetManualOnly(outputId, manualOnly, out reason)` | 与样板管理页共用同一份存档 |
 | 删除样板 | `TryDeletePattern(outputId, out reason)` | 删除指定产物对应的样板，也可清理失效样板 |
 
-后三项自 1.1.0-dev 起提供，**直接修改玩家数据**。仅在玩家明确操作后调用，不要放在注册或绘制循环里。写入不需要打开终端，但要求 NEI 已启用且无冲突的界面、拖动或制作任务；不会替换正在编辑的订单。`invalid_producer` 表示不是当前目录中产出该物品的配方对象，或来源与配方 ID 无法唯一定位生产行；`pattern_exists` 表示需要确认覆盖，`library_unavailable` 表示库有读取问题，`write_failed` 表示未能保存（包括文件已在外部修改）。重新加载样板库、核对数据后再试，不要自行覆盖存档。见[全局 API](NEI_API.md)和[集成示例](../examples/NeiIntegration.cs)。
+后三项自 1.1.0-dev 起提供，**直接修改玩家数据**。仅在玩家明确操作后调用，不要放在注册或绘制循环里。写入不需要打开终端，但要求 NEI 已启用且无冲突的界面、拖动或制作任务；不会替换正在编辑的订单。`invalid_producer` 表示不是当前目录中产出该物品的配方对象，或来源与配方 ID 无法唯一定位生产行；`pattern_exists` 表示需要确认覆盖，`library_unavailable` 表示库有读取问题，`write_failed` 表示未能保存（包括文件已在外部修改）。在「设置 → 调试 → 重载样板」重新加载并核对数据后再试，不要自行覆盖存档。见[全局 API](NEI_API.md)和[集成示例](../examples/NeiIntegration.cs)。
 
 ## 引用 NEI 的 Mod
 
@@ -68,7 +68,7 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
     $"#{job.OrderId} {job.OutputId}: {job.Outcome}, {job.AcceptedBatches} 批，{job.StopReason}");
 ```
 
-`GetPatterns()` 返回当前样板库的只读快照。首次查询只读取文件，不迁移旧库；在终端重载或编辑样板后重新查询。`RecipeId` 是编码时的配方 ID；原生配方索引变化后，`ResolvedRecipeId` 可能不同。它为 `null` 表示当前无法匹配原配方，不能用同名配方替代。查询不会自动编码。仅供 R 查询的配方请用 [RecipeDisplayApi](RECIPE_DISPLAY_API.md)，它们不参与样板选择。登记到目录的 `RecipeApi` 配方也不会因此获得原生制作能力。
+`GetPatterns()` 返回当前样板库的只读快照。首次查询只读取文件，不迁移旧库；在「设置 → 调试 → 重载样板」或编辑样板后重新查询。`RecipeId` 是编码时的配方 ID；原生配方索引变化后，`ResolvedRecipeId` 可能不同。它为 `null` 表示当前无法匹配原配方，不能用同名配方替代。查询不会自动编码。仅供 R 查询的配方请用 [RecipeDisplayApi](RECIPE_DISPLAY_API.md)，它们不参与样板选择。登记到目录的 `RecipeApi` 配方也不会因此获得原生制作能力。
 
 所有入口均接收 `item:`、`liquid:` 或 `virtual:` 开头的产物 ID。已有样板对象时传 `pattern.OutputId`，不是 `RecipeId`。数量为**新增产量**，取值 `1..OrderApi.MaximumQuantity`（当前 9999），液体按 mL，其他按件。不是批次数，也不扣除已持有的成品。
 

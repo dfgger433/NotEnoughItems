@@ -10,7 +10,7 @@ Not Enough Items (NEI) is a BepInEx mod for the **Mono** edition of *Casualties:
 2. From the release assets, choose `NotEnoughItems-<version>.zip`, not the source archive. Close the game and drag the single `NotEnoughItems` folder into `BepInEx/plugins/`. Check that the DLL is at `BepInEx/plugins/NotEnoughItems/NotEnoughItems.dll`, with no extra folder level. [Updating an existing installation](docs/en/README.md#install-or-update)
 3. Open your inventory. Press `O` if the sidebars are hidden. Press `Ctrl+F` to search, then hover an item and press `R` for recipes, `U` for uses or `A` to bookmark it. Click `?` for help or the wrench for settings.
 
-**Before updating**, back up your saves, configuration, custom language files, resource packs and the `Patterns/` folder next to the DLL. The mod is in early development; features and file formats may change.
+**Before updating**, back up your saves, configuration, custom language files, resource packs and the `Data/` folder next to the DLL. When updating from 1.1.1 or earlier, also keep the old `Patterns/` folder until the first load has migrated it. The mod is in early development; features and file formats may change.
 
 ## Documentation
 

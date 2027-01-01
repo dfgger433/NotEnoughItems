@@ -658,7 +658,8 @@ internal sealed partial class NeiWindow
     {
         NeiSkin.OptionsHeading(new Rect(row.x, row.y, row.width, 20), L("options.debug.title"));
         row.y += 28;
-        var action = new Rect(row.x, row.y, (row.width - 6) / 2, row.height);
+        float actionWidth = (row.width - 6f) / 2f;
+        var action = new Rect(row.x, row.y, actionWidth, row.height);
         if (NeiSkin.Button(action, L("options.debug.retry_catalog")))
         {
             bool refreshed = _plugin.RetryCatalogRefresh();
@@ -667,11 +668,29 @@ internal sealed partial class NeiWindow
                 ? L("options.debug.refresh_success")
                 : L("options.debug.refresh_failed"));
         }
-        action.x = action.xMax + 6;
+        action.x = action.xMax + 6f;
         if (NeiSkin.Button(action, L("options.debug.reload_bookmarks")))
             Status(L(ReloadBookmarks() ? "options.debug.bookmarks_reloaded" :
                 _bookmarkStorage.SavingBlocked ? "options.debug.bookmarks_reload_failed" : "options.debug.bookmarks_missing"));
-        row.y += 30;
+        row.y += 30f;
+        action = new Rect(row.x, row.y, actionWidth, row.height);
+        if (NeiSkin.Button(action, L("options.debug.reload_favorites")))
+            Status(L(ReloadFavorites() ? "options.debug.favorites_reloaded" :
+                _bookmarkStorage.FavoritesSavingBlocked ? "options.debug.favorites_reload_failed" : "options.debug.favorites_missing"));
+        action.x = action.xMax + 6f;
+        if (NeiSkin.Button(action, L("options.debug.reload_patterns")))
+        {
+            ReloadOrderPatterns("debug_button");
+            var issues = _orderPatterns.Issues;
+            Status(issues.Count == 0
+                ? L("options.debug.patterns_reloaded")
+                : L("options.debug.patterns_reload_failed", issues.Count));
+        }
+        if (action.Contains(Event.current.mousePosition))
+            Tip(L("options.debug.reload_patterns"), _orderPatterns == null
+                ? RecipePatternLibrary.LocalDirectory
+                : _orderPatterns.DirectoryPath + (_orderPatterns.Issues.Count == 0 ? "" : "\n" + _orderPatterns.Issues[0]));
+        row.y += 30f;
         if (NeiSkin.Checkbox(row, L("options.debug.logging"), _plugin.DebugLogging))
             _plugin.DebugLogging = !_plugin.DebugLogging;
         row.y += 30;

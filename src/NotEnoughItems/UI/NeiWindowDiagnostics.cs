@@ -129,12 +129,8 @@ internal sealed partial class NeiWindow
 
     private IEnumerable<string> BookmarkFavoriteRows()
     {
-        foreach (string favorite in _book.Favorites)
-            yield return "favorite_recipe=" + NeiDiagnostics.Value(favorite);
         foreach (string favorite in _book.FavoriteMaterials)
             yield return "favorite_material=" + NeiDiagnostics.Value(favorite);
-        foreach (var route in _book.FavoriteRoutes)
-            yield return $"favorite_route product={NeiDiagnostics.Value(route.Key)} recipe={NeiDiagnostics.Value(route.Value)}";
     }
 
     private static string DescribeCatalogItem(CatalogItem item)

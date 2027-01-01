@@ -4,6 +4,22 @@
 
 ---
 
+## 1.2.0-dev
+
+### English
+
+- Patterns, bookmarks and item favorites now live in a `Data/` folder beside the DLL: `Data/patterns.json`, `Data/bookmarks.json` and `Data/favorites.json`. On first load, valid patterns, bookmarks and item favorites from the former `Patterns/` folder are migrated and the originals archived; the former folder is not read again. Back up `Patterns/` before updating and `Data/` afterwards.
+- Item favorites moved to `Data/favorites.json` and now cover items and liquids only. Recipe hearts and scrolling on a heart to choose a co-product are gone. `BookmarkApi.TrySetFavoriteRoute` is kept for compatibility but always returns `item_only`, and bookmark snapshots no longer expose `FavoriteRoutes` or `LegacyFavoriteRecipes`. Preferred recipe routes already saved in bookmarks remain internal material-selection preferences and cannot be added or changed.
+- **Debug** now has **Reload favorites** and **Reload patterns** beside **Reload bookmarks**. The reload buttons in pattern management and the order terminal have been removed.
+
+### 中文
+
+- 样板、书签和物品收藏改存到 DLL 旁的 `Data/` 目录，分别是 `Data/patterns.json`、`Data/bookmarks.json` 和 `Data/favorites.json`。首次加载会把旧 `Patterns/` 中有效的样板、书签和物品收藏迁入 `Data/` 并归档原件，之后不再读取旧目录。升级前备份 `Patterns/`，升级后备份 `Data/`。
+- 物品收藏移到独立的 `Data/favorites.json`，只保存物品和液体。配方旁的爱心以及滚轮切换副产物已移除；`BookmarkApi.TrySetFavoriteRoute` 为兼容保留但固定返回 `item_only`，书签快照不再提供 `FavoriteRoutes` 和 `LegacyFavoriteRecipes`。旧书签中已保存的首选配方路线只作为内部选料偏好保留，不能再新增或修改。
+- 「设置 → 调试」在「重载书签」旁新增「重载收藏」和「重载样板」。样板管理和下单终端中的重载按钮已移除。
+
+---
+
 ## 1.1.1-dev
 
 ### English

@@ -126,10 +126,12 @@ internal sealed class RecipePattern(string outputId, string source, string recip
     internal static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>One versioned library beside the plugin. Only a missing library can trigger 0.3.7 migration.</summary>
+/// <summary>One versioned library in Data beside the plugin. The former Patterns directory is only a one-time migration source.</summary>
 internal sealed class RecipePatternLibrary
 {
     private const string LibraryName = "patterns.json";
+    private const string DataDirectoryName = "Data";
+    private const string LegacyDirectoryName = "Patterns";
     private const string BackupName = "legacy-0.3.7";
     private const int Format = 2, LegacyFormat = 1;
     private const int MaximumBytes = 16 * 1024 * 1024, LegacyMaximumBytes = 32 * 1024;
@@ -142,8 +144,20 @@ internal sealed class RecipePatternLibrary
     internal RecipePatternLibrary(string directoryPath) => DirectoryPath = directoryPath;
     internal string DirectoryPath { get; }
     internal static string LocalDirectory => Path.Combine(Path.GetDirectoryName(typeof(RecipePatternLibrary).Assembly.Location)
-        ?? AppContext.BaseDirectory, "Patterns");
+        ?? AppContext.BaseDirectory, DataDirectoryName);
     private string LibraryPath => Path.Combine(DirectoryPath, LibraryName);
+    private string LegacyDirectoryPath
+    {
+        get
+        {
+            string full = Path.GetFullPath(DirectoryPath);
+            string trimmed = full.Length > 1 ? full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : full;
+            return Path.Combine(Path.GetDirectoryName(trimmed) ?? string.Empty, LegacyDirectoryName);
+        }
+    }
+    private string LegacyLibraryPath => Path.Combine(LegacyDirectoryPath, LibraryName);
+    private string BackupPath => Path.Combine(DirectoryPath, BackupName);
+    private string LegacyBackupPath => Path.Combine(LegacyDirectoryPath, BackupName);
     internal IReadOnlyList<RecipePattern> Patterns { get; private set; } = Array.Empty<RecipePattern>();
     internal IReadOnlyList<string> Issues { get; private set; } = Array.Empty<string>();
 
@@ -216,9 +230,23 @@ internal sealed class RecipePatternLibrary
 
     private void ReadLegacy(Dictionary<string, RecipePattern> loaded, List<string> issues, bool migrate)
     {
-        string backup = Path.Combine(DirectoryPath, BackupName);
+        // A backup beside the active library means it was migrated once and its library is now missing.
+        if (Directory.Exists(BackupPath))
+            throw new InvalidDataException("The migrated library is missing. Restore patterns.json; legacy backups are not reimported.");
+        byte[]? aggregate;
+        try { aggregate = ReadBytes(LegacyLibraryPath, MaximumBytes); }
+        catch (FileNotFoundException) { aggregate = null; }
+        catch (DirectoryNotFoundException) { aggregate = null; }
+        if (aggregate != null)
+        {
+            ReadLegacyAggregate(aggregate, loaded, issues, migrate);
+            return;
+        }
+        // Without an aggregate, a backup in the old directory means those loose files were already migrated once.
+        if (Directory.Exists(LegacyBackupPath))
+            throw new InvalidDataException("The migrated library is missing. Restore patterns.json; legacy backups are not reimported.");
         var originals = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string path in LegacyFiles())
+        foreach (string path in LegacyLooseFiles())
         {
             try
             {
@@ -236,13 +264,47 @@ internal sealed class RecipePatternLibrary
         if (!migrate || issues.Count != 0 || originals.Count == 0) return;
         _fileHash = WriteAtomic(loaded, expectedHash: null);
         EnsureUnchanged(LibraryPath, MaximumBytes, _fileHash);
-        Directory.CreateDirectory(backup);
+        Directory.CreateDirectory(BackupPath);
+        MoveLegacyOriginals(originals, issues);
+    }
+
+    // A current-format library left in Patterns is migrated without importing any stale loose files beside it.
+    private void ReadLegacyAggregate(byte[] bytes, Dictionary<string, RecipePattern> loaded, List<string> issues, bool migrate)
+    {
+        try
+        {
+            var root = Parse(bytes);
+            RequireFormat(root, Format);
+            if (root["patterns"] is not JArray records || root.Count != 2)
+                throw new InvalidDataException("Expected a pattern library with a patterns array.");
+            for (int i = 0; i < records.Count; i++)
+            {
+                try { Add(loaded, ReadPattern(records[i], legacy: false)); }
+                catch (Exception ex) when (IsFileError(ex)) { issues.Add($"{LegacyDirectoryName}/{LibraryName} [{i + 1}]: {ex.Message}"); }
+            }
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            issues.Add(LegacyDirectoryName + "/" + LibraryName + ": " + ex.Message);
+            return;
+        }
+        // Healthy entries remain readable, but a damaged or future-format aggregate never migrates a subset.
+        if (!migrate || issues.Count != 0) return;
+        string original = RecipePattern.Hash(bytes);
+        _fileHash = WriteAtomic(loaded, expectedHash: null);
+        EnsureUnchanged(LibraryPath, MaximumBytes, _fileHash);
+        Directory.CreateDirectory(BackupPath);
+        MoveLegacyOriginals(new Dictionary<string, string>(StringComparer.Ordinal) { [LegacyLibraryPath] = original }, issues);
+    }
+
+    private void MoveLegacyOriginals(Dictionary<string, string> originals, List<string> issues)
+    {
         foreach (var pair in originals)
         {
             try
             {
-                EnsureUnchanged(pair.Key, LegacyMaximumBytes, pair.Value);
-                File.Move(pair.Key, Path.Combine(backup, Path.GetFileName(pair.Key))); // Never overwrite a backup.
+                EnsureUnchanged(pair.Key, RecipePattern.Same(Path.GetFileName(pair.Key), LibraryName) ? MaximumBytes : LegacyMaximumBytes, pair.Value);
+                File.Move(pair.Key, Path.Combine(BackupPath, Path.GetFileName(pair.Key))); // Never overwrite a backup.
             }
             catch (Exception ex) when (IsFileError(ex)) { issues.Add(Path.GetFileName(pair.Key) + ": " + ex.Message); }
         }
@@ -250,11 +312,19 @@ internal sealed class RecipePatternLibrary
 
     private string[] LegacyFiles()
     {
-        if (Directory.Exists(Path.Combine(DirectoryPath, BackupName)))
+        if (Directory.Exists(BackupPath) || (!File.Exists(LegacyLibraryPath) && Directory.Exists(LegacyBackupPath)))
             throw new InvalidDataException("The migrated library is missing. Restore patterns.json; legacy backups are not reimported.");
+        var files = new List<string>();
+        if (File.Exists(LegacyLibraryPath)) files.Add(LegacyLibraryPath);
+        files.AddRange(LegacyLooseFiles());
+        return files.ToArray();
+    }
+
+    private string[] LegacyLooseFiles()
+    {
         try
         {
-            return Directory.EnumerateFiles(DirectoryPath, "*.json").Where(p => IsHash(Path.GetFileNameWithoutExtension(p)))
+            return Directory.EnumerateFiles(LegacyDirectoryPath, "*.json").Where(p => IsHash(Path.GetFileNameWithoutExtension(p)))
                 .OrderBy(p => p, StringComparer.Ordinal).ToArray();
         }
         catch (DirectoryNotFoundException) { return Array.Empty<string>(); } // Browsing a fresh install must not create a directory.

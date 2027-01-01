@@ -68,8 +68,6 @@ internal sealed partial class NeiWindow
                 {
                     var shortcut = _orderMode ? L("order.catalog.hint", KeyLabel(_plugin.BookmarkKey, _plugin.Chinese)) : L("order.middle_hint");
                     details = (string.IsNullOrEmpty(details) ? string.Empty : details + "\n") + shortcut;
-                    if (!_orderMode && _right.Contains(e.mousePosition) && FavoriteForProduct(id) != null)
-                        details += "\n" + L("bookmark.help.order_favorite");
                 }
                 if (recipeSlot is { } slot)
                 {

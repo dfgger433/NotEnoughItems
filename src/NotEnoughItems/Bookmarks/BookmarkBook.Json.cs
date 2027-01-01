@@ -9,16 +9,52 @@ namespace NotEnoughItems;
 
 internal sealed partial class BookmarkBook
 {
-    private const int FlatJsonFormat = 1, GroupedJsonFormat = 2, JsonFormat = 3;
+    private const int FlatJsonFormat = 1, GroupedJsonFormat = 2, LegacyGroupedJsonFormat = 3, JsonFormat = 4;
+    private const int FavoritesJsonFormat = 1;
+
+    // Legacy bookmarks.json kept item favorites, recipe-wide favorites and per-product recipe routes.
+    // Only material favorites and preferred routes are migrated; recipe favorites are dropped.
+    internal sealed class LegacyFavorites
+    {
+        internal readonly List<string> Items = new();
+        internal readonly Dictionary<string, string> Routes = new(StringComparer.OrdinalIgnoreCase);
+        internal bool Present;
+    }
 
     internal string ToJson() => new JObject
     {
         ["format"] = JsonFormat,
         ["pages"] = new JArray(PageNames.Select(page => new JObject { ["name"] = page, ["display"] = WriteDisplay(GroupState(page, "")) })),
         ["entries"] = new JArray(WriteJsonEntries()),
-        ["favorites"] = new JArray(_favorites.OrderBy(id => id, StringComparer.Ordinal)),
-        ["favoriteRoutes"] = new JObject(_favoriteRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new JProperty(pair.Key, pair.Value)))
+        ["preferredRoutes"] = new JObject(_preferredRoutes.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new JProperty(pair.Key, pair.Value)))
     }.ToString(Formatting.Indented) + "\n";
+
+    internal static string EmptyJson => new BookmarkBook().ToJson();
+
+    internal string FavoritesToJson() => new JObject
+    {
+        ["format"] = FavoritesJsonFormat,
+        ["items"] = new JArray(_favorites.OrderBy(id => id, StringComparer.Ordinal))
+    }.ToString(Formatting.Indented) + "\n";
+
+    internal static List<string> FavoritesFromJson(string data)
+    {
+        using var text = new StringReader(data);
+        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 8 };
+        var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+        if (reader.Read() || JsonInt(root["format"], 1, int.MaxValue) != FavoritesJsonFormat)
+            throw new InvalidDataException("Unsupported favorites JSON format.");
+        var items = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in JsonArray(root, "items"))
+        {
+            string id = JsonText(token, IdLimit);
+            if (!ValidMaterialId(id) || !seen.Add(id)) throw new InvalidDataException("Invalid favorites JSON: item-only IDs without duplicates.");
+            items.Add(id);
+        }
+        return items;
+    }
 
     private IEnumerable<JObject> WriteJsonEntries()
     {
@@ -73,16 +109,18 @@ internal sealed partial class BookmarkBook
         return row;
     }
 
-    internal static BookmarkBook FromJson(string data) => FromJson(data, out _);
+    internal static BookmarkBook FromJson(string data) => FromJson(data, out _, out _);
 
-    internal static BookmarkBook FromJson(string data, out bool needsUpgrade)
+    internal static BookmarkBook FromJson(string data, out bool needsUpgrade) => FromJson(data, out needsUpgrade, out _);
+
+    internal static BookmarkBook FromJson(string data, out bool needsUpgrade, out LegacyFavorites? legacy)
     {
         using var text = new StringReader(data);
         // A grouped snapshot sits inside the book, entries array, group row, members array and entry.
         using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = 5 + BookmarkItemData.MaxJsonDepth };
         var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         int format = JsonInt(root["format"], 1, int.MaxValue);
-        if (reader.Read() || format is not (FlatJsonFormat or GroupedJsonFormat or JsonFormat))
+        if (reader.Read() || format is not (FlatJsonFormat or GroupedJsonFormat or LegacyGroupedJsonFormat or JsonFormat))
             throw new InvalidDataException("Unsupported bookmark JSON format.");
 
         var book = new BookmarkBook();
@@ -95,19 +133,35 @@ internal sealed partial class BookmarkBook
         if (format == FlatJsonFormat) book.ReadFlatJsonEntries(root);
         else book.ReadGroupedJsonEntries(root);
         if (!book.FitsItemDataBudget(0)) throw BadJson("item snapshot limit");
-        foreach (var token in JsonArray(root, "favorites"))
+        legacy = null;
+        if (format <= LegacyGroupedJsonFormat)
         {
-            string id = JsonText(token, IdLimit);
-            if (!(IsRecipeKey(id) || IsMaterialKey(id)) || !book._favorites.Add(id)) throw BadJson("invalid or duplicate favorite");
+            legacy = new LegacyFavorites { Present = true };
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var token in JsonArray(root, "favorites"))
+            {
+                string id = JsonText(token, IdLimit);
+                if (!(IsRecipeKey(id) || IsMaterialKey(id)) || !seen.Add(id)) throw BadJson("invalid or duplicate favorite");
+                if (IsMaterialKey(id)) legacy.Items.Add(id);
+            }
+            foreach (var pair in JsonMap(root, "favoriteRoutes"))
+            {
+                string recipe = JsonText(pair.Value, IdLimit);
+                if (!ValidId(pair.Key) || !IsMaterialKey(pair.Key) || !IsRecipeKey(recipe) || !legacy.Routes.TryAdd(pair.Key, recipe))
+                    throw BadJson("invalid or duplicate favorite route");
+            }
         }
-        foreach (var pair in JsonMap(root, "favoriteRoutes"))
+        else
         {
-            string recipe = JsonText(pair.Value, IdLimit);
-            if (!ValidId(pair.Key) || !IsMaterialKey(pair.Key) || !IsRecipeKey(recipe) || !book._favoriteRoutes.TryAdd(pair.Key, recipe))
-                throw BadJson("invalid or duplicate favorite route");
+            foreach (var pair in JsonMap(root, "preferredRoutes"))
+            {
+                string recipe = JsonText(pair.Value, IdLimit);
+                if (!ValidId(pair.Key) || !IsMaterialKey(pair.Key) || !IsRecipeKey(recipe) || !book._preferredRoutes.TryAdd(pair.Key, recipe))
+                    throw BadJson("invalid or duplicate preferred route");
+            }
         }
         // Legacy savedItems was only a presentation cache, not part of bookmark identity.
-        needsUpgrade = format != JsonFormat || root["savedItems"] != null;
+        needsUpgrade = format != JsonFormat || legacy?.Present == true || root["savedItems"] != null;
         return book;
     }
 

@@ -76,7 +76,7 @@ internal static class NeiApiTests
             RecipeApi.ReplaceSource(Owner, [], [first]);
             RecipeApi.ReplaceSource(Other, [], [second]);
             Check(!BookmarkApi.TryAddRecipe("0", second.BookmarkKey, Id, 1, out reason) && reason == "invalid_recipe_or_product" &&
-                  !BookmarkApi.TrySetFavoriteRoute(Id, first.BookmarkKey, out reason) && reason == "invalid_recipe_or_product" &&
+                  !BookmarkApi.TrySetFavoriteRoute(Id, first.BookmarkKey, out reason) && reason == "item_only" &&
                   !OrderApi.TryEncodePattern(Id, second, out reason) && reason == "invalid_producer" &&
                   !File.Exists(storage.Bookmarks) && OrderApi.GetPatterns().Count == 0,
                   "Never silently persist the first producer when the saved identity is ambiguous.");

@@ -70,7 +70,8 @@ internal static class BookmarkApiTests
                 !BookmarkApi.TryAddItem("0", id, -1, out _) && !BookmarkApi.TryAddItem("0", id, 1, out _, " ") &&
                 !BookmarkApi.TryAddRecipe("0", key, "item:water", 1, out _) && !BookmarkApi.TryAddRecipe("0", "press", id, 1, out _) &&
                 !BookmarkApi.TrySetQuantity(null!, 1, out _) && !BookmarkApi.TryRemoveEntry(null!, out _) &&
-                !BookmarkApi.TrySetGroupDisplay("0", "missing", out _, chain: true) && !File.Exists(storage.Bookmarks),
+                !BookmarkApi.TrySetGroupDisplay("0", "missing", out _, chain: true) && !File.Exists(storage.Bookmarks) &&
+                !File.Exists(storage.Favorites),
                 "Malformed requests must not create pages, rows, groups or a first file.");
 
             var generation = (int)Field("_productionContext").GetValue(window)!;
@@ -101,19 +102,25 @@ internal static class BookmarkApiTests
                 BookmarkApi.TryRemoveEntry(Snapshot().Entries[1], out _) && Saved().Page(page).Select(row => row.Id).SequenceEqual([id, key]),
                 "Independent group display, chain persistence, ungroup and exact removal.");
 
-            Check(BookmarkApi.TrySetFavoriteMaterial(id, true, out _) && BookmarkApi.TrySetFavoriteRoute(liquid, key, out _) &&
-                !BookmarkApi.TrySetFavoriteRoute("item:water", key, out _) && !BookmarkApi.TrySetFavoriteRoute(liquid, key, out _) &&
-                Snapshot().FavoriteMaterials.Single() == id && Snapshot().FavoriteRoutes[liquid] == key &&
-                BookmarkApi.TrySetFavoriteMaterial(id, false, out _) && BookmarkApi.TrySetFavoriteRoute(liquid, null, out _),
-                "Material and per-output recipe preferences are independent.");
-            var legacy = Saved();
-            legacy.ToggleFavorite(key);
+            string bookmarksBefore = File.ReadAllText(storage.Bookmarks);
+            Check(BookmarkApi.TrySetFavoriteMaterial(id, true, out _) &&
+                !BookmarkApi.TrySetFavoriteRoute(liquid, key, out reason) && reason == "item_only" &&
+                !BookmarkApi.TrySetFavoriteRoute(id, null, out reason) && reason == "item_only" &&
+                Snapshot().FavoriteMaterials.Single() == id && Saved().PreferredRoute(liquid) == null &&
+                File.ReadAllText(storage.Bookmarks) == bookmarksBefore &&
+                File.ReadAllText(storage.Favorites).ReplaceLineEndings("\n") == "{\n  \"format\": 1,\n  \"items\": [\n    \"" + id + "\"\n  ]\n}\n" &&
+                BookmarkApi.TrySetFavoriteMaterial(id, false, out _) &&
+                File.ReadAllText(storage.Favorites).ReplaceLineEndings("\n") == "{\n  \"format\": 1,\n  \"items\": []\n}\n" &&
+                !Saved().ToJson().Contains("\"favorites\"") && !Saved().ToJson().Contains("favoriteRoutes"),
+                "Item favorites live only in favorites.json; recipes and routes cannot be favorited or listed.");
+            var legacy = new BookmarkBook();
+            legacy.Add(page, key, 1, showRecipe: true, productId: liquid);
+            legacy.Add(page, id, 1);
             legacy.Entries.Single(e => e.IsRecipe).LegacyRecipeQuantity = true;
             storage.WriteBook(legacy);
-            Check(Reload() && Snapshot().LegacyFavoriteRecipes.Single() == key && BookmarkApi.TrySetFavoriteRoute(id, null, out _) &&
-                Saved().FavoriteRoute(liquid) == key && !Saved().Favorites.Any() &&
+            Check(Reload() && Snapshot().Entries.Count == 2 &&
                 BookmarkApi.TrySetQuantity(Snapshot().Entries.Single(row => row.IsRecipe), 3, out _) &&
-                !Saved().Entries.Single(e => e.IsRecipe).LegacyRecipeQuantity, "Preserve sibling favorites; explicit recipe quantities are batches.");
+                !Saved().Entries.Single(e => e.IsRecipe).LegacyRecipeQuantity, "Explicit recipe quantities are batches.");
 
             BookmarkEntry RecipeRow() => Snapshot().Entries.Single(row => row.IsRecipe);
             Check(!BookmarkApi.TrySetVariant(RecipeRow(), 1, id, out reason) && reason == "invalid_slot" &&
@@ -126,7 +133,7 @@ internal static class BookmarkApiTests
                 RecipeRow().Page == "0" && BookmarkApi.TryMoveToPage(RecipeRow(), page, out _), "Select and move between existing pages.");
             Check(!BookmarkApi.TryRemovePage(page, out reason) && reason == "page_not_empty" &&
                 BookmarkApi.TryRemovePage(page, out _, removeEntries: true) && Snapshot().ActivePage == "0" &&
-                !Saved().PageNames.Contains(page) && Saved().FavoriteRoute(liquid) == key, "Only explicit removal deletes nonempty pages.");
+                !Saved().PageNames.Contains(page), "Only explicit removal deletes nonempty pages.");
             var saved = File.ReadAllText(storage.Bookmarks);
             File.WriteAllText(storage.Bookmarks, "broken");
             Check(!BookmarkApi.TryAddPage(page, out reason) && reason == "save_failed" && !Snapshot().Pages.Contains(page) &&

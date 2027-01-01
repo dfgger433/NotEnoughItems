@@ -23,7 +23,7 @@ The last three calls, available since 1.1.0-dev, **modify player data directly**
 - `library_unavailable`: NEI had trouble reading the pattern library.
 - `write_failed`: NEI could not save the change. This includes cases where another program modified the file.
 
-Reload the pattern library and check the data before trying again. Do not overwrite the save file yourself. See the [global API](NEI_API.md) and [integration example](../examples/NeiIntegration.cs).
+Use **Debug → Reload patterns** and check the data before trying again. Do not overwrite the save file yourself. See the [global API](NEI_API.md) and [integration example](../examples/NeiIntegration.cs).
 
 ## Mods that reference NEI
 
@@ -75,7 +75,7 @@ void OnFinished(OrderExecution job) => Logger.LogInfo(
     $"#{job.OrderId} {job.OutputId}: {job.Outcome}, {job.AcceptedBatches} batches, {job.StopReason}");
 ```
 
-`GetPatterns()` returns a read-only snapshot of the current pattern library. The first query reads the file without migrating a legacy library. Query again after reloading the library in the terminal or editing a pattern. `RecipeId` is the recipe ID at encoding time. `ResolvedRecipeId` may differ if the native recipe index changes. A `null` value means NEI cannot currently match the original recipe. Do not substitute a recipe with the same name. Queries never encode patterns automatically.
+`GetPatterns()` returns a read-only snapshot of the current pattern library. The first query reads the file without migrating a legacy library. Query again after using **Debug → Reload patterns** or editing a pattern. `RecipeId` is the recipe ID at encoding time. `ResolvedRecipeId` may differ if the native recipe index changes. A `null` value means NEI cannot currently match the original recipe. Do not substitute a recipe with the same name. Queries never encode patterns automatically.
 
 Use [RecipeDisplayApi](RECIPE_DISPLAY_API.md) for recipes intended only for R lookups. They are not available for pattern selection. Registering a recipe in the catalog through `RecipeApi` does not make it natively craftable either.
 

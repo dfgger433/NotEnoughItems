@@ -32,9 +32,12 @@ The catalog amount is also used by counted bookmarks and adjustment steps. It ne
 
 Under **Debug**, enable **Enable full NEI diagnostic logging** before reproducing the problem. Logging is off by default. The first write creates `debug/` beside the DLL. Each logging session that writes data gets a separate UTF-8 file. BepInEx reports its path or a write error, not the detailed events. Entries show UTC, session sequence number, level and module, with indented snapshots.
 
+**Debug** also has three reload buttons: **Reload bookmarks** reads `Data/bookmarks.json`, **Reload favorites** reads `Data/favorites.json`, and **Reload patterns** reads `Data/patterns.json`. Use them after editing a file outside the game. A missing or unreadable bookmarks or favorites file keeps the current data in memory, and a damaged file of either kind pauses writes to that file until a reload succeeds. Reloading patterns replaces the in-memory library with the readable records from disk; invalid records are reported and pattern edits stay blocked until the file is repaired and reloaded. The order terminal and pattern management no longer have reload buttons.
+
 | Problem | What to check |
 | --- | --- |
 | An order stops | Search for `[order.` to trace pattern selection, amount, tools, shortages and cancellation. Find `order=N` in `[order.execute]`, then match `[craft.order]` and `[craft.summary]` to distinguish acceptance from completed batches. |
 | An extension seems missing | Check `[api.snapshot]` for registered sources and IDs, then `[api.` for calls, refusals and callback errors. See the [NEI API](NEI_API.md). |
-| A bookmark edit is missing | Back up the file, then use **Reload bookmarks**. Repair read errors before trying to save again. See [data recovery](ORDERS.md#data-and-recovery). |
+| A bookmark or favorite edit is missing | Back up `Data/`, then use **Reload bookmarks** or **Reload favorites**. Repair read errors before trying to save again. See [data recovery](ORDERS.md#data-and-recovery). |
+| An edited pattern is ignored or reports load issues | Repair the file, then use **Reload patterns**. See [data recovery](ORDERS.md#data-and-recovery). |
 | Method tabs look wrong | Enable **Fill two pages of method tabs** for this session and open a recipe or usage lookup. Scroll the tabs to switch pages and the title to switch methods. These numbered previews contain no recipes and never enter the catalog or bookmarks. Turn the preview off to return to normal. |
