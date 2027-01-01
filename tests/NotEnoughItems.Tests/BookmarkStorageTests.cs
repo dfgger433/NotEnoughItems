@@ -389,6 +389,10 @@ internal static class BookmarkStorageTests
         var slots = inspected.ReadPreview().Slots;
         Check(slots.Count == BookmarkItemData.MaxItems + 2 && slots[0].Data == empty && slots[^1].Id == "item:gravbag",
             "U keeps every direct item, including duplicates and items past the bookmark limit.");
+        var grid = ContainerSlot.Merge(slots);
+        Check(grid.Count == 2 && grid[0].Quantity?.Value == BookmarkItemData.MaxItems + 1 &&
+            ReferenceEquals(grid[0].Data, slots[0].Data) && grid[1].Data == slots[^1].Data,
+            "Merge across page boundaries without truncating the count or replacing the first snapshot.");
         var tooltip = (JArray)inspected.OpenForTooltip()["contents"]!;
         Check(tooltip.Count == slots.Count && tooltip.Last!["contents"] is JArray { Count: 0 },
             "The native tooltip receives just the direct items, not the whole tree.");
@@ -397,6 +401,27 @@ internal static class BookmarkStorageTests
             slots[0].Data!.ReadPreview().Slots.Single().Quantity?.FullText == "12.5mL" &&
             slots[1].Data!.ReadPreview() is { IsContainer: true, Slots.Count: 0 },
             "Deeply nested flasks keep their own captured labels, liquid quantities and explicit emptiness.");
+
+        ContainerSlot Nested(BookmarkItemData flask)
+        {
+            var root = (JObject)bag.DeepClone();
+            var parent = root;
+            for (int i = 0; i <= BookmarkItemData.MaxNesting; i++)
+            {
+                var child = (JObject)bag.DeepClone();
+                children[parent] = [child];
+                parent = child;
+            }
+            children[parent] = [flask.Open()];
+            var data = BookmarkItemData.Inspect(root, node => node, node => children[node]);
+            return new ContainerSlot(data.BrowseId, data);
+        }
+        var first = Nested(full);
+        var other = Nested(empty);
+        var bags = ContainerSlot.Merge([first, other, Nested(full)]);
+        Check(first.Data!.Json == other.Data!.Json && bags.Count == 2 && bags[0].Quantity?.Value == 2 &&
+            ReferenceEquals(bags[0].Data, first.Data) && ReferenceEquals(bags[1].Data, other.Data),
+            "Equal live bags merge by their entire contents, not just the shell or the child list reference.");
     }
 
     internal static void ContainerLookup()
@@ -415,10 +440,20 @@ internal static class BookmarkStorageTests
         root["components"] = new JObject();
         Check(!BookmarkItemData.Parse(id, root.ToString()).ReadPreview().IsContainer, "A plain snapshot is not a vessel.");
         root["contents"] = new JArray(full.Open(), empty.Open(), full.Open());
-        var nested = BookmarkItemData.Parse(id, root.ToString()).ReadPreview();
+        var container = BookmarkItemData.Parse(id, root.ToString());
+        var nested = container.ReadPreview();
         Check(nested.Slots.Select(s => s.Data).SequenceEqual([full, empty, full]) &&
             nested.Slots[0].Data!.ReadPreview().Slots.Single().Id == "liquid:water" &&
             empty.ReadPreview() is { IsContainer: true, Slots.Count: 0 }, "Keep nesting, duplicates, order and explicit emptiness.");
+        var renamed = full.Open();
+        renamed["label"] = "Blue";
+        var worn = full.Open();
+        worn["condition"] = 0.49;
+        var variants = ContainerSlot.Merge([.. nested.Slots, new(id, BookmarkItemData.FromObject(id, renamed)),
+            new(id, BookmarkItemData.FromObject(id, worn))]);
+        Check(variants.Count == 4 && variants[0].Quantity?.Value == 2 && variants[0].Data == full &&
+            variants[1].Data == empty && variants.Skip(1).All(s => s.Quantity == null),
+            "An exact repeat merges, but a differently cased label or different condition keeps its own cell.");
 
         using var storage = new TestDirectory();
         var config = storage.OpenConfig(false);
@@ -432,6 +467,10 @@ internal static class BookmarkStorageTests
         Field("_catalog").SetValue(window, catalog);
         var parse = Field("_lookupData").FieldType.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static)!;
         object SnapshotData(BookmarkItemData data) => parse.Invoke(null, [id, data.Json])!;
+        Call("LookupShortcut", id, true, SnapshotData(container));
+        Call("GetRecipeMethods");
+        Check(Field("_containerSlots").GetValue(window) is System.Collections.ICollection { Count: 2 },
+            "The built plugin paginates the two distinct flask variants, not the three underlying items.");
         var a = SnapshotData(full);
         var b = SnapshotData(empty);
         CheckPinnedSnapshot(a, b);

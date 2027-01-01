@@ -244,7 +244,8 @@ internal sealed partial class NeiWindow
         _methodDisplayRevision = displayRevision;
         IEnumerable<Recipe> matches = _item == null ? _catalog.Recipes :
             _usage ? _catalog.GetUsageRows(_item, _lookupContents) : _catalog.GetRecipesProducing(_item);
-        _containerSlots = _usage && _inspectContainer && _item != null ? ReadContainerContents(_item) : null;
+        _containerSlots = _usage && _inspectContainer && _item != null && ReadContainerContents(_item) is { } slots
+            ? ContainerSlot.Merge(slots) : null;
         _recipeMethods = RecipeMethods.ForLookup(RecipeMethods.Group(matches, _catalog.RecipeCategories, chinese),
             _usage, _containerSlots != null, chinese);
         if (includeDisplays) _recipeMethods = _catalog.Displays.AppendMatches(_catalog, _item!, _recipeMethods);

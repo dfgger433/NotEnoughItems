@@ -5,9 +5,10 @@ using UnityEngine;
 namespace NotEnoughItems;
 
 /// <summary>A slot count or a liquid volume, in mL. Keep the numeric value until the label is measured.</summary>
-internal readonly struct SlotQuantity(double value, bool liquid)
+internal readonly struct SlotQuantity(double value, bool liquid, bool compactCount)
 {
     private const string Prefixes = " kmgtpezy";
+    internal SlotQuantity(double value, bool liquid) : this(value, liquid, false) { }
     internal double Value => value;
     internal bool Liquid { get; } = liquid;
     internal float? LiquidVolume => Liquid ? (float)value : null;
@@ -16,7 +17,7 @@ internal readonly struct SlotQuantity(double value, bool liquid)
     internal string Fit(Func<string, bool> fits)
     {
         string full = FullText;
-        if (!Liquid || fits(full) || double.IsNaN(value) || double.IsInfinity(value)) return full;
+        if ((!Liquid && !compactCount) || fits(full) || double.IsNaN(value) || double.IsInfinity(value)) return full;
 
         double scaled = value;
         int prefix = 0;
@@ -26,7 +27,7 @@ internal readonly struct SlotQuantity(double value, bool liquid)
             prefix++;
         }
         if (Math.Abs(scaled) >= 1000) return value.ToString("0.#e+0", CultureInfo.InvariantCulture);
-        if (prefix == 0) return full; // Scale the font rather than lose the unit or round a small volume to zero.
+        if (prefix == 0) return full; // Scale the font rather than lose precision for a small value.
 
         // Keep as much precision as fits, promoting the suffix if rounding reaches the next tier.
         string shortest = full;
@@ -39,7 +40,7 @@ internal readonly struct SlotQuantity(double value, bool liquid)
                 rounded /= 1000;
                 tier++;
             }
-            shortest = Format(rounded) + Prefixes[tier];
+            shortest = Format(rounded) + (compactCount ? char.ToUpperInvariant(Prefixes[tier]) : Prefixes[tier]);
             if (fits(shortest)) return shortest;
         }
         return shortest; // Extremely narrow slots still get the shortest label, scaled to fit.

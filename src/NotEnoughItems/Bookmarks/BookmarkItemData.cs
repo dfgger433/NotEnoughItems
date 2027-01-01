@@ -89,6 +89,24 @@ internal sealed record BookmarkItemData
         return snapshot;
     }
 
+    // Saved contents are already in canonical JSON. For live bags include each
+    // node's arity so the same sequence of items in different bags stays distinct.
+    internal IEnumerable<(string Json, int Children)> InspectionContents()
+    {
+        var pending = new Stack<BookmarkItemData>();
+        pending.Push(this);
+        while (pending.Count != 0)
+        {
+            var node = pending.Pop();
+            var children = node._inspectionChildren;
+            yield return (node.Json, children?.Count ?? 0);
+            if (children == null) continue;
+            for (int i = children.Count - 1; i >= 0; i--) pending.Push(children[i].Data!);
+        }
+    }
+
+    internal bool HasInspectionContents => _inspectionChildren is { Count: > 0 };
+
     // For saved bookmarks the parent has already validated the whole tree. Only
     // materialize the next level, keeping each child's state for further lookups.
     internal ItemPreview ReadPreview()
@@ -163,11 +181,53 @@ internal sealed class ItemPreview(IReadOnlyList<ContainerSlot> slots, bool isCon
     internal string? Rounds { get; } = rounds;
 }
 
-internal readonly struct ContainerSlot(string id, BookmarkItemData? data, float? volume = null)
+internal readonly struct ContainerSlot(string id, BookmarkItemData? data, float? volume = null, int count = 1)
 {
     internal string Id { get; } = id;
     internal BookmarkItemData? Data { get; } = data;
-    internal SlotQuantity? Quantity { get; } = volume is { } ml ? new SlotQuantity(ml, true) : null;
+    internal int Count { get; } = count;
+    internal SlotQuantity? Quantity { get; } = volume is { } ml ? new SlotQuantity(ml, true) :
+        count > 1 ? new SlotQuantity(count, false, compactCount: true) : null;
+
+    // Group only the grid, never the snapshot used by tooltips and nested lookups.
+    internal static IReadOnlyList<ContainerSlot> Merge(IReadOnlyList<ContainerSlot> slots)
+    {
+        if (slots.Count < 2) return slots;
+        var merged = new List<ContainerSlot>();
+        var indices = new Dictionary<ContainerSlot, int>(new ItemComparer());
+        foreach (var slot in slots)
+        {
+            if (slot.Quantity is { Liquid: true } || indices.TryAdd(slot, merged.Count))
+            {
+                merged.Add(slot);
+                continue;
+            }
+            int index = indices[slot];
+            var first = merged[index];
+            merged[index] = new ContainerSlot(first.Id, first.Data, count: first.Count + slot.Count);
+        }
+        return merged;
+    }
+
+    private sealed class ItemComparer : IEqualityComparer<ContainerSlot>
+    {
+        public bool Equals(ContainerSlot x, ContainerSlot y)
+        {
+            if (x.Id != y.Id || x.Data?.Json != y.Data?.Json) return false;
+            if (x.Data?.HasInspectionContents != true) return y.Data?.HasInspectionContents != true;
+            return y.Data?.HasInspectionContents == true &&
+                x.Data.InspectionContents().SequenceEqual(y.Data.InspectionContents());
+        }
+
+        public int GetHashCode(ContainerSlot slot)
+        {
+            if (slot.Data?.HasInspectionContents != true) return HashCode.Combine(slot.Id, slot.Data?.Json);
+            var hash = new HashCode();
+            hash.Add(slot.Id);
+            foreach (var node in slot.Data.InspectionContents()) hash.Add(node);
+            return hash.ToHashCode();
+        }
+    }
 
     internal static void AddLiquid(List<ContainerSlot> slots, string? id, float amount)
     {

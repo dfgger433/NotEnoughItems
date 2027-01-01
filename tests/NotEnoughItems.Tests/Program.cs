@@ -42,6 +42,7 @@ static int RunTests()
         ("item and candidate tooltips follow the pointer over recipe navigation", RecipeNavigationTooltipBounds),
         ("nested tooltip previews stay under the pointer even over their parent", NestedTooltipBounds),
         ("liquid slot quantities use the bottom-left corner and fit with decimal suffixes", LiquidSlotAmounts),
+        ("container contents merge identical data and abbreviate long counts", ContainerContentsMerge),
         ("durability stays in tooltips while badges, counts and alerts fit on slots", IngredientDurability),
         ("long supported-item lists page through every candidate without gaps", SupportedItemsPagination),
         ("legacy bookmarks migrate and grouped quantities round-trip", BookmarkMigration),
@@ -358,6 +359,31 @@ static void LiquidSlotAmounts()
     var solid = new SlotQuantity(1500, false);
     Check(solid.Fit(_ => false) == "1500", "Solid counts do not change notation.");
     RectEqual(new Rect(42, 63, 12, 10), solid.LabelBounds(slot, size), "solid label stays bottom-right");
+}
+
+static void ContainerContentsMerge()
+{
+    var source = new[]
+    {
+        new ContainerSlot("item:ore", null),
+        new ContainerSlot("item:plate", null),
+        new ContainerSlot("item:ore", null),
+        new ContainerSlot("liquid:water", null, 250),
+        new ContainerSlot("liquid:water", null, 750),
+    };
+    var merged = ContainerSlot.Merge(source);
+    Check(source[0].Quantity == null && merged.Count == 4 &&
+        merged[0] is { Id: "item:ore", Quantity: { Liquid: false, Value: 2 } } &&
+        merged[1] is { Id: "item:plate", Quantity: null } &&
+        merged[2].Quantity?.FullText == "250mL" && merged[3].Quantity?.FullText == "750mL",
+        "Only repeated items get a count. Keep the first position, individual liquid volumes and raw slots.");
+
+    SlotQuantity Count(int n) => new ContainerSlot("item:ore", null, count: n).Quantity!.Value;
+    string Fit(int n, int width) => Count(n).Fit(text => text.Length <= width);
+    Check(Fit(999, 2) == "999" && Fit(1000, 3) == "1K" && Fit(12500, 5) == "12500" &&
+        Fit(123456, 4) == "123K" && Fit(999999, 3) == "1M" && Fit(1500000, 4) == "1.5M" &&
+        Count(1500000).FullText == "1500000" && Fit(int.MaxValue, 5) == "2.15G",
+        "Only shorten counts that do not fit, keeping the exact quantity available for hover.");
 }
 
 static void IngredientDurability()

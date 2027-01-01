@@ -4,6 +4,16 @@
 
 ---
 
+## 0.21.5
+
+### English
+
+- Press U to view container contents. Items with identical data now share a slot with a count in the lower right. Long counts use K or M when space is tight. Hover for the exact count. Items with different condition, labels or contents stay separate.
+
+### 中文
+
+- 按 U 查看容器内容时，数据相同的物品合并到一格，右下角显示件数。数字放不下时用 K、M 等简写，悬停可查看准确件数。耐久、标签或内部物品不同的仍分开显示。
+
 ## 0.21.4
 
 ### English

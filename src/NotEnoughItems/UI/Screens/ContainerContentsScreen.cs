@@ -95,7 +95,10 @@ internal sealed partial class NeiWindow
         for (int i = 0; i < visible; i++)
         {
             var slot = slots[_recipeIndex + i];
-            ItemSlot(grid.Cell(i), slot.Id, diagram: true, amount: slot.Quantity, itemData: slot.Data);
+            var cellRect = grid.Cell(i);
+            string? details = slot.Count > 1 && e.type == EventType.Repaint && cellRect.Contains(e.mousePosition)
+                ? L("chain.tip.quantity", slot.Count) : null;
+            ItemSlot(cellRect, slot.Id, diagram: true, amount: slot.Quantity, itemData: slot.Data, details: details);
             if (_containerSlots != slots) break;
         }
     }
