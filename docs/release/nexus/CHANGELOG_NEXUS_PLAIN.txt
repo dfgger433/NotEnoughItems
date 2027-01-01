@@ -1,2 +1,2 @@
-Added NEI APIs for bookmarks, orders, tooltips, search, recipes, crafting methods, custom UI and settings, with debug logs and an integration example. Starting an order still requires player confirmation.
-新增书签、下单、悬浮框、搜索、配方、制作方式、自定义界面和设置项 API，补充调试日志及接入示例。下单仍须玩家确认后才会开工。
+Frame-spawn requests now process one group of 64 items per frame by default, with a configurable 1–1000 per-frame amount while retaining the total-item threshold.
+分帧刷取默认每帧处理一组 64 件，可填写 1–1000 的每帧数量，同时保留原有总件数阈值。

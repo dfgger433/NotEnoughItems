@@ -4,6 +4,18 @@
 
 ---
 
+## 1.1.1-dev
+
+### English
+
+- Frame-spawn requests now process one group of 64 items per frame by default. Add a 1–1000 per-frame setting while retaining the existing total-item threshold.
+
+### 中文
+
+- 分帧刷取默认每帧处理一组 64 件，新增可填写 1–1000 的每帧数量设置，同时保留原有总件数阈值。
+
+---
+
 ## 1.1.0-dev
 
 ### English

@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 
 namespace NotEnoughItems;
 
 // A row is a run of identical requests, not an array of individual objects.
 internal sealed class SpawnCursor
 {
-    internal const int FrameLimit = 32;
+    internal const int MinimumFrameSpawnPerFrame = 1;
+    internal const int MaximumFrameSpawnPerFrame = 1000;
+    internal const int DefaultFrameSpawnPerFrame = 64;
     internal const int DefaultFrameSpawnThreshold = 64;
 
     internal bool NeedsFrames(bool enabled, int threshold = DefaultFrameSpawnThreshold) => enabled && Total > 1 &&
@@ -36,15 +37,18 @@ internal sealed class SpawnCursor
         if (State == Outcome.Running) State = Outcome.Cancelled;
     }
 
-    internal void Write(Func<int, int, bool> place, bool sliced)
+    internal void Write(Func<int, int, bool> place, bool sliced,
+        int frameSpawnPerFrame = DefaultFrameSpawnPerFrame)
     {
-        // Start the placement budget after the inventory scan, which itself can exceed 2 ms.
-        long deadline = sliced ? Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500 : long.MaxValue;
-        do { Advance(place, deadline, sliced ? FrameLimit : int.MaxValue); }
-        while (!sliced && State == Outcome.Running);
+        if (sliced && frameSpawnPerFrame is < MinimumFrameSpawnPerFrame or > MaximumFrameSpawnPerFrame)
+            throw new ArgumentOutOfRangeException(nameof(frameSpawnPerFrame));
+        if (sliced) Advance(place, limit: frameSpawnPerFrame);
+        else
+            do { Advance(place); }
+            while (State == Outcome.Running);
     }
 
-    internal void Advance(Func<int, int, bool> place, long deadline = long.MaxValue, int limit = int.MaxValue)
+    internal void Advance(Func<int, int, bool> place, int limit = int.MaxValue)
     {
         try
         {
@@ -57,8 +61,6 @@ internal sealed class SpawnCursor
                     _offset = 0;
                     if (++_row == _counts.Count) State = Outcome.Complete;
                 }
-                // Always allow one indivisible root (including its saved children).
-                if (deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline) break;
             }
         }
         catch

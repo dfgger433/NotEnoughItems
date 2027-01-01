@@ -1741,11 +1741,11 @@ static void SpawnRuns()
     instant.Advance((r, i) => { expected.Add((r, i)); return true; });
     var sliced = new SpawnCursor(counts);
     bool Place(int row, int index) { actual.Add((row, index)); return true; }
-    sliced.Advance(Place, deadline: 0);
-    Check(sliced.Delivered == 1, "An expired time budget must still allow exactly one root to avoid starvation.");
-    sliced.Advance(Place, limit: 32);
-    Check(sliced.Delivered == 33, "Limit fast items as well as slow items per frame.");
-    for (int i = 0; i < 30; i++) sliced.Advance(Place, limit: 7);
+    sliced.Advance(Place, limit: 1);
+    Check(sliced.Delivered == 1, "A frame group of one must place exactly one item.");
+    sliced.Advance(Place, limit: 64);
+    Check(sliced.Delivered == 65, "A frame group must place exactly the configured number of items.");
+    for (int i = 0; i < 3; i++) sliced.Advance(Place, limit: 64);
     Check(sliced.State == SpawnCursor.Outcome.Complete && sliced.Delivered == 203 && sliced.Total == 203 &&
         actual.SequenceEqual(expected) && actual[136] == (0, 136) && actual[137] == (1, 0) && actual.Last() == (2, 64),
         "No duplicate, missing or reordered runs after crossing 64 or a row boundary.");
@@ -1766,6 +1766,12 @@ static void SpawnRuns()
     catch (IOException) { }
     failed.Advance((_, _) => throw new InvalidOperationException());
     Check(failed.State == SpawnCursor.Outcome.Failed && failed.Delivered == 4, "Never retry a partially failed write.");
+    foreach (int invalid in new[] { SpawnCursor.MinimumFrameSpawnPerFrame - 1, SpawnCursor.MaximumFrameSpawnPerFrame + 1 })
+    {
+        try { new SpawnCursor([2]).Write((_, _) => true, sliced: true, frameSpawnPerFrame: invalid); }
+        catch (ArgumentOutOfRangeException) { continue; }
+        throw new InvalidOperationException("Reject per-frame group sizes outside 1–1000.");
+    }
 }
 
 static void LargeSpawnRuns()
@@ -1790,11 +1796,11 @@ static void LargeSpawnRuns()
         Check(run.NeedsFrames(true) && !run.NeedsFrames(false), "Disabling must also stop an in-flight large request.");
         int before = next;
         run.Write((row, index) => row == 0 && index == next++, sliced: true);
-        Check(next - before is > 0 and <= 32, "Bound per-frame placement, even if all writes are fast.");
+        Check(next - before == Math.Min(64, 18069 - before), "Each frame must place exactly one configured group, with only the final group shorter.");
         frames++;
     }
-    Check(run.State == SpawnCursor.Outcome.Complete && run.Delivered == 18069 && frames >= 565,
-        "The observed 18,069-item request must yield without losing or duplicating any items.");
+    Check(run.State == SpawnCursor.Outcome.Complete && run.Delivered == 18069 && frames == 283,
+        "The observed 18,069-item request must yield in one complete 64-item group per frame.");
 }
 
 static void FrameSpawnConfig()
@@ -1803,32 +1809,40 @@ static void FrameSpawnConfig()
     const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
     var bind = typeof(Plugin).GetMethod("BindFrameSpawn", flags)!;
     var bindThreshold = typeof(Plugin).GetMethod("BindFrameSpawnThreshold", flags)!;
+    var bindPerFrame = typeof(Plugin).GetMethod("BindFrameSpawnPerFrame", flags)!;
     var bindMode = typeof(Plugin).GetMethod("BindSpawnMode", flags)!;
     BepInEx.Configuration.ConfigEntry<bool> Reload(out BepInEx.Configuration.ConfigEntryBase mode,
-        out BepInEx.Configuration.ConfigEntry<int> threshold)
+        out BepInEx.Configuration.ConfigEntry<int> threshold,
+        out BepInEx.Configuration.ConfigEntry<int> perFrame)
     {
         var config = new BepInEx.Configuration.ConfigFile(path, saveOnInit: false);
         mode = (BepInEx.Configuration.ConfigEntryBase)bindMode.Invoke(null, [config])!;
         threshold = (BepInEx.Configuration.ConfigEntry<int>)bindThreshold.Invoke(null, [config])!;
+        perFrame = (BepInEx.Configuration.ConfigEntry<int>)bindPerFrame.Invoke(null, [config])!;
         return (BepInEx.Configuration.ConfigEntry<bool>)bind.Invoke(null, [config])!;
     }
     try
     {
-        var entry = Reload(out var mode, out var threshold);
+        var entry = Reload(out var mode, out var threshold, out var perFrame);
         Check(entry.Value && entry.Definition.Key == "FrameSpawn", "A missing FrameSpawn key must default on.");
         Check(threshold.Value == 64 && threshold.Definition.Key == "FrameSpawnThreshold",
             "A missing FrameSpawnThreshold key must default to 64.");
+        Check(perFrame.Value == 64 && perFrame.Definition.Key == "FrameSpawnPerFrame",
+            "A missing FrameSpawnPerFrame key must default to 64.");
         mode.BoxedValue = Enum.Parse(mode.SettingType, "SpawnToPlayer");
         entry.Value = false;
         threshold.Value = 9;
-        entry = Reload(out mode, out threshold);
+        perFrame.Value = 1000;
+        entry = Reload(out mode, out threshold, out perFrame);
         Check(!entry.Value && mode.BoxedValue.ToString() == "SpawnToPlayer", "Keep existing opt-outs and vanilla pickup.");
         Check(threshold.Value == 9, "Persist the frame-spawn threshold independently of the switch.");
+        Check(perFrame.Value == 1000, "Persist the per-frame group size independently of the switch.");
         entry.Value = true;
-        Check(Reload(out mode, out threshold).Value && threshold.Value == 9 && mode.BoxedValue.ToString() == "SpawnToPlayer", "Re-enabling preserves pickup mode and threshold.");
+        Check(Reload(out mode, out threshold, out perFrame).Value && threshold.Value == 9 && perFrame.Value == 1000 && mode.BoxedValue.ToString() == "SpawnToPlayer", "Re-enabling preserves pickup mode, threshold and group size.");
         threshold.Value = 0;
-        entry = Reload(out _, out threshold);
-        Check(threshold.Value == 0 && new SpawnCursor([2]).NeedsFrames(entry.Value, threshold.Value),
+        perFrame.Value = 1;
+        entry = Reload(out _, out threshold, out perFrame);
+        Check(threshold.Value == 0 && perFrame.Value == 1 && new SpawnCursor([2]).NeedsFrames(entry.Value, threshold.Value),
             "An explicit zero must survive reload and schedule even a two-item request when enabled.");
     }
     finally { File.Delete(path); }

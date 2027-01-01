@@ -11,9 +11,10 @@ internal sealed partial class NeiWindow
     private enum OptionsTab { Display, Layout, Items, Craft, Keys, Debug, Mods }
     private OptionsTab _optionsTab;
     private int _modOptionsRevision, _modOptionsPage;
-    private const string SlotOutlineControl = "NEI.SlotOutlinePixels", FrameSpawnThresholdControl = "NEI.FrameSpawnThreshold";
+    private const string SlotOutlineControl = "NEI.SlotOutlinePixels", FrameSpawnThresholdControl = "NEI.FrameSpawnThreshold",
+        FrameSpawnPerFrameControl = "NEI.FrameSpawnPerFrame";
     private const string CraftThresholdControl = "NEI.CraftThrottleThreshold", CraftRateControl = "NEI.CraftBatchesPerSecond";
-    private string? _slotOutlineDraft, _frameSpawnThresholdDraft;
+    private string? _slotOutlineDraft, _frameSpawnThresholdDraft, _frameSpawnPerFrameDraft;
     private string? _craftThresholdDraft, _craftRateDraft;
     private NeiLayout.OptionsDropdown _openOptionMenu;
     private int _optionScroll;
@@ -510,11 +511,14 @@ internal sealed partial class NeiWindow
             int threshold = DrawFrameSpawnThreshold(row);
             if (threshold != _plugin.FrameSpawnThreshold) _plugin.FrameSpawnThreshold = threshold;
             row.y += 30;
+            int perFrame = DrawFrameSpawnPerFrame(row);
+            if (perFrame != _plugin.FrameSpawnPerFrame) _plugin.FrameSpawnPerFrame = perFrame;
+            row.y += 30;
         }
         else
         {
-            if (FocusedEditor() == FrameSpawnThresholdControl) BlurTextEditor();
-            _frameSpawnThresholdDraft = null;
+            if (FocusedEditor() is FrameSpawnThresholdControl or FrameSpawnPerFrameControl) BlurTextEditor();
+            _frameSpawnThresholdDraft = _frameSpawnPerFrameDraft = null;
         }
         var heading = new Rect(row.x + 3, row.y, row.width - 6, 18);
         NeiSkin.OptionsHeading(heading, L("options.items.spawn_mode"));
@@ -582,6 +586,33 @@ internal sealed partial class NeiWindow
             }
         }
         if (row.Contains(Event.current.mousePosition)) Tip(L("options.items.frame_spawn_threshold"), L("options.items.frame_spawn_threshold_hint"));
+        return value;
+    }
+
+    private int DrawFrameSpawnPerFrame(Rect row)
+    {
+        const int minimum = SpawnCursor.MinimumFrameSpawnPerFrame, maximum = SpawnCursor.MaximumFrameSpawnPerFrame;
+        const float fieldWidth = 86f;
+        int value = _plugin.FrameSpawnPerFrame;
+        bool focused = FocusedEditor() == FrameSpawnPerFrameControl;
+        if (!focused) _frameSpawnPerFrameDraft = null;
+        var field = new Rect(row.xMax - fieldWidth, row.y, fieldWidth, row.height);
+        NeiSkin.Label(new Rect(row.x, row.y, row.width - fieldWidth - 8f, row.height),
+            L("options.items.frame_spawn_per_frame"), TextAnchor.MiddleRight);
+        string text = _frameSpawnPerFrameDraft ?? value.ToString(CultureInfo.InvariantCulture);
+        string input = OptionInput(field, FrameSpawnPerFrameControl, text);
+        if (input != text)
+        {
+            if (input.Length == 0) _frameSpawnPerFrameDraft = input;
+            else if (int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) &&
+                parsed >= minimum && parsed <= maximum)
+            {
+                _frameSpawnPerFrameDraft = input;
+                value = parsed;
+            }
+        }
+        if (row.Contains(Event.current.mousePosition))
+            Tip(L("options.items.frame_spawn_per_frame"), L("options.items.frame_spawn_per_frame_hint"));
         return value;
     }
 

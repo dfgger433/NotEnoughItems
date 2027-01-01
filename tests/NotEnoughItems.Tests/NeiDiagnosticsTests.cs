@@ -152,7 +152,7 @@ internal static class NeiDiagnosticsTests
             {
                 descriptions++;
                 return NeiDiagnostics.RuntimeContext("beta\n2", "2022.3", "WindowsPlayer") +
-                    " " + NeiDiagnostics.SpawnSettings("Nei", true, 50) +
+                    " " + NeiDiagnostics.SpawnSettings("Nei", true, 50, 64) +
                     " " + NeiDiagnostics.CraftSettings(1000, rate);
             }
             NeiDiagnostics.StartFile(relativeModDirectory, paths.Add, warnings.Add, "7.8.9", DescribeContext);
@@ -168,7 +168,7 @@ internal static class NeiDiagnosticsTests
             string[] firstLines = ReadUtf8Lines(firstPath);
             Check(firstLines.Length == 11, "Embedded CR/LF must not add physical lines to the event or snapshot rows.");
             const string context = "game_version=\"beta\\u000A2\" unity_version=\"2022.3\" platform=\"WindowsPlayer\"" +
-                " spawn_mode=Nei frame_spawn=True frame_spawn_threshold=50";
+                " spawn_mode=Nei frame_spawn=True frame_spawn_threshold=50 frame_spawn_per_frame=64";
             const string throttle = "craft_throttle_threshold=1000 craft_batches_per_second=";
             CheckRecord(firstLines[0], 1, "INFO", $"[session] state=started nei_version=\"7.8.9\" {context} {throttle}7");
             Check(descriptions == 1, "Runtime details are captured once, at the first event, not when logging is enabled.");

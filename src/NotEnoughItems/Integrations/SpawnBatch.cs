@@ -40,7 +40,7 @@ internal static partial class NeiActions
                 CancelSpawn();
                 return;
             }
-            pending.Write(sliced: true);
+            pending.Write(sliced: true, frameSpawnPerFrame: plugin.FrameSpawnPerFrame);
         }
         catch (Exception error)
         {
@@ -135,13 +135,13 @@ internal static partial class NeiActions
                 Plugin.Instance?.QueueInventoryRefresh(Camera);
         }
 
-        internal void Write(bool sliced)
+        internal void Write(bool sliced, int frameSpawnPerFrame = SpawnCursor.DefaultFrameSpawnPerFrame)
         {
             Frame = Time.frameCount;
             _writes++;
             _inventory?.Scan(); // Players can rearrange or discard their inventory between frames.
             if (Cursor.Delivered == 0) MarkCheat(WorldGeneration.world);
-            Cursor.Write(_place, sliced);
+            Cursor.Write(_place, sliced, frameSpawnPerFrame);
         }
 
         private bool Place(int rowIndex, int index)

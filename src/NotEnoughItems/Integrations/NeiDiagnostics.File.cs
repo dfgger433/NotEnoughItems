@@ -22,8 +22,8 @@ internal static partial class NeiDiagnostics
     internal static string RuntimeContext(string gameVersion, string unityVersion, string platform) =>
         $"game_version={Value(gameVersion)} unity_version={Value(unityVersion)} platform={Value(platform)}";
 
-    internal static string SpawnSettings(string mode, bool frameSpawn, int threshold) =>
-        FormattableString.Invariant($"spawn_mode={mode} frame_spawn={frameSpawn} frame_spawn_threshold={threshold}");
+    internal static string SpawnSettings(string mode, bool frameSpawn, int threshold, int perFrame) =>
+        FormattableString.Invariant($"spawn_mode={mode} frame_spawn={frameSpawn} frame_spawn_threshold={threshold} frame_spawn_per_frame={perFrame}");
 
     internal static string CraftSettings(int throttleThreshold, int batchesPerSecond) =>
         FormattableString.Invariant($"craft_throttle_threshold={throttleThreshold} craft_batches_per_second={batchesPerSecond}");

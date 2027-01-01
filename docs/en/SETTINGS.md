@@ -25,7 +25,8 @@ The catalog amount is also used by counted bookmarks and adjustment steps. It ne
 
 - **Items → Spawn mode** only affects solid single-player cheat items. **NEI (default)** tries containers and free slots without replacing gear. **To player** drops items at your feet for vanilla pickup and equipping. The selected option has a blue outline and saves immediately. Liquids still use full temporary bottles; Together deliveries remain server-controlled.
 - **Spread spawns across frames** (`FrameSpawn`) defaults to on. The threshold (`FrameSpawnThreshold`, default **64**) appears and applies only while enabled. It counts the entire request across catalog, history, bookmark, group or chain sources. For your own single-player or host spawns, multi-item requests at or above the threshold run over several frames. Set `0` for all multi-item requests. A single item always spawns immediately.
-- `Esc` cancels the remainder, keeping delivered items. Turning the option off processes the entire batch immediately without progress; large batches may stall the game. Updates retain both settings. Neither affects amounts, pickup or client request rules.
+- **Items per frame** (`FrameSpawnPerFrame`) defaults to **64** and accepts **1–1000**. Each frame processes at most one group, including a shorter final group. This controls pacing only; the threshold still decides whether a request is spread.
+- `Esc` cancels the remainder, keeping delivered items. Turning the option off processes the entire batch immediately without progress; large batches may stall the game. Updates retain all three spawn settings. Neither affects amounts, pickup or client request rules.
 
 ## Diagnostics
 

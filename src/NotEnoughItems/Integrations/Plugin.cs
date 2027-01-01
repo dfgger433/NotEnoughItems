@@ -269,7 +269,7 @@ public sealed class Plugin : BaseUnityPlugin
     private string DescribeDebugSession() =>
         NeiDiagnostics.RuntimeContext(Application.version, Application.unityVersion, Application.platform.ToString()) +
         $" overlay_enabled={_enabled.Value} language={NeiDiagnostics.Value(Language)} allow_local_cheats={AllowCheats}" +
-        " " + NeiDiagnostics.SpawnSettings(ItemSpawnMode.ToString(), FrameSpawn, FrameSpawnThreshold) +
+        " " + NeiDiagnostics.SpawnSettings(ItemSpawnMode.ToString(), FrameSpawn, FrameSpawnThreshold, FrameSpawnPerFrame) +
         " " + NeiDiagnostics.CraftSettings(CraftThrottleThreshold, CraftBatchesPerSecond) +
         $" debug_spawn_missing_materials={DebugSpawnMissingMaterials} debug_require_crafting_panel={DebugRequireCraftingPanel}";
 
@@ -284,6 +284,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private ConfigEntry<bool> _frameSpawn = null!;
     private ConfigEntry<int> _frameSpawnThreshold = null!;
+    private ConfigEntry<int> _frameSpawnPerFrame = null!;
     internal bool FrameSpawn
     {
         get => _frameSpawn.Value;
@@ -298,6 +299,12 @@ public sealed class Plugin : BaseUnityPlugin
     {
         get => _frameSpawnThreshold.Value;
         set => _frameSpawnThreshold.Value = value;
+    }
+
+    internal int FrameSpawnPerFrame
+    {
+        get => _frameSpawnPerFrame.Value;
+        set => _frameSpawnPerFrame.Value = value;
     }
 
     internal void SpawnStatus(string text) => _window.DisplayStatus(text);
@@ -403,6 +410,10 @@ public sealed class Plugin : BaseUnityPlugin
         new ConfigDescription("Minimum total items per request when FrameSpawn is enabled. Zero spreads every multi-item request across frames. Ignored when FrameSpawn is disabled.",
             new AcceptableValueRange<int>(0, int.MaxValue)));
 
+    internal static ConfigEntry<int> BindFrameSpawnPerFrame(ConfigFile config) => config.Bind("NotEnoughItems", "FrameSpawnPerFrame", SpawnCursor.DefaultFrameSpawnPerFrame,
+        new ConfigDescription("Number of items placed in each frame while FrameSpawn is enabled.",
+            new AcceptableValueRange<int>(SpawnCursor.MinimumFrameSpawnPerFrame, SpawnCursor.MaximumFrameSpawnPerFrame)));
+
     internal static ConfigEntry<int> BindSpawnAmount(ConfigFile config) => config.Bind("NotEnoughItems", "SpawnAmount", 1,
         new ConfigDescription("Shared quantity for left-click item giving in Cheat mode and bookmark quantity shortcuts.",
             new AcceptableValueRange<int>(1, NeiActions.MaxGiveAmount)));
@@ -446,6 +457,7 @@ public sealed class Plugin : BaseUnityPlugin
         _spawnMode = BindSpawnMode(Config);
         _frameSpawn = BindFrameSpawn(Config);
         _frameSpawnThreshold = BindFrameSpawnThreshold(Config);
+        _frameSpawnPerFrame = BindFrameSpawnPerFrame(Config);
         _scale = Config.Bind("NotEnoughItems", "Scale", 1f, new ConfigDescription("Sidebar scale multiplier.", new AcceptableValueRange<float>(0.7f, 1.4f)));
         _toggle = Config.Bind("NotEnoughItems", "Toggle", KeyCode.O, "Show or hide the NEI overlay on the open surface.");
         _recipes = Config.Bind("NotEnoughItems", "RecipesKey", KeyCode.R, "Look up recipes for the hovered item.");

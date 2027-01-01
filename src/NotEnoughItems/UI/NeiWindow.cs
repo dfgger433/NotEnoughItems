@@ -391,7 +391,10 @@ internal sealed partial class NeiWindow
                     var row = NeiLayout.FirstOptionsRow(NeiLayout.OptionsContentBounds(bounds, Mathf.Max(.01f, _optionsZoom)));
                     row.y += 7 * NeiLayout.OptionsRowPitch + 2f;
                     var field = new Rect(row.xMax - 86f, row.y, 86f, row.height);
-                    return field.Contains(pointerInPanel) ? FrameSpawnThresholdControl : null;
+                    if (field.Contains(pointerInPanel)) return FrameSpawnThresholdControl;
+                    row.y += 30f;
+                    field.y = row.y;
+                    return field.Contains(pointerInPanel) ? FrameSpawnPerFrameControl : null;
                 }
                 return CurrentDisplayLayout(origin, _openOptionMenu).OutlineField.Contains(pointerInPanel) ? SlotOutlineControl : null;
             }
@@ -424,13 +427,13 @@ internal sealed partial class NeiWindow
         }
         _lastEditorName = null;
         _lastEditorId = 0;
-        _slotOutlineDraft = _craftThresholdDraft = _craftRateDraft = _frameSpawnThresholdDraft = null;
+        _slotOutlineDraft = _craftThresholdDraft = _craftRateDraft = _frameSpawnThresholdDraft = _frameSpawnPerFrameDraft = null;
         _searchFocused = false;
     }
 
     internal bool RecipeNavigationHit(Vector2 pointer) => RecipeNavigationBounds.Contains(pointer / Mathf.Max(.01f, _scale));
     internal static bool IsTextControl(string? name) => name is SearchControl or CatalogSearchControl or CatalogQuantityControl
-        or SlotOutlineControl or CraftThresholdControl or CraftRateControl or FrameSpawnThresholdControl
+        or SlotOutlineControl or CraftThresholdControl or CraftRateControl or FrameSpawnThresholdControl or FrameSpawnPerFrameControl
         or OrderAmountControl or OrderSearchControl or GroupControl;
     private static bool AltHeld(Event e) => BookmarkKeys.AltHeld(e.alt, Input.GetKey);
     internal string? ItemAt(Vector2 pointer) => ItemTargetAt(pointer).Id;
